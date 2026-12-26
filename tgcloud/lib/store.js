@@ -311,10 +311,25 @@ export async function ensureSeeded() {
     subscriptions: clone(subscriptions),
     accounts: clone(accounts),
     tx_months: txMonths,
-    settings: { ...DEFAULT_SETTINGS, ...settings },
+    settings: mergeSettingsWithDefaults(settings),
     savings_history: clone(savingsHistory),
     owners: clone(owners),
   };
+}
+
+// Старые настройки хранили только yandex_backup_mode. Если нового флага
+// yandex_auto_upload в KV ещё нет, выводим его из legacy-режима, чтобы
+// DEFAULT_SETTINGS не затирал включённую автовыгрузку на Яндекс Диск.
+function mergeSettingsWithDefaults(base) {
+  const source = base && typeof base === 'object' && !Array.isArray(base) ? base : {};
+  const merged = { ...DEFAULT_SETTINGS, ...source };
+  if (
+    !Object.prototype.hasOwnProperty.call(source, 'yandex_auto_upload') &&
+    source.yandex_backup_mode === 'yandex_disk'
+  ) {
+    merged.yandex_auto_upload = true;
+  }
+  return merged;
 }
 
 export async function getSubscriptions() {
@@ -366,7 +381,7 @@ export async function getSettings() {
   const { settings } = await ensureSeeded();
   const raw = await kv.get(KEYS.settings);
   const base = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : settings;
-  return { ...DEFAULT_SETTINGS, ...base };
+  return mergeSettingsWithDefaults(base);
 }
 
 export async function mutateSettings(mutator) {
@@ -375,7 +390,7 @@ export async function mutateSettings(mutator) {
       current && typeof current === 'object' && !Array.isArray(current)
         ? current
         : { ...DEFAULT_SETTINGS };
-    return mutator({ ...DEFAULT_SETTINGS, ...base });
+    return mutator(mergeSettingsWithDefaults(base));
   });
 }
 

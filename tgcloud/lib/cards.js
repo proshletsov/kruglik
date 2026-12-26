@@ -437,10 +437,33 @@ function parseTgAutoBackupFlag(value) {
   return true;
 }
 
+// Независимый переключатель автовыгрузки на Яндекс Диск. Старые настройки
+// хранили только yandex_backup_mode ('yandex_disk' = включено, 'telegram' = выключено).
+function parseYandexAutoUploadFlag(value) {
+  if (value === true || value === 1) return true;
+  if (typeof value === 'string' && /^(?:true|1|on|yes)$/i.test(value.trim())) return true;
+  return false;
+}
+
+function normalizeYandexSyncSettings(settings) {
+  const out = settings && typeof settings === 'object' ? settings : {};
+  const hasAutoUpload =
+    Object.prototype.hasOwnProperty.call(out, 'yandex_auto_upload') &&
+    out.yandex_auto_upload !== undefined &&
+    out.yandex_auto_upload !== null;
+  const enabled = hasAutoUpload
+    ? parseYandexAutoUploadFlag(out.yandex_auto_upload)
+    : out.yandex_backup_mode === 'yandex_disk';
+  out.yandex_auto_upload = enabled;
+  out.yandex_backup_mode = enabled ? 'yandex_disk' : 'telegram';
+  return out;
+}
+
 // Наружу (UI/API) отдаём только признак наличия токена, не сам секрет.
 function sanitizeSettingsForClient(settings) {
   const out = stripLegacyGoogleSettings(settings);
   out.tg_auto_backup = parseTgAutoBackupFlag(out.tg_auto_backup);
+  normalizeYandexSyncSettings(out);
   const token = typeof out.receipt_api_token === 'string' ? out.receipt_api_token.trim() : '';
   delete out.receipt_api_token;
   out.receipt_api_token_set = Boolean(token);
@@ -3614,7 +3637,7 @@ export async function updateSettings(rawInput) {
   await loadOwners();
   const input = asRecord(rawInput);
   const saved = await mutateSettings((current) => {
-    const next = stripLegacyGoogleSettings(current);
+    const next = normalizeYandexSyncSettings(stripLegacyGoogleSettings(current));
     if (hasOwn(input, 'rate')) {
       const rate = Number(String(input.rate ?? '').replace(',', '.'));
       if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
@@ -3645,6 +3668,12 @@ export async function updateSettings(rawInput) {
     if (hasOwn(input, 'tg_auto_backup')) {
       next.tg_auto_backup = parseTgAutoBackupFlag(input.tg_auto_backup);
     }
+    const hasYandexAutoUpload = hasOwn(input, 'yandex_auto_upload');
+    if (hasYandexAutoUpload) {
+      const enabled = parseYandexAutoUploadFlag(input.yandex_auto_upload);
+      next.yandex_auto_upload = enabled;
+      next.yandex_backup_mode = enabled ? 'yandex_disk' : 'telegram';
+    }
     if (hasOwn(input, 'receipt_api_token')) {
       const rawToken = String(input.receipt_api_token == null ? '' : input.receipt_api_token).trim();
       if (rawToken.length > 512) {
@@ -3658,7 +3687,10 @@ export async function updateSettings(rawInput) {
       if (rawMode !== 'telegram' && rawMode !== 'yandex_disk') {
         throw bad('Некорректный режим синхронизации и бэкапов', 'INVALID_SYNC_MODE');
       }
-      next.yandex_backup_mode = rawMode;
+      if (!hasYandexAutoUpload) {
+        next.yandex_backup_mode = rawMode;
+        next.yandex_auto_upload = rawMode === 'yandex_disk';
+      }
     }
     if (hasOwn(input, 'yandex_backup_token')) {
       const rawYandexToken = String(
@@ -4006,8 +4038,9 @@ export async function restoreBackup(rawInput) {
     existingSettingsForRestore.yandex_backup_token != null
       ? String(existingSettingsForRestore.yandex_backup_token)
       : '';
-  const preservedYandexBackupMode =
-    existingSettingsForRestore.yandex_backup_mode === 'yandex_disk' ? 'yandex_disk' : 'telegram';
+  const existingYandexSync = normalizeYandexSyncSettings({ ...existingSettingsForRestore });
+  const preservedYandexBackupMode = existingYandexSync.yandex_backup_mode;
+  const preservedYandexAutoUpload = existingYandexSync.yandex_auto_upload;
   const preservedYandexBackupLastSync =
     existingSettingsForRestore.yandex_backup_last_sync &&
     typeof existingSettingsForRestore.yandex_backup_last_sync === 'object'
@@ -4026,6 +4059,7 @@ export async function restoreBackup(rawInput) {
     tg_auto_backup: hasOwn(settingsIn, 'tg_auto_backup')
       ? parseTgAutoBackupFlag(settingsIn.tg_auto_backup)
       : parseTgAutoBackupFlag(existingSettingsForRestore.tg_auto_backup),
+    yandex_auto_upload: preservedYandexAutoUpload,
     yandex_backup_mode: preservedYandexBackupMode,
     yandex_backup_last_sync: preservedYandexBackupLastSync,
   };

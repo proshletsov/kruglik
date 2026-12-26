@@ -3583,6 +3583,8 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
       savings_override: null,
       notification_hour_msk: 10,
       report_enabled: true,
+      tg_auto_backup: true,
+      yandex_auto_upload: false,
       yandex_backup_mode: 'telegram',
       yandex_backup_token_set: false,
       yandex_backup_last_sync: null,
@@ -3623,6 +3625,7 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   };
 
   await page.addInitScript(function (payload) {
+    window.__mockState = payload;
     window.__serverlessCalls = [];
     window.__serverlessLog = [];
     window.__openLinks = [];
@@ -3676,9 +3679,20 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
               return;
             }
             if (name === 'saveSettings') {
+              if (
+                input &&
+                Object.prototype.hasOwnProperty.call(input, 'yandex_auto_upload')
+              ) {
+                payload.settings.yandex_auto_upload = input.yandex_auto_upload !== false;
+                payload.settings.yandex_backup_mode = payload.settings.yandex_auto_upload
+                  ? 'yandex_disk'
+                  : 'telegram';
+              }
               if (input && input.yandex_backup_mode) {
                 payload.settings.yandex_backup_mode =
                   input.yandex_backup_mode === 'yandex_disk' ? 'yandex_disk' : 'telegram';
+                payload.settings.yandex_auto_upload =
+                  payload.settings.yandex_backup_mode === 'yandex_disk';
               }
               if (
                 input &&
@@ -3730,49 +3744,65 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   await openSecondary(page, 'backup');
   const settingsView = page.locator('#view');
   await expect(settingsView).toContainText('☁️ Синхронизация и бэкапы');
-  const modeTelegram = page.locator('[data-action="set-sync-mode"][data-mode="telegram"]');
-  const modeYandex = page.locator('[data-action="set-sync-mode"][data-mode="yandex_disk"]');
-  await expect(modeTelegram).toHaveClass(/active/);
-  await expect(modeTelegram).toHaveAttribute('aria-checked', 'true');
-  await expect(modeYandex).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('[data-action="set-sync-mode"]')).toHaveCount(0);
+  await expect(page.locator('.sync-mode-switch')).toHaveCount(0);
+  await expect(settingsView).not.toContainText('Облако Telegram + бэкапы в чат');
+  await expect(settingsView).not.toContainText('Облако Telegram + автовыгрузка на Яндекс Диск');
+  await expect(settingsView).toContainText('Данные хранятся в облаке Telegram Mini App');
   await expect(settingsView).toContainText(
-    'Данные автоматически доступны на всех ваших устройствах внутри Telegram. Раз в неделю бот присылает резервный JSON-файл в личный чат. Чтобы перенести данные в PWA или APK, используйте ручной экспорт/импорт',
+    'Каналы резервного копирования ниже работают независимо: можно включить оба, один или ни одного',
+  );
+
+  const autoBackupToggle = page.locator('#tg-auto-backup');
+  const yandexUploadToggle = page.locator('#yandex-auto-upload');
+  await expect(autoBackupToggle).toBeVisible();
+  await expect(autoBackupToggle).toBeChecked();
+  await expect(settingsView).toContainText('Автоматический бэкап в чат Telegram');
+  await expect(settingsView).toContainText(
+    'Резервная копия JSON приходит в чат с ботом по понедельникам в 11:00 МСК',
+  );
+  await expect(yandexUploadToggle).toBeVisible();
+  await expect(yandexUploadToggle).not.toBeChecked();
+  await expect(settingsView).toContainText('Автовыгрузка на Яндекс Диск');
+  await expect(settingsView).toContainText(
+    'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/cardminder-tg-sync.json) при фоновом запуске и по кнопке',
   );
   await expect(page.locator('#yandex-backup-token')).toHaveCount(0);
 
-  // Автобэкап в Telegram включён по умолчанию и переключается в настройках.
-  const autoBackupToggle = page.locator('#tg-auto-backup');
-  await expect(autoBackupToggle).toBeVisible();
-  await expect(autoBackupToggle).toBeChecked();
-  await expect(settingsView).toContainText('Автоматический бэкап в Telegram');
-  await expect(settingsView).toContainText('по понедельникам в 11:00 МСК');
+  async function lastSaveInput(field) {
+    return page.evaluate(function (key) {
+      const calls = window.__serverlessLog.filter(function (c) {
+        return c.name === 'saveSettings' && c.input && key in c.input;
+      });
+      return calls.length ? calls[calls.length - 1].input[key] : null;
+    }, field);
+  }
+
+  // Переключатель Telegram-чата независимо выключается и включается.
   await autoBackupToggle.uncheck();
   await expect(autoBackupToggle).not.toBeChecked();
-  await expect(settingsView).toContainText('Отправка отключена');
-  let autoBackupCalls = await page.evaluate(function () {
-    return window.__serverlessLog.filter(function (c) {
-      return c.name === 'saveSettings' && c.input && 'tg_auto_backup' in c.input;
-    });
+  await expect(yandexUploadToggle).not.toBeChecked();
+  expect(await lastSaveInput('tg_auto_backup')).toBe(false);
+  let mockSettings = await page.evaluate(function () {
+    return window.__mockState.settings;
   });
-  expect(autoBackupCalls.length).toBeGreaterThan(0);
-  expect(autoBackupCalls[autoBackupCalls.length - 1].input.tg_auto_backup).toBe(false);
+  expect(mockSettings.tg_auto_backup).toBe(false);
+  expect(mockSettings.yandex_auto_upload).toBe(false);
   await autoBackupToggle.check();
   await expect(autoBackupToggle).toBeChecked();
-  autoBackupCalls = await page.evaluate(function () {
-    return window.__serverlessLog.filter(function (c) {
-      return c.name === 'saveSettings' && c.input && 'tg_auto_backup' in c.input;
-    });
-  });
-  expect(autoBackupCalls[autoBackupCalls.length - 1].input.tg_auto_backup).toBe(true);
+  expect(await lastSaveInput('tg_auto_backup')).toBe(true);
 
-  // Вариант Б: подсказка и блок токена раскрываются.
-  await modeYandex.click();
-  await expect(modeYandex).toHaveClass(/active/);
-  await expect(modeYandex).toHaveAttribute('aria-checked', 'true');
-  await expect(settingsView).toContainText('Сервер бота будет автоматически сохранять актуальный JSON-бэкап на ваш Яндекс Диск');
-  await expect(settingsView).toContainText('Приложения/CardMinder/backups/cardminder-tg-sync.json');
-  await expect(settingsView).toContainText('при ежедневном/недельном задании и по кнопке');
-  await expect(settingsView).toContainText('в автономный PWA или Android APK');
+  // Включаем Яндекс Диск: Telegram-бэкап остаётся включённым (оба канала сразу).
+  await yandexUploadToggle.check();
+  await expect(yandexUploadToggle).toBeChecked();
+  await expect(autoBackupToggle).toBeChecked();
+  expect(await lastSaveInput('yandex_auto_upload')).toBe(true);
+  mockSettings = await page.evaluate(function () {
+    return window.__mockState.settings;
+  });
+  expect(mockSettings.yandex_auto_upload).toBe(true);
+  expect(mockSettings.yandex_backup_mode).toBe('yandex_disk');
+  expect(mockSettings.tg_auto_backup).toBe(true);
   const tokenInput = page.locator('#yandex-backup-token');
   await expect(tokenInput).toBeVisible();
   await expect(tokenInput).toHaveAttribute('type', 'password');
@@ -3815,18 +3845,53 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   expect(tokenSaveCall).toBeTruthy();
   expect(tokenSaveCall.input.yandex_backup_token).toBe('yandex-e2e-token-123');
 
+  // Выключение автовыгрузки скрывает блок Яндекса, но сохраняет токен и Telegram-бэкап.
+  await yandexUploadToggle.uncheck();
+  await expect(yandexUploadToggle).not.toBeChecked();
+  await expect(autoBackupToggle).toBeChecked();
+  await expect(page.locator('#yandex-backup-token')).toHaveCount(0);
+  await expect(settingsView).toContainText('Сохранённый токен Яндекс Диска не удалён');
+  expect(await lastSaveInput('yandex_auto_upload')).toBe(false);
+  mockSettings = await page.evaluate(function () {
+    return window.__mockState.settings;
+  });
+  expect(mockSettings.yandex_auto_upload).toBe(false);
+  expect(mockSettings.yandex_backup_token_set).toBe(true);
+  expect(mockSettings.tg_auto_backup).toBe(true);
+
+  // Повторное включение показывает сохранённый токен без повторного ввода.
+  await yandexUploadToggle.check();
+  await expect(yandexUploadToggle).toBeChecked();
+  await expect(autoBackupToggle).toBeChecked();
+  await expect(page.locator('#yandex-backup-token')).toBeVisible();
+  await expect(page.locator('#yandex-backup-token')).toHaveAttribute('placeholder', /токен сохранён/);
+  await expect(settingsView).toContainText('Статус токена: токен задан');
+  await expect(page.locator('[data-action="clear-yandex-backup-token"]')).toBeVisible();
+
+  // Отключение Telegram-бэкапа не мешает автовыгрузке на Яндекс Диск.
+  await autoBackupToggle.uncheck();
+  await expect(autoBackupToggle).not.toBeChecked();
+  await expect(yandexUploadToggle).toBeChecked();
+  await expect(page.locator('#yandex-backup-token')).toBeVisible();
+  mockSettings = await page.evaluate(function () {
+    return window.__mockState.settings;
+  });
+  expect(mockSettings.tg_auto_backup).toBe(false);
+  expect(mockSettings.yandex_auto_upload).toBe(true);
+  expect(mockSettings.yandex_backup_mode).toBe('yandex_disk');
+  await autoBackupToggle.check();
+  await expect(autoBackupToggle).toBeChecked();
+
   // Очистка токена.
   await page.locator('[data-action="clear-yandex-backup-token"]').click();
   await expect(settingsView).toContainText('Статус токена: токен не задан');
   await expect(page.locator('[data-action="clear-yandex-backup-token"]')).toHaveCount(0);
   await expect(page.locator('[data-action="sync-yandex-backup-now"]')).toBeDisabled();
 
-  // Возврат к Варианту А: блок токена скрывается, подсказка меняется.
-  await modeTelegram.click();
-  await expect(modeTelegram).toHaveClass(/active/);
-  await expect(settingsView).toContainText(
-    'Данные автоматически доступны на всех ваших устройствах внутри Telegram. Раз в неделю бот присылает резервный JSON-файл в личный чат. Чтобы перенести данные в PWA или APK, используйте ручной экспорт/импорт',
-  );
+  // Выключение автовыгрузки скрывает блок Яндекса.
+  await yandexUploadToggle.uncheck();
+  await expect(yandexUploadToggle).not.toBeChecked();
+  await expect(autoBackupToggle).toBeChecked();
   await expect(page.locator('#yandex-backup-token')).toHaveCount(0);
   const overflow = await page.evaluate(function () {
     return document.documentElement.scrollWidth - window.innerWidth;

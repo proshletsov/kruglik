@@ -197,9 +197,18 @@ try {
   ok(
     appJs.includes('tg_auto_backup') &&
       appJs.includes('tg-auto-backup') &&
-      appJs.includes('Автоматический бэкап в Telegram') &&
-      appJs.includes('по понедельникам в 11:00 МСК'),
-    'app.js: нет переключателя автобэкапа в Telegram',
+      appJs.includes('Автоматический бэкап в чат Telegram') &&
+      appJs.includes('Резервная копия JSON приходит в чат с ботом по понедельникам в 11:00 МСК') &&
+      appJs.includes('yandex_auto_upload') &&
+      appJs.includes('yandex-auto-upload') &&
+      appJs.includes('Автовыгрузка на Яндекс Диск') &&
+      appJs.includes(
+        'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/cardminder-tg-sync.json) при фоновом запуске и по кнопке',
+      ) &&
+      !appJs.includes('data-action="set-sync-mode"') &&
+      !appJs.includes('Облако Telegram + бэкапы в чат') &&
+      !appJs.includes('Облако Telegram + автовыгрузка на Яндекс Диск'),
+    'app.js: нет двух независимых переключателей бэкапа или остались старые кнопки режима',
   );
 
   /* 3. manifest: относительные пути под /<repo>/ */

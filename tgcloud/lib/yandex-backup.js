@@ -25,6 +25,23 @@ export function normalizeYandexBackupMode(value) {
   return value === 'yandex_disk' ? 'yandex_disk' : 'telegram';
 }
 
+// Независимый флаг автовыгрузки на Яндекс Диск. Для старых настроек без
+// yandex_auto_upload используется legacy-поле yandex_backup_mode.
+export function isYandexAutoUploadEnabled(settings) {
+  const source = settings && typeof settings === 'object' ? settings : {};
+  if (
+    Object.prototype.hasOwnProperty.call(source, 'yandex_auto_upload') &&
+    source.yandex_auto_upload !== undefined &&
+    source.yandex_auto_upload !== null
+  ) {
+    const value = source.yandex_auto_upload;
+    if (value === true || value === 1) return true;
+    if (typeof value === 'string' && /^(?:true|1|on|yes)$/i.test(value.trim())) return true;
+    return false;
+  }
+  return normalizeYandexBackupMode(source.yandex_backup_mode) === 'yandex_disk';
+}
+
 function stripControlChars(value) {
   const str = String(value == null ? '' : value);
   let out = '';
@@ -227,10 +244,9 @@ async function writeLastSync(status) {
 export async function syncBackupToYandex(options) {
   const opts = options && typeof options === 'object' ? options : {};
   const settings = await getSettings();
-  const mode = normalizeYandexBackupMode(settings.yandex_backup_mode);
-  if (mode !== 'yandex_disk') {
+  if (!isYandexAutoUploadEnabled(settings)) {
     throw bad(
-      'Автовыгрузка на Яндекс Диск выключена — выберите соответствующий режим',
+      'Автовыгрузка на Яндекс Диск выключена — включите переключатель «Автовыгрузка на Яндекс Диск»',
       'MODE_DISABLED',
     );
   }
@@ -292,12 +308,11 @@ export async function maybeSyncBackupToYandex(options) {
   } catch (err) {
     return { ok: false, skipped: true, reason: 'SETTINGS_ERROR' };
   }
-  const mode = normalizeYandexBackupMode(settings.yandex_backup_mode);
   const token = typeof settings.yandex_backup_token === 'string'
     ? settings.yandex_backup_token.trim()
     : '';
-  if (mode !== 'yandex_disk') {
-    return { ok: true, skipped: true, reason: 'MODE_TELEGRAM' };
+  if (!isYandexAutoUploadEnabled(settings)) {
+    return { ok: true, skipped: true, reason: 'YANDEX_AUTO_UPLOAD_DISABLED' };
   }
   if (!token) {
     return { ok: true, skipped: true, reason: 'NO_TOKEN' };

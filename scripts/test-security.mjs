@@ -413,11 +413,23 @@ try {
   ok(!JSON.stringify(ybSave).includes(YB_TOKEN), 'saveSettings: токен Яндекса не возвращается');
   eq(ybSave.settings.yandex_backup_token_set, true, 'saveSettings: флаг токена Яндекса true');
   eq(ybSave.settings.yandex_backup_mode, 'yandex_disk', 'saveSettings: режим yandex_disk сохранён');
+  eq(ybSave.settings.yandex_auto_upload, true, 'saveSettings: yandex_auto_upload true из legacy-режима');
   eq(
     (await store.getSettings()).yandex_backup_token,
     YB_TOKEN,
     'updateSettings: токен Яндекса сохранён (trim)',
   );
+  const ybOffSave = await saveSettingsEndpoint({ yandex_auto_upload: false }, OWNER_CTX);
+  eq(ybOffSave.settings.yandex_auto_upload, false, 'saveSettings: yandex_auto_upload false сохранён');
+  eq(ybOffSave.settings.yandex_backup_mode, 'telegram', 'saveSettings: legacy-режим синхронизирован в telegram');
+  eq(
+    (await store.getSettings()).yandex_backup_token,
+    YB_TOKEN,
+    'updateSettings: отключение автовыгрузки не сбрасывает токен Яндекса',
+  );
+  const ybOnSave = await saveSettingsEndpoint({ yandex_auto_upload: true }, OWNER_CTX);
+  eq(ybOnSave.settings.yandex_auto_upload, true, 'saveSettings: yandex_auto_upload true сохранён');
+  eq(ybOnSave.settings.yandex_backup_mode, 'yandex_disk', 'saveSettings: legacy-режим синхронизирован в yandex_disk');
   let ybState = await cardsLib.buildState();
   ok(!JSON.stringify(ybState).includes(YB_TOKEN), 'buildState: токен Яндекса не утекает');
   eq(ybState.settings.yandex_backup_token, undefined, 'buildState: поля токена Яндекса нет');
@@ -656,8 +668,13 @@ try {
   for (const marker of [
     'renderTelegramSyncHtml',
     'Синхронизация и бэкапы',
-    'Облако Telegram + бэкапы в чат',
-    'Облако Telegram + автовыгрузка на Яндекс Диск',
+    'Данные хранятся в облаке Telegram Mini App',
+    'Автоматический бэкап в чат Telegram',
+    'Резервная копия JSON приходит в чат с ботом по понедельникам в 11:00 МСК',
+    'yandex-auto-upload',
+    'yandex_auto_upload',
+    'Автовыгрузка на Яндекс Диск',
+    'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/cardminder-tg-sync.json) при фоновом запуске и по кнопке',
     'Получить OAuth-токен Яндекс Диска',
     'data-action="save-yandex-backup-token"',
     'data-action="clear-yandex-backup-token"',
@@ -673,6 +690,12 @@ try {
   ok(
     !/yandex-backup-token[^>]*value=/.test(ybMainSrc),
     'UI Яндекс-бэкапа: поле токена не подставляет значение',
+  );
+  ok(
+    !ybMainSrc.includes('data-action="set-sync-mode"') &&
+      !ybMainSrc.includes('Облако Telegram + бэкапы в чат') &&
+      !ybMainSrc.includes('Облако Telegram + автовыгрузка на Яндекс Диск'),
+    'UI: старые кнопки выбора режима синхронизации удалены',
   );
 
   /* 5. XSS: экранирование и безопасные шаблоны UI */
@@ -2130,6 +2153,34 @@ try {
   });
   eq(restoredOff.settings.tg_auto_backup, false, 'tg_auto_backup: false восстанавливается из бэкапа');
   await cardsLib.updateSettings({ tg_auto_backup: true });
+
+  // Независимость каналов бэкапа и обратная совместимость legacy yandex_backup_mode.
+  kv._reset();
+  await kv.set('cardminder:settings', { rate: 16.5, yandex_backup_mode: 'yandex_disk' });
+  const legacyYandexState = (await cardsLib.buildState()).settings;
+  eq(legacyYandexState.yandex_auto_upload, true, 'yandex_auto_upload: legacy yandex_disk → true');
+  eq(legacyYandexState.yandex_backup_mode, 'yandex_disk', 'yandex_auto_upload: legacy-режим сохранён');
+  const bothBackup = await cardsLib.updateSettings({
+    tg_auto_backup: true,
+    yandex_auto_upload: true,
+  });
+  eq(bothBackup.settings.tg_auto_backup, true, 'бэкапы: Telegram-канал включён');
+  eq(bothBackup.settings.yandex_auto_upload, true, 'бэкапы: Яндекс-канал включён');
+  eq(bothBackup.settings.yandex_backup_mode, 'yandex_disk', 'бэкапы: legacy-режим yandex_disk');
+  const tgOffYandexOn = await cardsLib.updateSettings({ tg_auto_backup: false });
+  eq(tgOffYandexOn.settings.tg_auto_backup, false, 'бэкапы: Telegram-канал выключен');
+  eq(tgOffYandexOn.settings.yandex_auto_upload, true, 'бэкапы: Яндекс-канал не зависит от Telegram');
+  const yandexOffTgOn = await cardsLib.updateSettings({
+    tg_auto_backup: true,
+    yandex_auto_upload: false,
+  });
+  eq(yandexOffTgOn.settings.yandex_auto_upload, false, 'бэкапы: Яндекс-канал выключен');
+  eq(yandexOffTgOn.settings.yandex_backup_mode, 'telegram', 'бэкапы: legacy-режим telegram');
+  eq(yandexOffTgOn.settings.tg_auto_backup, true, 'бэкапы: Telegram-канал не зависит от Яндекса');
+  await cardsLib.updateSettings({ yandex_backup_mode: 'yandex_disk' });
+  const legacyModeBack = await cardsLib.buildState();
+  eq(legacyModeBack.settings.yandex_auto_upload, true, 'бэкапы: legacy yandex_backup_mode включает Яндекса');
+  eq(legacyModeBack.settings.tg_auto_backup, true, 'бэкапы: legacy-режим не меняет Telegram-канал');
 
   kv._reset();
   const weirdName = 'Счёт\u0000<script>alert(1)</script>\uD800';

@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS =
         notification_hour_msk: 10,
         report_enabled: true,
         tg_auto_backup: true,
+        yandex_auto_upload: false,
         yandex_backup_mode: 'telegram',
         yandex_backup_last_sync: null,
       };

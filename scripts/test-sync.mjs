@@ -706,6 +706,61 @@ async function main() {
     );
     eq(serverRequests.length, 2, 'autoBackup: 2 запроса на Яндекс Диск при отключённом Telegram-бэкапе');
     await cardsLib.updateSettings({ tg_auto_backup: true });
+
+    // Новый независимый флаг yandex_auto_upload: все комбинации каналов.
+    await cardsLib.updateSettings({ tg_auto_backup: true, yandex_auto_upload: true });
+    serverRequests.length = 0;
+    sentDocuments.length = 0;
+    const bothEnabled = await autoBackupTask({}, {});
+    eq(bothEnabled.sent, true, 'autoBackup: оба канала — бэкап в чат отправлен');
+    eq(sentDocuments.length, 1, 'autoBackup: оба канала — документ в Telegram отправлен');
+    eq(
+      bothEnabled.yandex_backup && bothEnabled.yandex_backup.ok,
+      true,
+      'autoBackup: оба канала — Яндекс-выгрузка ok',
+    );
+    eq(serverRequests.length, 2, 'autoBackup: оба канала — 2 запроса на Яндекс Диск');
+    let syncSettings = await store.getSettings();
+    eq(syncSettings.yandex_auto_upload, true, 'settings: yandex_auto_upload=true сохранён');
+    eq(syncSettings.yandex_backup_mode, 'yandex_disk', 'settings: legacy-режим yandex_disk синхронизирован');
+
+    await cardsLib.updateSettings({ tg_auto_backup: true, yandex_auto_upload: false });
+    serverRequests.length = 0;
+    sentDocuments.length = 0;
+    const tgOnly = await autoBackupTask({}, {});
+    eq(tgOnly.sent, true, 'autoBackup: только Telegram — бэкап отправлен');
+    eq(sentDocuments.length, 1, 'autoBackup: только Telegram — документ отправлен');
+    eq(
+      tgOnly.yandex_backup && tgOnly.yandex_backup.skipped,
+      true,
+      'autoBackup: только Telegram — Яндекс-выгрузка пропущена',
+    );
+    eq(serverRequests.length, 0, 'autoBackup: только Telegram — запросов к Яндексу нет');
+    syncSettings = await store.getSettings();
+    eq(syncSettings.yandex_auto_upload, false, 'settings: yandex_auto_upload=false сохранён');
+    eq(syncSettings.yandex_backup_mode, 'telegram', 'settings: legacy-режим telegram синхронизирован');
+    eq(syncSettings.yandex_backup_token, SERVER_TOKEN, 'settings: токен Яндекса не сброшен при выключении');
+
+    await cardsLib.updateSettings({ tg_auto_backup: false, yandex_auto_upload: false });
+    serverRequests.length = 0;
+    sentDocuments.length = 0;
+    const noneEnabled = await autoBackupTask({}, {});
+    eq(noneEnabled.skipped, true, 'autoBackup: оба канала выключены — Telegram пропущен');
+    eq(sentDocuments.length, 0, 'autoBackup: оба канала выключены — документ не отправлен');
+    eq(
+      noneEnabled.yandex_backup && noneEnabled.yandex_backup.skipped,
+      true,
+      'autoBackup: оба канала выключены — Яндекс пропущен',
+    );
+    eq(serverRequests.length, 0, 'autoBackup: оба канала выключены — запросов нет');
+
+    await cardsLib.updateSettings({ yandex_backup_mode: 'yandex_disk' });
+    syncSettings = await store.getSettings();
+    eq(syncSettings.yandex_auto_upload, true, 'settings: legacy yandex_disk включает yandex_auto_upload');
+    await cardsLib.updateSettings({ yandex_auto_upload: false });
+    syncSettings = await store.getSettings();
+    eq(syncSettings.yandex_backup_mode, 'telegram', 'settings: yandex_auto_upload=false синхронизирует legacy-режим');
+    await cardsLib.updateSettings({ tg_auto_backup: true, yandex_backup_mode: 'yandex_disk' });
   }
   setMockFetch(null);
 
