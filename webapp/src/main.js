@@ -52,6 +52,16 @@ import {
   DEFAULT_INTEREST_RATE,
 } from '../../tgcloud/lib/picker.js';
 
+import {
+  parseDateOnly,
+  addMonthsParts,
+  dateOnly,
+  daysInMonth,
+  nextFixedDueAfter,
+  nextEndOfMonthDueAfter,
+  computeNextEndOfMonthDue,
+} from '../../tgcloud/lib/dates.js';
+
 import { parseReceiptQr } from '../../tgcloud/lib/receipt-qr.js';
 
 import {
@@ -1050,6 +1060,195 @@ import {
 
   function todayStr() {
     return (state.data && state.data.today) || mskDateString();
+  }
+
+  function formatShortRuDate(value) {
+    const full = formatDateRu(value);
+    return full === '—' ? full : full.slice(0, 5);
+  }
+
+  function clampClientDay(year, month, day) {
+    return Math.min(Math.max(1, Number(day) || 1), daysInMonth(year, month));
+  }
+
+  function fixedSpendDateChain(today, card) {
+    const p = parseDateOnly(today);
+    if (!p) return null;
+    const statementDay = Number(card.statement_day) || 1;
+    const dueDay = Number(card.due_day) || 1;
+    let sy = p.y;
+    let sm = p.m;
+    let sd = clampClientDay(sy, sm, statementDay);
+    if (p.d >= sd) {
+      const next = addMonthsParts(sy, sm, 1);
+      sy = next.y;
+      sm = next.m;
+      sd = clampClientDay(sy, sm, statementDay);
+    }
+    const statement = dateOnly(sy, sm, sd);
+    const dueParts = addMonthsParts(sy, sm, 1);
+    let due = dateOnly(
+      dueParts.y,
+      dueParts.m,
+      clampClientDay(dueParts.y, dueParts.m, dueDay),
+    );
+    const cycles = Math.max(1, Number(card.grace_cycles) || 1);
+    const calMonths = Math.max(0, Number(card.grace_calendar_months) || 0);
+    const extraMonths = Math.max(0, cycles - 1) + Math.min(calMonths, 240);
+    if (extraMonths > 0) due = addMonthsClampedClient(due, extraMonths);
+    const extraDays = Math.max(0, Number(card.extra_days) || 0);
+    if (extraDays > 0) due = addDaysClient(due, extraDays);
+    return { statement: statement, due: due };
+  }
+
+  function floatingGraceDueClient(spendDate, card) {
+    const grace = Number(card.grace_days) || 100;
+    const base = /^\d{4}-\d{2}-\d{2}$/.test(String(spendDate || ''))
+      ? spendDate
+      : todayStr();
+    const startDay = Number(card.grace_start_day) || 0;
+    if (!startDay) return addDaysClient(base, grace);
+    const p = parseDateOnly(base);
+    if (!p) return addDaysClient(base, grace);
+    const start = dateOnly(p.y, p.m, clampClientDay(p.y, p.m, startDay));
+    return addDaysClient(start, grace);
+  }
+
+  function updateSpendDeadlinePreview() {
+    const form = modalRoot && modalRoot.querySelector('#spend-form');
+    if (!form) return;
+    const preview = form.querySelector('#spend-deadline-preview');
+    if (!preview) return;
+    const card = getCard(Number(form.dataset.id));
+    if (!card) return;
+    const today = todayStr();
+    const dateInput = form.querySelector('input[name="spend_date"]');
+    const spendDate = (dateInput && dateInput.value) || today;
+    const recalcInput = form.querySelector('input[name="recalc_due"]');
+    const recalc = Boolean(recalcInput && recalcInput.checked);
+    const debt = Number(card.debt) || 0;
+    const storedDue = /^\d{4}-\d{2}-\d{2}$/.test(String(card.due_date || ''))
+      ? card.due_date
+      : null;
+    const hasActiveCycle = debt > 0.005 && storedDue && storedDue >= today;
+    const lines = [];
+    if (hasActiveCycle && !recalc) {
+      lines.push('Дедлайн останется ' + formatDateRu(storedDue));
+    } else {
+      lines.push('Новый дедлайн: ' + formatDateRu(floatingGraceDueClient(spendDate, card)));
+    }
+    if (spendDate < today) {
+      lines.push('⚠️ Дата траты в прошлом — проверьте, что дедлайн посчитан от нужной даты.');
+    }
+    preview.innerHTML = lines
+      .map(function (line) {
+        return '<div>' + esc(line) + '</div>';
+      })
+      .join('');
+  }
+
+  function updatePayPreview() {
+    const form = modalRoot && modalRoot.querySelector('#pay-form');
+    if (!form) return;
+    const preview = form.querySelector('#pay-preview');
+    if (!preview) return;
+    const card = getCard(Number(form.dataset.id));
+    if (!card) return;
+    const today = todayStr();
+    const modeEl = form.querySelector('input[name="mode"]:checked');
+    const mode = modeEl ? modeEl.value : 'full';
+    const debt = Number(card.debt) || 0;
+    let paid = debt;
+    if (mode === 'partial') {
+      const amountInput = form.querySelector('input[name="amount"]');
+      const parsed = parseDecimal(amountInput ? amountInput.value : '');
+      paid = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    }
+    paid = Math.min(round2(paid), debt);
+    const nextDateInput = form.querySelector('input[name="next_date"]');
+    const nextDateRaw = String((nextDateInput && nextDateInput.value) || '').trim();
+    const nextDate = /^\d{4}-\d{2}-\d{2}$/.test(nextDateRaw) ? nextDateRaw : null;
+    const carryInput = form.querySelector('input[name="carry_over"]');
+    const carryOver = Boolean(carryInput && carryInput.checked);
+    const lines = [];
+
+    if (card.type === 'fixed_cycle') {
+      const st = Math.max(0, Number(card.statement_amount) || 0);
+      const cur = Math.max(0, Number(card.current_amount) || 0);
+      const fromStatement = Math.min(st, paid);
+      const fromCurrent = Math.min(cur, round2(Math.max(0, paid - fromStatement)));
+      const stLeft = round2(st - fromStatement);
+      const curLeft = round2(cur - fromCurrent);
+      lines.push(
+        'В счёт выписки: ' +
+          fmtMoney(fromStatement) +
+          ' · в текущий долг: ' +
+          fmtMoney(fromCurrent),
+      );
+      lines.push(
+        'Осталось: выписка ' +
+          fmtMoney(stLeft) +
+          ' · текущий долг ' +
+          fmtMoney(curLeft),
+      );
+      const baseDue = /^\d{4}-\d{2}-\d{2}$/.test(String(card.next_due_date || ''))
+        ? card.next_due_date
+        : card.due_date_effective || today;
+      let dueAfter = baseDue;
+      if (nextDate) {
+        dueAfter = nextDate;
+      } else {
+        const statementCleared = stLeft <= 0.005 && (st > 0.005 || debt - paid <= 0.005);
+        if (carryOver || statementCleared) {
+          dueAfter = nextFixedDueAfter(baseDue, Number(card.due_day) || 1, today) || baseDue;
+        }
+      }
+      lines.push(
+        dueAfter === baseDue
+          ? 'Дедлайн останется ' + formatDateRu(baseDue)
+          : 'Дедлайн: ' + formatDateRu(baseDue) + ' → ' + formatDateRu(dueAfter),
+      );
+    } else if (isEndOfMonthCardType(card.type)) {
+      const debtAfter = round2(Math.max(0, debt - paid));
+      lines.push(
+        'В счёт долга: ' +
+          fmtMoney(Math.min(debt, paid)) +
+          ' · остаток: ' +
+          fmtMoney(debtAfter),
+      );
+      const offsetDays =
+        card.offset_days == null || card.offset_days === ''
+          ? 1
+          : Number(card.offset_days);
+      const rawBase = card.due_date_effective || card.due_date;
+      const baseDue = /^\d{4}-\d{2}-\d{2}$/.test(String(rawBase || ''))
+        ? rawBase
+        : computeNextEndOfMonthDue(today, offsetDays);
+      let dueAfter;
+      if (debtAfter <= 0.005) {
+        dueAfter = null;
+      } else if (nextDate) {
+        dueAfter = nextDate;
+      } else if (carryOver) {
+        dueAfter = nextEndOfMonthDueAfter(baseDue, offsetDays, today) || baseDue;
+      } else {
+        dueAfter = baseDue;
+      }
+      lines.push(
+        !dueAfter
+          ? 'Дедлайн: ' + formatDateRu(baseDue) + ' → будет сброшен (карта погашена)'
+          : dueAfter === baseDue
+            ? 'Дедлайн останется ' + formatDateRu(baseDue)
+            : 'Дедлайн: ' + formatDateRu(baseDue) + ' → ' + formatDateRu(dueAfter),
+      );
+    } else {
+      lines.push('Остаток долга: ' + fmtMoney(round2(Math.max(0, debt - paid))));
+    }
+    preview.innerHTML = lines
+      .map(function (line) {
+        return '<div>' + esc(line) + '</div>';
+      })
+      .join('');
   }
 
   function toast(text, kind) {
@@ -3950,6 +4149,11 @@ import {
       : tpl
         ? normalizeCurrency(tpl.currency)
         : 'RUB';
+    const rubAmountValue =
+      existing && existing.rub_amount != null ? existing.rub_amount : '';
+    const exchangeRateValue =
+      existing && existing.exchange_rate != null ? existing.exchange_rate : '';
+    const isForeignCurrency = currency !== 'RUB';
     const currencyChips = SUBSCRIPTION_CURRENCIES.map(function (item) {
       const active = item.code === currency;
       return (
@@ -4047,6 +4251,20 @@ import {
       '<div class="currency-chips" role="group" aria-label="Валюта подписки">' +
       currencyChips +
       '</div>' +
+      '<div id="subscription-fx-fields" class="' +
+      (isForeignCurrency ? '' : ' hidden') +
+      '">' +
+      '<div class="section-heading">Сумма в ₽ (или курс для прогноза)</div>' +
+      '<div class="field-row">' +
+      '<div class="field"><label for="subscription-rub-amount">Сумма в ₽ для прогноза</label><input id="subscription-rub-amount" name="rub_amount" type="text" inputmode="decimal" autocomplete="off" placeholder="например 2700" value="' +
+      (rubAmountValue === '' ? '' : esc(rubAmountValue)) +
+      '"></div>' +
+      '<div class="field"><label for="subscription-exchange-rate">Курс валюты к ₽</label><input id="subscription-exchange-rate" name="exchange_rate" type="text" inputmode="decimal" autocomplete="off" placeholder="например 90" value="' +
+      (exchangeRateValue === '' ? '' : esc(exchangeRateValue)) +
+      '"></div>' +
+      '</div>' +
+      '<div class="field-hint">Нужно для ₽-прогноза кассового разрыва: укажите сумму в рублях или курс. Если заполнены оба поля, приоритет у суммы в ₽. Без них валютная подписка попадёт в список «не включено в прогноз».</div>' +
+      '</div>' +
       '<div class="field"><label for="subscription-card">Карта оплаты</label><select id="subscription-card" name="card_id">' +
       cardOptions +
       '</select><div class="field-hint">Если выбрана карта — списание увеличит её долг; «Не выбрана» — прямой расход с накопительного счёта.</div></div>' +
@@ -4123,10 +4341,37 @@ import {
       toast('Напомнить за: целое число дней 0–365', 'error');
       return;
     }
+    const currency = String(fd.get('currency') || 'RUB').trim().toUpperCase();
+    let rubAmount = null;
+    let exchangeRate = null;
+    if (currency !== 'RUB') {
+      const rubRaw = String(fd.get('rub_amount') == null ? '' : fd.get('rub_amount')).trim();
+      if (rubRaw !== '') {
+        const parsedRub = parseDecimal(rubRaw);
+        if (!Number.isFinite(parsedRub) || parsedRub <= 0) {
+          toast('Сумма в ₽ для прогноза должна быть больше 0', 'error');
+          return;
+        }
+        rubAmount = round2(parsedRub);
+      }
+      const rateRaw = String(
+        fd.get('exchange_rate') == null ? '' : fd.get('exchange_rate'),
+      ).trim();
+      if (rateRaw !== '') {
+        const parsedRate = parseDecimal(rateRaw);
+        if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
+          toast('Курс для прогноза должен быть больше 0', 'error');
+          return;
+        }
+        exchangeRate = Math.round(parsedRate * 10000) / 10000;
+      }
+    }
     const payload = {
       name: name,
       amount: round2(amount),
-      currency: String(fd.get('currency') || 'RUB').trim().toUpperCase(),
+      currency: currency,
+      rub_amount: rubAmount,
+      exchange_rate: exchangeRate,
       card_id: String(fd.get('card_id') || '').trim() || null,
       period: period,
       period_days: periodDays,
@@ -4996,9 +5241,47 @@ import {
         '</div></div>'
       : '';
 
-    const gap = d.cash_gap_forecast;
-    const gapHtml = gap
-      ? '<div class="section-card">' +
+    const gap =
+      d.cash_gap_forecast &&
+      typeof d.cash_gap_forecast === 'object' &&
+      !Array.isArray(d.cash_gap_forecast)
+        ? d.cash_gap_forecast
+        : null;
+    let gapHtml = '';
+    if (gap) {
+      const gapNeed = round2(
+        Number(gap.need_7d != null ? gap.need_7d : gap.need) || 0,
+      );
+      const gapSavings = round2(
+        Number(gap.savings_balance != null ? gap.savings_balance : 0) || 0,
+      );
+      const gapInterest = round2(
+        Number(gap.interest_7d != null ? gap.interest_7d : gap.income) || 0,
+      );
+      const gapAvailable = round2(
+        Number(
+          gap.available != null
+            ? gap.available
+            : gapSavings + gapInterest,
+        ) || 0,
+      );
+      const gapValue = Number(gap.gap != null ? gap.gap : gapNeed - gapAvailable) || 0;
+      const gapCovered =
+        gap.covered != null ? Boolean(gap.covered) : gapValue <= 0.005;
+      const gapAbs = gapCovered
+        ? Number(gap.surplus != null ? gap.surplus : Math.max(0, gapAvailable - gapNeed)) || 0
+        : Number(gap.deficit != null ? gap.deficit : Math.max(0, gapValue)) || 0;
+      const gapSource =
+        gap.savings_source === 'primary_account'
+          ? 'основной НС'
+          : gap.savings_source === 'manual'
+            ? 'ручная сумма'
+            : 'не указан';
+      const unconverted = Array.isArray(gap.unconverted_subscriptions)
+        ? gap.unconverted_subscriptions
+        : [];
+      gapHtml =
+        '<div class="section-card">' +
         '<div class="section-title">Прогноз кассового разрыва (7 дней)</div>' +
         '<div class="section-subtitle">С ' +
         formatDateRu(gap.from) +
@@ -5006,22 +5289,44 @@ import {
         formatDateRu(gap.to) +
         '</div>' +
         '<div class="savings-results">' +
-        '<div class="savings-row"><span>Нужно оплатить</span><b>' +
-        fmtMoney(gap.need) +
+        '<div class="savings-row"><span>Платежи за 7 дней</span><b>' +
+        fmtMoney(gapNeed) +
         '</b></div>' +
-        '<div class="savings-row"><span>Доход по накопительному счёту за ' +
-        esc(gap.days) +
-        ' дн.</span><b>' +
-        fmtMoney(gap.income) +
+        '<div class="savings-row"><span>Баланс НС (источник: ' +
+        gapSource +
+        ')</span><b>' +
+        fmtMoney(gapSavings) +
         '</b></div>' +
-        '<div class="savings-row main"><span>' +
-        (gap.covered ? 'Запас' : 'Разрыв') +
-        '</span><b' +
-        (gap.covered ? '' : ' class="gap-negative"') +
-        '>' +
-        fmtMoney(Math.abs(gap.gap)) +
+        '<div class="savings-row"><span>Проценты за 7 дн.</span><b>' +
+        fmtMoney(gapInterest) +
+        '</b></div>' +
+        '<div class="savings-row main"><span>Итог</span><b class="' +
+        (gapCovered ? 'gap-positive' : 'gap-negative') +
+        '">' +
+        (gapCovered
+          ? 'Запас: +' + fmtMoney(gapAbs)
+          : 'Дефицит: −' + fmtMoney(gapAbs)) +
         '</b></div>' +
         '</div>' +
+        (gap.has_explicit_savings === false
+          ? '<div class="field-hint" id="gap-no-savings-hint">Баланс НС не указан — укажите основной счёт или сумму в Настройках для точного расчёта.</div>'
+          : '') +
+        (unconverted.length
+          ? '<div class="field-hint" id="gap-unconverted-subs">⚠️ Валютные подписки не включены в ₽-прогноз: ' +
+            unconverted
+              .map(function (sub) {
+                return (
+                  esc(sub.subscription_name || 'Подписка') +
+                  ' (' +
+                  esc(formatCurrencyAmount(sub.amount, sub.currency)) +
+                  ', ' +
+                  formatDateRu(sub.date) +
+                  ')'
+                );
+              })
+              .join(', ') +
+            '. Укажите сумму в ₽ или курс в подписке.</div>'
+          : '') +
         (gap.items && gap.items.length
           ? '<div class="calendar-month">' +
             gap.items
@@ -5044,8 +5349,8 @@ import {
               .join('') +
             '</div>'
           : '<div class="field-hint">На ближайшие 7 дней платежей нет.</div>') +
-        '</div>'
-      : '';
+        '</div>';
+    }
 
     const subStats = subscriptionStatsOf(d);
     const upcomingSub =
@@ -5231,7 +5536,11 @@ import {
     set('sv-daily', fmtMoney(daily));
     set('sv-monthly', fmtMoney(monthly));
     set('sv-accumulated', fmtMoney(accumulated));
-    const profit = calculateCarouselProfit(d.cards || [], { balance: amount, rate: safeRate });
+    const profit = calculateCarouselProfit(
+      d.cards || [],
+      { balance: amount, rate: safeRate, today: todayStr() },
+      { today: todayStr() },
+    );
     const profitCard = document.getElementById('carousel-profit-card');
     if (profitCard) {
       const totalDebt = Number(profit.total_grace_debt) || 0;
@@ -5247,6 +5556,10 @@ import {
             ' • До дат погашения набежит: ~' +
             fmtMoney(Math.round(Number(profit.until_due_profit) || 0)),
         );
+        const sourceInfo = savingsSourceInfo(d);
+        set('cp-source', sourceInfo.label);
+        const breakdownEl = document.getElementById('cp-breakdown');
+        if (breakdownEl) breakdownEl.innerHTML = carouselBreakdownHtml(profit);
         const note = document.getElementById('cp-note');
         if (note) {
           const limited = amount > 0 && totalDebt > amount;
@@ -6644,6 +6957,21 @@ import {
     }
     const hint = form.querySelector('#tx-source-hint');
     if (hint) hint.textContent = transactionSourceHint(type);
+    syncTransactionOperationTypeField();
+  }
+
+  function syncTransactionOperationTypeField() {
+    const form = modalRoot && modalRoot.querySelector('#transaction-form');
+    if (!form) return;
+    const typeEl = form.querySelector('#tx-type');
+    const type = typeEl ? String(typeEl.value || 'expense') : 'expense';
+    const sourceEl = form.querySelector('#tx-source');
+    const source = sourceEl ? String(sourceEl.value || '') : '';
+    const visible = type === 'expense' && source.indexOf('card:') === 0;
+    const field = form.querySelector('#tx-optype-field');
+    const select = form.querySelector('#tx-optype');
+    if (field) field.classList.toggle('hidden', !visible);
+    if (select) select.disabled = !visible;
   }
 
   function syncTransferDestinationForSource() {
@@ -7720,6 +8048,12 @@ import {
     }
     const excludes = txSourceExcludes(defaultSource);
     const noSources = !accounts.length && !cards.length;
+    const existingOpType = editing ? String(existing.operation_type || 'purchase') : 'purchase';
+    const initialOpType = ['purchase', 'atm', 'transfer'].includes(existingOpType)
+      ? existingOpType
+      : 'purchase';
+    const isExpenseCard =
+      initialType === 'expense' && String(defaultSource || '').indexOf('card:') === 0;
     const amountValue = editing && existing.amount != null ? String(existing.amount) : '';
     const dateValue = editing && existing.date ? String(existing.date).slice(0, 10) : todayStr();
     const merchantValue = editing ? String(existing.merchant || '') : '';
@@ -7779,6 +8113,21 @@ import {
         '>' +
         txSourceOptionsHtml(initialType, defaultSource) +
         '</select></div>' +
+        '<div class="field' +
+        (isExpenseCard ? '' : ' hidden') +
+        '" id="tx-optype-field"><label for="tx-optype">Тип операции</label><select id="tx-optype" name="operation_type"' +
+        (isExpenseCard ? '' : ' disabled') +
+        '>' +
+        '<option value="purchase"' +
+        (initialOpType === 'purchase' ? ' selected' : '') +
+        '>Покупка</option>' +
+        '<option value="atm"' +
+        (initialOpType === 'atm' ? ' selected' : '') +
+        '>Снятие наличных</option>' +
+        '<option value="transfer"' +
+        (initialOpType === 'transfer' ? ' selected' : '') +
+        '>Перевод</option>' +
+        '</select><div class="field-hint">Снятие наличных и переводы могут расходовать лимит бесплатного вывода в грейс.</div></div>' +
         '<div class="field' +
         (initialType === 'transfer' ? '' : ' hidden') +
         '" id="tx-to-field"><label for="tx-to">Куда (счёт или кредитная карта)</label><select id="tx-to" name="to_source"' +
@@ -7955,16 +8304,48 @@ import {
       toast('Выберите карту или счёт', 'error');
       return;
     }
+    if (type === 'expense' && source.indexOf('card:') === 0) {
+      const opRaw = String(fd.get('operation_type') || 'purchase').trim().toLowerCase();
+      payload.operation_type = ['purchase', 'atm', 'transfer'].includes(opRaw)
+        ? opRaw
+        : 'purchase';
+    }
     state.busy = true;
     const btn = form.querySelector('button[type="submit"]');
     if (btn) btn.disabled = true;
     try {
-      await callEndpoint('saveTransaction', payload);
+      const res = await callEndpoint('saveTransaction', payload);
       if (editMonth) clearMoneyMonthCache(editMonth);
       clearMoneyMonthCache(date.slice(0, 7));
       closeModal();
-      haptic('success');
-      toast(editId ? '✅ Операция обновлена' : '✅ Операция добавлена');
+      let toastMessage = editId ? '✅ Операция обновлена' : '✅ Операция добавлена';
+      let toastKind = '';
+      const savedCard = res && res.card ? res.card : null;
+      if (type === 'expense' && source.indexOf('card:') === 0 && savedCard) {
+        const cashEnabled =
+          Boolean(savedCard.cash_allowance_enabled) ||
+          Number(savedCard.cash_allowance_limit) > 0;
+        if (savedCard.cash_allowance_exceeded) {
+          toastMessage =
+            '⚠️ ' +
+            (editId ? 'Операция обновлена' : 'Операция добавлена') +
+            ' · бесплатный лимит вывода в грейс превышен (осталось ' +
+            fmtMoney(savedCard.cash_allowance_remaining || 0) +
+            ')';
+          toastKind = 'error';
+          haptic('warning');
+        } else {
+          if (cashEnabled) {
+            toastMessage +=
+              ' · остаток лимита вывода в грейс: ' +
+              fmtMoney(savedCard.cash_allowance_remaining || 0);
+          }
+          haptic('success');
+        }
+      } else {
+        haptic('success');
+      }
+      toast(toastMessage, toastKind);
       await refresh();
     } catch (err) {
       haptic('error');
@@ -8053,17 +8434,141 @@ import {
     }
   }
 
+  function primarySavingsAccountFromData(d) {
+    const data = d || state.data || {};
+    const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+    const byFlag =
+      accounts.find(function (a) {
+        return a && a.type === 'savings' && a.is_primary_savings;
+      }) || null;
+    if (byFlag) return byFlag;
+    if (data.primary_savings_account_id != null) {
+      return (
+        accounts.find(function (a) {
+          return a && Number(a.id) === Number(data.primary_savings_account_id);
+        }) || null
+      );
+    }
+    return null;
+  }
+
+  function savingsSourceInfo(d, overrideAmount) {
+    const data = d || state.data || {};
+    const s = data.savings || {};
+    const primary = primarySavingsAccountFromData(data);
+    const manual =
+      s.savings_override !== null &&
+      s.savings_override !== undefined &&
+      s.savings_override !== ''
+        ? Number(s.savings_override)
+        : null;
+    const rawSource = s.balance_source || '';
+    const hasPrimary = Boolean(primary) || rawSource === 'primary_account';
+    const isManual = !hasPrimary && (rawSource === 'manual' || manual !== null);
+    const hasExplicit =
+      typeof s.has_explicit_balance === 'boolean'
+        ? s.has_explicit_balance
+        : hasPrimary || isManual;
+    const amount =
+      overrideAmount != null
+        ? Number(overrideAmount) || 0
+        : Number(s.balance != null ? s.balance : s.amount) || 0;
+    let label;
+    let shortLabel;
+    if (hasPrimary) {
+      shortLabel = 'основной НС';
+      label =
+        'Баланс НС: из основного НС' +
+        (primary && primary.name ? ' «' + primary.name + '»' : '');
+    } else if (isManual) {
+      shortLabel = 'ручная сумма';
+      label = 'Баланс НС: ручное значение';
+    } else {
+      shortLabel = 'не указан';
+      label = 'Баланс НС не указан — показан расчётный потенциал по сумме долга';
+    }
+    return {
+      primary: primary,
+      source: hasPrimary ? 'primary_account' : isManual ? 'manual' : 'fallback',
+      hasExplicit: hasExplicit,
+      shortLabel: shortLabel,
+      label: label,
+      amount: amount,
+    };
+  }
+
+  function carouselBreakdownHtml(profit) {
+    const breakdown =
+      profit && Array.isArray(profit.breakdown) ? profit.breakdown : [];
+    const excluded = profit && Array.isArray(profit.excluded) ? profit.excluded : [];
+    let html = '';
+    if (breakdown.length) {
+      html +=
+        '<div class="carousel-profit-breakdown">' +
+        breakdown
+          .map(function (item) {
+            const days = Number(item.days_left);
+            const safeDays = Number.isFinite(days) ? Math.max(0, days) : 0;
+            return (
+              '<div class="carousel-profit-breakdown-row"><span>' +
+              esc(item.name || 'Карта') +
+              ' · база ' +
+              fmtMoney(Number(item.base_debt != null ? item.base_debt : item.debt) || 0) +
+              ' · ' +
+              safeDays +
+              ' дн.</span><b>+' +
+              fmtMoney(Math.round(Number(item.until_due_profit) || 0)) +
+              ' ₽</b></div>'
+            );
+          })
+          .join('') +
+        '</div>';
+    }
+    if (excluded.length) {
+      const reasonLabel = function (reason) {
+        if (reason === 'overdue') return 'просрочено';
+        if (reason === 'no_date') return 'без даты';
+        if (reason === 'inactive') return 'неактивна';
+        if (reason === 'no_debt') return 'нет долга';
+        return 'исключено';
+      };
+      html +=
+        '<div class="carousel-profit-excluded">Не учтены: ' +
+        excluded
+          .slice(0, 4)
+          .map(function (item) {
+            return esc(item.name || 'Карта') + ' (' + esc(reasonLabel(item.reason)) + ')';
+          })
+          .join(', ') +
+        (excluded.length > 4 ? ' и ещё ' + (excluded.length - 4) : '') +
+        '</div>';
+    }
+    return html;
+  }
+
   function renderCarouselProfitCard(d) {
     const s = d.savings || {};
-    const carouselProfit =
+    let carouselProfit =
       d.carousel_profit && typeof d.carousel_profit === 'object'
         ? d.carousel_profit
-        : calculateCarouselProfit(d.cards || [], s);
+        : calculateCarouselProfit(d.cards || [], { ...s, today: d.today || todayStr() });
+    if (!Array.isArray(carouselProfit.breakdown)) {
+      const fallbackProfit = calculateCarouselProfit(d.cards || [], {
+        ...s,
+        today: d.today || todayStr(),
+      });
+      carouselProfit = {
+        ...carouselProfit,
+        breakdown: fallbackProfit.breakdown,
+        excluded: fallbackProfit.excluded,
+      };
+    }
     const carouselBalance = Number(s.balance != null ? s.balance : s.amount) || 0;
     const carouselRate = Number(s.rate) || 0;
     const carouselTotalDebt = Number(carouselProfit.total_grace_debt) || 0;
     const carouselVisible = carouselRate > 0 && carouselTotalDebt > 0;
     const carouselLimited = carouselBalance > 0 && carouselTotalDebt > carouselBalance;
+    const sourceInfo = savingsSourceInfo(d);
     return (
       '<div class="carousel-profit-card" id="carousel-profit-card"' +
       (carouselVisible ? '' : ' hidden') +
@@ -8079,13 +8584,20 @@ import {
       esc(carouselRate) +
       '% <span class="carousel-profit-edit" aria-hidden="true">✎</span></span>' +
       '</div>' +
-      '<div class="carousel-profit-value" id="cp-monthly">~' +
+      '<div class="carousel-profit-value"><span id="cp-monthly">~' +
       fmtMoney(Number(carouselProfit.monthly_profit) || 0) +
-      '/мес</div>' +
+      '/мес</span> <span class="carousel-profit-caption">(при сохранении текущей суммы на НС весь месяц)</span></div>' +
       '<div class="carousel-profit-sub" id="cp-detail">В грейсе: ' +
       fmtMoney(carouselTotalDebt) +
       ' • До дат погашения набежит: ~' +
       fmtMoney(Math.round(Number(carouselProfit.until_due_profit) || 0)) +
+      '</div>' +
+      '<div class="carousel-profit-source" id="cp-source">' +
+      esc(sourceInfo.label) +
+      '</div>' +
+      '<div class="carousel-profit-formula" id="cp-formula">Как считается: до дедлайна = база в грейсе × (ставка НС / 100 / 365) × дни; в месяц = сумма НС × (ставка НС / 100 / 12).</div>' +
+      '<div id="cp-breakdown">' +
+      carouselBreakdownHtml(carouselProfit) +
       '</div>' +
       '<div class="carousel-profit-note" id="cp-note"' +
       (carouselLimited ? '' : ' hidden') +
@@ -8108,7 +8620,17 @@ import {
     const amount = Number(s.balance != null ? s.balance : s.amount) || 0;
     return {
       amount: amount,
-      profit: calculateCarouselProfit(d.cards || [], { balance: amount, rate: rate }),
+      profit: calculateCarouselProfit(
+        d.cards || [],
+        {
+          balance: amount,
+          rate: rate,
+          has_explicit_balance: s.has_explicit_balance,
+          balance_source: s.balance_source,
+          today: todayStr(),
+        },
+        { today: todayStr() },
+      ),
     };
   }
 
@@ -8130,16 +8652,23 @@ import {
     const untilDue = Math.round(Number(profit.until_due_profit) || 0);
     const limited = calc.amount > 0 && totalDebt > calc.amount;
     const zero = rate <= 0 || totalDebt <= 0;
+    const source = savingsSourceInfo(state.data, calc.amount);
     box.innerHTML =
       '<div class="savings-row main"><span>Профит от карусели</span><b id="savings-modal-monthly">' +
       (zero ? fmtMoney(0) : '~' + fmtMoney(monthly)) +
-      '/мес</b></div>' +
+      '/мес <span class="carousel-profit-caption">(при сохранении текущей суммы на НС весь месяц)</span></b></div>' +
+      '<div class="field-hint" id="savings-modal-balance-source">' +
+      esc(source.label) +
+      (source.hasExplicit ? ' · ' + fmtMoney(calc.amount) : '') +
+      '</div>' +
       '<div class="savings-row"><span>В грейсе</span><b>' +
       fmtMoney(totalDebt) +
       '</b></div>' +
       '<div class="savings-row"><span>До дат погашения набежит</span><b>~' +
       fmtMoney(untilDue) +
       '</b></div>' +
+      '<div class="savings-formula">Как считается: до дедлайна = база в грейсе × (ставка НС / 100 / 365) × дни; в месяц = сумма НС × (ставка НС / 100 / 12).</div>' +
+      carouselBreakdownHtml(profit) +
       (limited
         ? '<div class="carousel-profit-note">На НС ' +
           fmtMoney(calc.amount) +
@@ -8241,6 +8770,36 @@ import {
     const s = d.savings || {};
     const totals = d.totals || {};
     const rate = Number.isFinite(Number(s.rate)) ? Number(s.rate) : 0;
+    const primary = primarySavingsAccountFromData(d);
+    const source = savingsSourceInfo(d);
+    const hasPrimary = Boolean(primary) || source.source === 'primary_account';
+    const primaryBalance = round2(
+      Number(
+        primary && primary.balance != null
+          ? primary.balance
+          : hasPrimary
+            ? s.balance != null
+              ? s.balance
+              : s.amount
+            : 0,
+      ) || 0,
+    );
+    const overrideDisplay = hasPrimary
+      ? String(primaryBalance)
+      : s.savings_override == null
+        ? ''
+        : esc(s.savings_override);
+    const overrideAttrs = hasPrimary ? ' disabled readonly aria-readonly="true"' : '';
+    const overrideLabel = hasPrimary
+      ? 'Сумма на счёте, ₽ (из основного НС)'
+      : 'Сумма на счёте, ₽';
+    const overrideHint = hasPrimary
+      ? '<div class="field-hint" id="savings-override-hint">Берётся из основного накопительного счёта' +
+        (primary && primary.name ? ' «' + esc(primary.name) + '»' : '') +
+        '. Ручное значение не используется, пока выбран основной НС.</div>'
+      : '<div class="field-hint" id="savings-override-hint">Ручная сумма для расчёта. Если выбрать основной НС в «Счетах», сумма будет браться из него.</div>';
+    const sourceText =
+      source.label + (source.hasExplicit ? ' · ' + fmtMoney(source.amount) : '');
     return (
       '<div class="section-card" id="savings-settings-card">' +
       '<div class="section-title">💰 Накопительный счёт (НС)</div>' +
@@ -8250,15 +8809,24 @@ import {
       '<input id="savings-rate" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="например, 16,5" value="' +
       esc(rate) +
       '"></div>' +
-      '<div class="field"><label for="savings-override">Сумма на счёте, ₽</label>' +
+      '<div class="field"><label for="savings-override">' +
+      overrideLabel +
+      '</label>' +
       '<input id="savings-override" type="text" inputmode="decimal" autocomplete="off" placeholder="' +
-      esc(round2(totals.total || 0)) +
+      (hasPrimary ? '' : esc(round2(totals.total || 0))) +
       '" value="' +
-      (s.savings_override == null ? '' : esc(s.savings_override)) +
-      '"></div>' +
+      overrideDisplay +
+      '"' +
+      overrideAttrs +
+      '>' +
+      overrideHint +
+      '</div>' +
       '</div>' +
       '<button type="button" class="btn btn-primary" data-action="save-savings">💾 Сохранить ставку</button>' +
       '<div class="savings-results">' +
+      '<div class="savings-row"><span>Источник суммы</span><b id="sv-source">' +
+      esc(sourceText) +
+      '</b></div>' +
       '<div class="savings-row"><span>Сумма для расчёта</span><b id="sv-amount">' +
       fmtMoney(s.amount) +
       '</b></div>' +
@@ -8436,13 +9004,15 @@ import {
       extra =
         '<div class="field"><label>Дата траты</label><input name="spend_date" type="date" value="' +
         esc(todayStr()) +
-        '"><div class="field-hint">Если карта ждёт новую трату или указана дата — дедлайн = дата траты + ' +
+        '"><div class="field-hint">Для карты с активным долгом трата идёт в текущий грейс-цикл и не меняет дедлайн. Новый цикл от даты траты считается, только если карта неактивна или отмечен пересчёт. Грейс: ' +
         (Number(card.grace_days) || 100) +
         ' дн.' +
         (Number(card.grace_start_day) > 0
-          ? ' (или ' + esc(card.grace_start_day) + '-е число месяца траты + грейс)'
+          ? ', старт ' + esc(card.grace_start_day) + '-го числа месяца траты'
           : '') +
-        '.</div></div>';
+        '.</div></div>' +
+        '<div class="checkbox-row"><input type="checkbox" id="spend-recalc-due" name="recalc_due"><label for="spend-recalc-due">Пересчитать грейс от даты покупки</label></div>' +
+        '<div class="field-hint" id="spend-deadline-preview"></div>';
     } else if (card.type === 'tranche_grace') {
       extra =
         '<div class="field"><label>Дата транша (опционально)</label><input name="tranche_date" type="date"><div class="field-hint">Если не указать — транш попадёт на ближайшее 25-е число.</div></div>';
@@ -8452,8 +9022,23 @@ import {
         esc(todayStr()) +
         '"><div class="field-hint">Транш создастся на дату покупки + срок по правилу карты.</div></div>';
     } else if (card.type === 'fixed_cycle') {
+      const chain = fixedSpendDateChain(todayStr(), card);
+      const chainText = chain
+        ? 'Покупка ' +
+          formatShortRuDate(todayStr()) +
+          ' → выписка ' +
+          formatShortRuDate(chain.statement) +
+          ' → платёж ' +
+          formatShortRuDate(chain.due) +
+          '. '
+        : '';
       extra =
-        '<div class="field-hint">Трата увеличит текущий долг вне выписки; в день выписки (раз в месяц) он автоматически перейдёт в новую выписку к оплате.</div>';
+        '<div class="field-hint">' +
+        esc(
+          chainText +
+            'Трата увеличит текущий долг вне выписки; в день выписки (раз в месяц) он автоматически перейдёт в новую выписку к оплате.',
+        ) +
+        '</div>';
     } else if (card.type === 'installment_schedule' && card.installment_rule) {
       extra =
         '<div class="field"><label>Дата покупки</label><input name="spend_date" type="date" value="' +
@@ -8505,6 +9090,7 @@ import {
       '<button type="submit" class="btn btn-primary">➕ Добавить</button></div>' +
       '</form>';
     openModal(html);
+    if (card.type === 'floating_grace') updateSpendDeadlinePreview();
   }
 
   function buildPickerCardHtml(entry, top) {
@@ -8737,6 +9323,27 @@ import {
           );
         })
         .join('');
+    const isFixed = card.type === 'fixed_cycle';
+    const statementAmount = isFixed
+      ? Math.max(0, Number(card.statement_amount) || 0)
+      : 0;
+    const splitHint = isFixed
+      ? '<div class="field-hint" style="margin-top:6px">«Оплатить выписку» подставит сумму к оплате сейчас, «Погасить весь долг» — всю задолженность (выписка + текущий долг вне выписки).</div>'
+      : '';
+    const quickButtons = isFixed
+      ? '<div class="quick-buttons">' +
+        '<button type="button" class="btn btn-ghost" data-modal-action="pay-fill-statement" data-amount="' +
+        esc(String(statementAmount)) +
+        '">Оплатить выписку · ' +
+        fmtMoney(statementAmount) +
+        '</button>' +
+        '<button type="button" class="btn btn-ghost" data-modal-action="pay-fill-full" data-amount="' +
+        esc(String(card.debt)) +
+        '">Погасить весь долг · ' +
+        fmtMoney(card.debt) +
+        '</button>' +
+        '</div>'
+      : '';
     const html =
       '<div class="modal-header"><div class="modal-title">Погашение</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
@@ -8746,7 +9353,15 @@ import {
       esc(card.owner_label) +
       '</div><div>Долг: <b>' +
       fmtMoney(card.debt) +
-      '</b></div><div>Дедлайн: <b>' +
+      '</b></div>' +
+      (isFixed
+        ? '<div>Выписка: <b>' +
+          fmtMoney(statementAmount) +
+          '</b> · текущий долг: <b>' +
+          fmtMoney(Number(card.current_amount) || 0) +
+          '</b></div>'
+        : '') +
+      '<div>Дедлайн: <b>' +
       (card.due_date_effective ? formatDateRu(card.due_date_effective) : '—') +
       '</b></div></div>' +
       '<form id="pay-form" class="modal-form" data-id="' +
@@ -8755,18 +9370,26 @@ import {
       '<div class="choice-list">' +
       '<label class="choice"><input type="radio" name="mode" value="full"' +
       (initialMode === 'full' ? ' checked' : '') +
-      '><span>✅ Погасить полностью — ' +
+      '><span>✅ ' +
+      (isFixed ? 'Погасить весь долг' : 'Погасить полностью') +
+      ' — ' +
       fmtMoney(card.debt) +
       '</span></label>' +
       '<label class="choice"><input type="radio" name="mode" value="partial"' +
       (initialMode === 'partial' ? ' checked' : '') +
-      '><span>Частично (с автопереносом даты)</span></label>' +
+      '><span>' +
+      (isFixed ? 'Частично / оплатить выписку' : 'Частично (указать сумму)') +
+      '</span></label>' +
       '</div>' +
+      quickButtons +
       '<div id="partial-fields" class="' +
       (initialMode === 'partial' ? '' : 'hidden') +
       '">' +
       '<div class="field"><label>Сумма платежа, ₽</label><input name="amount" type="number" step="0.01" inputmode="decimal" placeholder="например 5000"></div>' +
-      '<div class="field-hint" style="margin-top:6px">Для фиксированного цикла и «конца месяца − запас» дата автоматически перенесётся на следующий период.</div>' +
+      splitHint +
+      '<div class="field-hint" id="pay-preview" aria-live="polite"></div>' +
+      '<div class="checkbox-row"><input type="checkbox" id="pay-carry-over" name="carry_over"><label for="pay-carry-over">Перенести остаток на следующий период</label></div>' +
+      '<div class="field-hint" style="margin-top:6px">Для fixed_cycle, end_of_month и end_of_month_offset частичный платёж оставляет текущий дедлайн. У fixed_cycle дата сдвигается после полной оплаты выписки; у end_of_month остаток переносится только с отмеченным переносом.</div>' +
       '</div>' +
       targetHtml +
       '<div class="field"><label>Перенести дедлайн на (опционально)</label><input name="next_date" type="date"></div>' +
@@ -8777,6 +9400,7 @@ import {
       '<button type="submit" class="btn btn-success">✅ Подтвердить</button></div>' +
       '</form>';
     openModal(html);
+    updatePayPreview();
     if (initialMode === 'partial') {
       const amountInput = modalRoot.querySelector('input[name="amount"]');
       if (amountInput) amountInput.focus();
@@ -9421,6 +10045,7 @@ import {
     }
     const nextDate = String(fd.get('next_date') || '').trim();
     if (nextDate) payload.next_date = nextDate;
+    if (fd.get('carry_over')) payload.carry_over = true;
     const targetDate = String(fd.get('target_date') || '').trim();
     if (targetDate) payload.target_date = targetDate;
     const accountRaw = String(fd.get('account_id') || '').trim();
@@ -9664,6 +10289,7 @@ import {
     if (trancheDate) payload.tranche_date = trancheDate;
     const operationType = String(fd.get('operation_type') || 'purchase').trim();
     if (operationType) payload.operation_type = operationType;
+    if (fd.get('recalc_due')) payload.recalc_due = true;
     state.busy = true;
     const btn = form.querySelector('button[type="submit"]');
     if (btn) btn.disabled = true;
@@ -9776,23 +10402,28 @@ import {
       if (rateEl) rateEl.focus();
       return;
     }
-    const overrideRaw = overrideEl ? overrideEl.value.trim() : '';
-    let savingsOverride = null;
-    if (overrideRaw !== '') {
-      const val = parseDecimal(overrideRaw);
-      if (!Number.isFinite(val) || val < 0) {
-        toast('Некорректная сумма на счёте', 'error');
-        return;
+    const primary = primarySavingsAccountFromData(state.data);
+    const hasPrimary =
+      Boolean(primary) ||
+      (state.data && state.data.primary_savings_account_id != null);
+    const payload = { rate: rate };
+    if (!hasPrimary) {
+      const overrideRaw = overrideEl ? overrideEl.value.trim() : '';
+      let savingsOverride = null;
+      if (overrideRaw !== '') {
+        const val = parseDecimal(overrideRaw);
+        if (!Number.isFinite(val) || val < 0) {
+          toast('Некорректная сумма на счёте', 'error');
+          return;
+        }
+        savingsOverride = round2(val);
       }
-      savingsOverride = round2(val);
+      payload.savings_override = savingsOverride;
     }
     state.busy = true;
     if (btn) btn.disabled = true;
     try {
-      await callEndpoint('saveSettings', {
-        rate: rate,
-        savings_override: savingsOverride,
-      });
+      await callEndpoint('saveSettings', payload);
       haptic('success');
       toast('💾 Ставка сохранена');
       await refresh();
@@ -10346,6 +10977,22 @@ import {
       pickReceiptPhotoFile(el.dataset.id || '', el.dataset.month || '');
     } else if (action === 'receipt-show-photo') {
       showReceiptPhotoAction(el.dataset.path || '');
+    } else if (action === 'pay-fill-statement' || action === 'pay-fill-full') {
+      const form = modalRoot.querySelector('#pay-form');
+      if (!form) return;
+      let partialRadio = null;
+      const modeRadios = form.querySelectorAll('input[name="mode"]');
+      Array.prototype.forEach.call(modeRadios, function (radio) {
+        if (radio.value === 'partial') partialRadio = radio;
+      });
+      if (partialRadio) partialRadio.checked = true;
+      const partialFields = form.querySelector('#partial-fields');
+      if (partialFields) partialFields.classList.remove('hidden');
+      const amountInput = form.querySelector('input[name="amount"]');
+      if (amountInput) amountInput.value = el.dataset.amount || '';
+      updatePayPreview();
+      haptic('selection');
+      if (amountInput) amountInput.focus();
     } else if (action === 'cash-limit-chip') {
       const presetValue = Number(el.dataset.amount) || 0;
       const limitInput = modalRoot.querySelector('input[name="cash_monthly_limit"]');
@@ -10367,6 +11014,8 @@ import {
         chip.classList.toggle('active', active);
         chip.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
+      const fxFields = modalRoot.querySelector('#subscription-fx-fields');
+      if (fxFields) fxFields.classList.toggle('hidden', currency === 'RUB');
       haptic('selection');
     } else if (action === 'close-onboarding') {
       markOnboardingSeen();
@@ -10674,6 +11323,17 @@ import {
 
   function handleModalInput(e) {
     const target = e.target;
+    if (target && target.closest && target.closest('#pay-form')) {
+      updatePayPreview();
+    }
+    if (
+      target &&
+      target.closest &&
+      target.closest('#spend-form') &&
+      (target.name === 'spend_date' || target.name === 'recalc_due')
+    ) {
+      updateSpendDeadlinePreview();
+    }
     if (target && target.id === 'template-search') {
       state.templateQuery = target.value || '';
       renderTemplateList();
@@ -10702,6 +11362,17 @@ import {
       const partial = modalRoot.querySelector('#partial-fields');
       if (partial) partial.classList.toggle('hidden', target.value !== 'partial');
     }
+    if (target && target.closest && target.closest('#pay-form')) {
+      updatePayPreview();
+    }
+    if (
+      target &&
+      target.closest &&
+      target.closest('#spend-form') &&
+      (target.name === 'spend_date' || target.name === 'recalc_due')
+    ) {
+      updateSpendDeadlinePreview();
+    }
     if (target && target.id === 'card-type') {
       updateTypeFields();
     }
@@ -10713,6 +11384,7 @@ import {
     }
     if (target && target.id === 'tx-source') {
       syncTransferDestinationForSource();
+      syncTransactionOperationTypeField();
     }
     if (target && target.id === 'account-type') {
       const row = modalRoot.querySelector('#account-primary-row');

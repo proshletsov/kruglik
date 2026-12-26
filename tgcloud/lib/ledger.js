@@ -213,7 +213,7 @@ async function applyCardEffects(tx) {
           id: Number(tx.card_id),
           amount: tx.amount,
           spend_date: date,
-          operation_type: 'purchase',
+          operation_type: tx.operation_type || 'purchase',
         },
         date,
       );

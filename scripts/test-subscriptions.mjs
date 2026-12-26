@@ -692,6 +692,13 @@ try {
     !gap.items.some((it) => it.subscription_id === 3),
     'cash gap: USD без курса не искажает рублёвый баланс',
   );
+  eq(
+    gap.unconverted_subscriptions.length,
+    1,
+    'cash gap: валютная подписка без рублёвого эквивалента в unconverted_subscriptions',
+  );
+  eq(gap.unconverted_subscriptions[0].subscription_id, 3, 'cash gap: id unconverted подписки');
+  eq(gap.unconverted_subscriptions[0].currency, 'USD', 'cash gap: валюта unconverted подписки');
 
   // 7c. Валютные подписки: рублёвый эквивалент или курс из настроек.
   gap = cardsLib.buildCashGapForecast(
@@ -804,6 +811,89 @@ try {
     ],
   );
   eq(gap.need, 0, 'cash gap: дедлайн карты вне окна не создаёт расход на неделе');
+
+  // 7e. Валютные подписки: сохранение rub_amount / exchange_rate и прогноз.
+  kv._reset();
+  const subRubAmount = await cardsLib.saveSubscription({
+    name: 'USD с рублёвой суммой',
+    amount: 10,
+    currency: 'USD',
+    rub_amount: 950,
+    exchange_rate: 95,
+    period: 'monthly',
+    next_date: '2026-12-24',
+  });
+  eq(subRubAmount.subscription.rub_amount, 950, 'saveSubscription: rub_amount сохранён');
+  eq(subRubAmount.subscription.exchange_rate, 95, 'saveSubscription: exchange_rate сохранён');
+  const subFxRate = await cardsLib.saveSubscription({
+    name: 'EUR по курсу',
+    amount: 5,
+    currency: 'EUR',
+    exchange_rate: 100,
+    period: 'monthly',
+    next_date: '2026-12-25',
+  });
+  eq(subFxRate.subscription.rub_amount, null, 'saveSubscription: rub_amount пуст');
+  eq(subFxRate.subscription.exchange_rate, 100, 'saveSubscription: exchange_rate EUR сохранён');
+  state = await cardsLib.buildState();
+  gap = cardsLib.buildCashGapForecast(
+    [],
+    '2026-12-22',
+    { amount: 0, rate: 0, has_explicit_balance: false },
+    7,
+    state.subscriptions,
+    { settings: state.settings },
+  );
+  eq(gap.need, 1450, 'cash gap: rub_amount 950 + EUR 5 × курс 100');
+  eq(gap.unconverted_subscriptions.length, 0, 'cash gap: все валютные подписки сконвертированы');
+
+  await assert.rejects(
+    () =>
+      cardsLib.saveSubscription({
+        name: 'Плохая сумма в ₽',
+        amount: 10,
+        currency: 'USD',
+        rub_amount: -100,
+        period: 'monthly',
+        next_date: '2026-12-24',
+      }),
+    /больше 0/,
+    'saveSubscription: отрицательный rub_amount отклонён',
+  );
+  await assert.rejects(
+    () =>
+      cardsLib.saveSubscription({
+        name: 'Плохой курс',
+        amount: 10,
+        currency: 'USD',
+        exchange_rate: 0,
+        period: 'monthly',
+        next_date: '2026-12-24',
+      }),
+    /больше 0/,
+    'saveSubscription: нулевой exchange_rate отклонён',
+  );
+  // Очистка полей переводит подписку в unconverted_subscriptions.
+  await cardsLib.saveSubscription({
+    id: subRubAmount.id,
+    rub_amount: '',
+    exchange_rate: '',
+  });
+  state = await cardsLib.buildState();
+  gap = cardsLib.buildCashGapForecast(
+    [],
+    '2026-12-22',
+    { amount: 0, rate: 0, has_explicit_balance: false },
+    7,
+    state.subscriptions,
+    { settings: state.settings },
+  );
+  eq(gap.unconverted_subscriptions.length, 1, 'cash gap: очищенная сумма попала в unconverted');
+  eq(
+    gap.unconverted_subscriptions[0].subscription_id,
+    subRubAmount.id,
+    'cash gap: id очищенной валютной подписки в unconverted',
+  );
 
   console.log(`ALL SUBSCRIPTION TESTS PASSED (${checks} assertions)`);
 } finally {

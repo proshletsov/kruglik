@@ -84,13 +84,15 @@ function clampDay(year, month, day) {
 }
 
 // fixed_cycle: день выписки statement_day, платёж due_day следующего месяца.
+// В день выписки (p.d === st) текущая выписка уже сформирована по прежним тратам,
+// поэтому новая покупка попадает в следующий расчётный период.
 export function computeFixedNextDue(statementDay, dueDay, today) {
   const p = parseDateOnly(today);
   if (!p) return null;
   let sy = p.y;
   let sm = p.m;
   const st = clampDay(sy, sm, statementDay);
-  if (p.d > st) {
+  if (p.d >= st) {
     const next = addMonthsParts(sy, sm, 1);
     sy = next.y;
     sm = next.m;

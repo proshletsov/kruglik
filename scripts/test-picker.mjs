@@ -326,6 +326,25 @@ const fixedCyclesPick = cardsLib.enrichCard(
 );
 eq(fixedCyclesPick.pick_due_date, '2027-07-03', 'fixed_cycle grace cycles pick due');
 
+// fixed_cycle в день выписки (10.01.2027): новая покупка → следующий период, 03.03.2027.
+const fixedStatementDayPick = cardsLib.enrichCard(
+  {
+    id: 19,
+    type: 'fixed_cycle',
+    name: 'Т-Банк Платинум',
+    owner: 'me',
+    debt: 10000,
+    statement_day: 10,
+    due_day: 3,
+    next_due_date: '2027-02-03',
+    statement_amount: 10000,
+    current_amount: 0,
+  },
+  '2027-01-10',
+);
+eq(fixedStatementDayPick.pick_due_date, '2027-03-03', 'fixed_cycle statement day pick due');
+eq(fixedStatementDayPick.pick_free_days, 52, 'fixed_cycle statement day pick free days');
+
 // end_of_month / end_of_month_offset: действующий дедлайн и пересчёт просроченного.
 const eomNow = cardsLib.enrichCard(
   {
@@ -642,6 +661,41 @@ eq(carouselFull.working_amount, 150000, 'карусель: достаточно 
 eq(carouselFull.monthly_profit, 2500, 'карусель: доход в месяц ~2 500 ₽');
 near(carouselFull.until_due_profit, 2054.79, 'карусель: доход до дат погашения');
 eq(carouselFull.rate, 20, 'карусель: ставка НС 20%');
+ok(
+  Array.isArray(carouselFull.breakdown) && carouselFull.breakdown.length === 2,
+  'карусель: breakdown по активным картам',
+);
+const carouselB1 = carouselFull.breakdown.find((b) => b.card_id === 1);
+ok(Boolean(carouselB1), 'карусель: breakdown содержит карту 1');
+eq(carouselB1.base_debt, 100000, 'карусель: breakdown база карты 1');
+eq(carouselB1.days_left, 30, 'карусель: breakdown дни карты 1');
+near(carouselB1.until_due_profit, 1643.84, 'карусель: breakdown вклад до дедлайна карты 1');
+ok(
+  Array.isArray(carouselFull.excluded) &&
+    carouselFull.excluded.some((x) => x.card_id === 3 && x.reason === 'overdue') &&
+    carouselFull.excluded.some((x) => x.card_id === 4 && x.reason === 'inactive') &&
+    carouselFull.excluded.some((x) => x.card_id === 5 && x.reason === 'no_debt'),
+  'карусель: excluded содержит просрочку, неактивные и нулевой долг',
+);
+const carouselNoDate = calculateCarouselProfit(
+  [
+    {
+      id: 9,
+      name: 'Без даты',
+      active: true,
+      debt: 10000,
+      days_left: null,
+      due_date: null,
+      due_date_effective: null,
+    },
+  ],
+  { balance: 100000, rate: 20 },
+);
+eq(carouselNoDate.total_grace_debt, 0, 'карусель: карта без даты не в базе');
+ok(
+  carouselNoDate.excluded.some((x) => x.card_id === 9 && x.reason === 'no_date'),
+  'карусель: карта без даты в excluded (no_date)',
+);
 
 const carouselPartial = calculateCarouselProfit(carouselCards, { balance: 30000, rate: 20 });
 eq(carouselPartial.total_grace_debt, 150000, 'карусель partial: общий долг 150k');
@@ -678,8 +732,10 @@ ok(
   carouselState.carousel_profit &&
     typeof carouselState.carousel_profit === 'object' &&
     typeof carouselState.carousel_profit.monthly_profit === 'number' &&
-    typeof carouselState.carousel_profit.until_due_profit === 'number',
-  'buildState: carousel_profit передаётся в состояние',
+    typeof carouselState.carousel_profit.until_due_profit === 'number' &&
+    Array.isArray(carouselState.carousel_profit.breakdown) &&
+    Array.isArray(carouselState.carousel_profit.excluded),
+  'buildState: carousel_profit с breakdown/excluded передаётся в состояние',
 );
 
 /* 13. Подписки в пикере: уменьшение доступного лимита и риск кассового разрыва */

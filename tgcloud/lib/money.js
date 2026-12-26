@@ -288,6 +288,26 @@ function normalizeTransactionCore(rawInput, base) {
   const type = String(hasOwn(input, 'type') ? input.type : src.type || '').trim();
   if (!TRANSACTION_TYPES.includes(type)) throw bad('Неизвестный тип операции', 'INVALID_TYPE');
 
+  let operationType = null;
+  if (type === 'expense') {
+    const opRaw = hasOwn(input, 'operation_type')
+      ? input.operation_type
+      : src.type === 'expense'
+        ? src.operation_type
+        : '';
+    const op = String(opRaw == null ? '' : opRaw).trim().toLowerCase();
+    if (!op) {
+      operationType = 'purchase';
+    } else if (op === 'purchase' || op === 'atm' || op === 'transfer') {
+      operationType = op;
+    } else {
+      throw bad(
+        'Некорректный тип операции расхода: purchase, atm или transfer',
+        'INVALID_OPERATION_TYPE',
+      );
+    }
+  }
+
   const amountRaw = hasOwn(input, 'amount') ? input.amount : src.amount;
   const amount = parsePositiveAmount(amountRaw);
   if (amount === null) throw bad('Укажите сумму больше нуля', 'INVALID_AMOUNT');
@@ -354,6 +374,9 @@ function normalizeTransactionCore(rawInput, base) {
   if (fromCardId !== null && (!Number.isInteger(fromCardId) || fromCardId <= 0)) {
     throw bad('Некорректная карта списания', 'INVALID_CARD');
   }
+  if (type === 'expense' && cardId === null) {
+    operationType = null;
+  }
 
   return {
     type,
@@ -363,6 +386,7 @@ function normalizeTransactionCore(rawInput, base) {
     merchant,
     note,
     date: dateStr,
+    operation_type: operationType,
     account_id: accountId,
     card_id: cardId,
     to_account_id: type === 'transfer' ? toAccountId : null,

@@ -341,6 +341,11 @@ try {
   let payCardNow = payState.cards.find((c) => c.id === payFixed.id);
   eq(payCardNow.debt, 3000, 'income на карту: долг 3000');
   eq(payCardNow.statement_amount, 3000, 'income на карту: выписка уменьшена');
+  eq(
+    payCardNow.next_due_date,
+    '2027-02-20',
+    'income на карту: частичная оплата оставляет дедлайн fixed_cycle',
+  );
   eq(payState.accounts.find((a) => a.id === payAcc.id).balance, 10000, 'income на карту: счёт не меняется');
 
   // Удаление income на карту откатывает долг/выписку.
@@ -582,7 +587,7 @@ try {
   eq(nsCardNow.debt, 6000, 'transfer с карты: долг вырос до 6000');
   eq(nsCardNow.cash_allowance_used, 5000, 'transfer с карты: лимит вывода израсходован на 5000');
   eq(nsCardNow.cash_allowance_remaining, 45000, 'transfer с карты: остаток лимита 45000');
-  eq(nsCardNow.due_date, '2027-04-04', 'transfer с карты: дедлайн по дате операции');
+  eq(nsCardNow.due_date, '2027-01-15', 'transfer с карты: дедлайн активного долга сохранён');
   eq(
     nsState.accounts.find((a) => a.id === nsAcc.id).balance,
     15000,
@@ -1164,6 +1169,15 @@ try {
   });
   const beforeSav = await cardsLib.buildState();
   eq(beforeSav.savings.amount, 50000, 'без счёта: savings считается по долгу');
+  eq(beforeSav.savings.balance_source, 'fallback', 'без счёта: savings source fallback');
+  eq(beforeSav.savings.has_explicit_balance, false, 'без счёта: savings не явный');
+  eq(
+    beforeSav.cash_gap_forecast.has_explicit_savings,
+    false,
+    'без счёта: кассовый разрыв не считает фиктивный баланс',
+  );
+  eq(beforeSav.cash_gap_forecast.savings_balance, 0, 'без счёта: savings_balance 0');
+  eq(beforeSav.cash_gap_forecast.income, 0, 'без счёта: income 0');
   const savAcc = await ledger.saveAccount({
     name: 'Накопительный',
     type: 'savings',
@@ -1173,6 +1187,8 @@ try {
   const afterSav = await cardsLib.buildState();
   eq(afterSav.savings.balance, 120000, 'основной счёт: savings.balance');
   eq(afterSav.savings.amount, 120000, 'основной счёт: savings.amount');
+  eq(afterSav.savings.balance_source, 'primary_account', 'основной счёт: source primary');
+  eq(afterSav.savings.has_explicit_balance, true, 'основной счёт: explicit balance');
   eq(afterSav.primary_savings_account_id, savAcc.account.id, 'state: id основного счёта');
   eq(
     afterSav.accounts.find((a) => a.id === savAcc.account.id).type_label,
@@ -1180,9 +1196,31 @@ try {
     'state: type_label',
   );
   eq(afterSav.settings.savings_override, null, 'настройка savings_override не перезаписывается');
+  eq(
+    afterSav.cash_gap_forecast.savings_balance,
+    120000,
+    'кассовый разрыв учитывает баланс основного счёта',
+  );
+  eq(
+    afterSav.cash_gap_forecast.savings_source,
+    'primary_account',
+    'кассовый разрыв: источник основного счёта',
+  );
+  eq(
+    afterSav.cash_gap_forecast.has_explicit_savings,
+    true,
+    'кассовый разрыв: явный баланс основного счёта',
+  );
   ok(
     afterSav.cash_gap_forecast.income > beforeSav.cash_gap_forecast.income,
-    'кассовый разрыв учитывает баланс основного счёта',
+    'кассовый разрыв: проценты начисляются на баланс основного счёта',
+  );
+  ok(
+    Math.abs(
+      afterSav.cash_gap_forecast.available -
+        (120000 + afterSav.cash_gap_forecast.income),
+    ) < 0.02,
+    'кассовый разрыв: available = баланс + проценты',
   );
 
   /* 7. Уникальность id и миграция старого единого ключа операций в шарды */
@@ -1260,6 +1298,156 @@ try {
     JSON.stringify(afterRollback.transactions),
     JSON.stringify(beforeRollback.transactions),
     'rollback restoreBackup: операции восстановлены',
+  );
+
+  /* 9. operation_type расхода по кредитной карте через ledger.js и откат лимита */
+  await resetEmptyCards();
+  const opCard = (
+    await cardsLib.saveCard({
+      name: 'Кредитка с лимитом вывода',
+      owner: 'me',
+      type: 'floating_grace',
+      grace_days: 100,
+      debt: 0,
+      cash_allowance: {
+        monthly_limit: 10000,
+        reset_type: 'calendar',
+        allowed_channels: 'both',
+      },
+    })
+  ).card;
+  const opPurchase = await ledger.saveTransaction({
+    type: 'expense',
+    amount: 1000,
+    category: 'Продукты',
+    date: '2026-12-25',
+    card_id: opCard.id,
+  });
+  eq(
+    opPurchase.transaction.operation_type,
+    'purchase',
+    'ledger expense: operation_type по умолчанию purchase',
+  );
+  eq(opPurchase.card.cash_allowance_used, 0, 'покупка не списывает лимит вывода');
+
+  const opAtm = await ledger.saveTransaction({
+    type: 'expense',
+    amount: 6000,
+    category: 'Прочее',
+    date: '2026-12-25',
+    card_id: opCard.id,
+    operation_type: 'atm',
+  });
+  eq(opAtm.transaction.operation_type, 'atm', 'ledger expense atm: operation_type сохранён');
+  eq(opAtm.card.cash_allowance_used, 6000, 'ledger expense atm: лимит списан на 6000');
+  eq(opAtm.card.cash_allowance_remaining, 4000, 'ledger expense atm: остаток лимита 4000');
+  eq(
+    opAtm.transaction.card_effect && opAtm.transaction.card_effect.cash_delta,
+    6000,
+    'ledger expense atm: card_effect.cash_delta 6000',
+  );
+  let opMonth = await ledger.getTransactionsMonth({ month: '2026-12' });
+  eq(
+    opMonth.transactions.find((t) => t.id === opAtm.transaction.id).operation_type,
+    'atm',
+    'ledger expense atm: operation_type читается из шарда',
+  );
+
+  const opTransfer = await ledger.saveTransaction({
+    type: 'expense',
+    amount: 5000,
+    category: 'Прочее',
+    date: '2026-12-25',
+    card_id: opCard.id,
+    operation_type: 'transfer',
+  });
+  eq(
+    opTransfer.transaction.operation_type,
+    'transfer',
+    'ledger expense transfer: operation_type сохранён',
+  );
+  eq(opTransfer.card.cash_allowance_used, 11000, 'ledger expense transfer: лимит 11000');
+  eq(opTransfer.card.cash_allowance_remaining, 0, 'ledger expense transfer: остаток 0');
+  eq(
+    opTransfer.card.cash_allowance_exceeded,
+    true,
+    'ledger expense transfer: предупреждение о превышении лимита',
+  );
+
+  // Удаление операции восстанавливает лимит вывода.
+  await ledger.deleteTransaction({ id: opTransfer.transaction.id, month: '2026-12' });
+  let opState = await cardsLib.buildState();
+  let opCardNow = opState.cards.find((c) => c.id === opCard.id);
+  eq(opCardNow.cash_allowance_used, 6000, 'удаление transfer: лимит восстановлен до 6000');
+  eq(opCardNow.cash_allowance_remaining, 4000, 'удаление transfer: остаток 4000');
+  eq(opCardNow.cash_allowance_exceeded, false, 'удаление transfer: превышение снято');
+  await ledger.deleteTransaction({ id: opAtm.transaction.id, month: '2026-12' });
+  opState = await cardsLib.buildState();
+  opCardNow = opState.cards.find((c) => c.id === opCard.id);
+  eq(opCardNow.cash_allowance_used, 0, 'удаление atm: лимит восстановлен до 0');
+
+  // Редактирование типа операции: atm → purchase → transfer.
+  const opEditAtm = await ledger.saveTransaction({
+    type: 'expense',
+    amount: 3000,
+    category: 'Прочее',
+    date: '2026-12-25',
+    card_id: opCard.id,
+    operation_type: 'atm',
+  });
+  eq(opEditAtm.card.cash_allowance_used, 3000, 'ledger edit: atm списал 3000');
+  const opEditPurchase = await ledger.saveTransaction({
+    id: opEditAtm.transaction.id,
+    month: '2026-12',
+    type: 'expense',
+    amount: 3000,
+    category: 'Прочее',
+    date: '2026-12-25',
+    card_id: opCard.id,
+    operation_type: 'purchase',
+  });
+  eq(
+    opEditPurchase.transaction.operation_type,
+    'purchase',
+    'ledger edit atm→purchase: operation_type обновлён',
+  );
+  eq(
+    opEditPurchase.card.cash_allowance_used,
+    0,
+    'ledger edit atm→purchase: лимит восстановлен',
+  );
+  const opEditTransfer = await ledger.saveTransaction({
+    id: opEditAtm.transaction.id,
+    month: '2026-12',
+    type: 'expense',
+    amount: 3000,
+    category: 'Прочее',
+    date: '2026-12-25',
+    card_id: opCard.id,
+    operation_type: 'transfer',
+  });
+  eq(
+    opEditTransfer.transaction.operation_type,
+    'transfer',
+    'ledger edit purchase→transfer: operation_type обновлён',
+  );
+  eq(
+    opEditTransfer.card.cash_allowance_used,
+    3000,
+    'ledger edit purchase→transfer: лимит списан на 3000',
+  );
+  await rejectsCode(
+    () =>
+      ledger.saveTransaction({
+        type: 'expense',
+        amount: 100,
+        category: 'Прочее',
+        date: '2026-12-25',
+        card_id: opCard.id,
+        operation_type: 'crypto',
+      }),
+    'INVALID_OPERATION_TYPE',
+    'ledger expense: неизвестный operation_type отклонён',
   );
 
   console.log(`ALL MONEY TESTS PASSED (${checks} assertions)`);

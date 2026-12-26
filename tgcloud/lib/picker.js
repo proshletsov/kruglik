@@ -122,25 +122,89 @@ export function calculateMissedGracePenalty(card, transactions, today) {
  * cards — обогащённые карты (enrichCard): active, debt, days_left.
  * savings — { rate, balance } (если balance <= 0 — считаем теоретический потенциал).
  */
-export function calculateCarouselProfit(cards, savings) {
+export function calculateCarouselProfit(cards, savings, options) {
   const list = Array.isArray(cards) ? cards : [];
   const s = savings && typeof savings === 'object' ? savings : {};
+  const o = options && typeof options === 'object' ? options : {};
+  const today = String(o.today || s.today || '');
   const rawRate = Number(String(s.rate == null ? '' : s.rate).replace(',', '.'));
   const rate = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : 0;
   const rawBalance = Number(s.balance);
   const balance = Number.isFinite(rawBalance) && rawBalance > 0 ? rawBalance : 0;
+  const hasExplicitBalance =
+    typeof s.has_explicit_balance === 'boolean'
+      ? s.has_explicit_balance
+      : typeof s.is_fallback === 'boolean'
+        ? !s.is_fallback
+        : Boolean(s.balance_source && s.balance_source !== 'fallback') ||
+          (!s.balance_source && balance > 0);
+  const balanceSource = String(
+    s.balance_source || (hasExplicitBalance ? 'manual' : 'fallback'),
+  );
 
   const activeCards = [];
+  const excluded = [];
   let total = 0;
   for (const card of list) {
     if (!card || typeof card !== 'object') continue;
-    if (card.active === false) continue;
     const debt = Number(card.debt);
-    if (!Number.isFinite(debt) || debt <= 0.005) continue;
-    const daysRaw = Number(card.days_left);
-    if (Number.isFinite(daysRaw) && daysRaw < 0) continue;
-    const days = Number.isFinite(daysRaw) ? Math.max(0, daysRaw) : 0;
-    activeCards.push({ debt, days });
+    const dueRaw = card.due_date_effective ?? card.due_date ?? card.pick_due_date ?? card.next_due_date;
+    const dueValid = isPositiveDate(dueRaw);
+    if (card.active === false) {
+      excluded.push({
+        id: card.id,
+        card_id: card.id,
+        name: String(card.name || 'Карта'),
+        debt: Number.isFinite(debt) ? round2(debt) : 0,
+        days_left: Number.isFinite(Number(card.days_left)) ? Number(card.days_left) : null,
+        reason: 'inactive',
+      });
+      continue;
+    }
+    if (!Number.isFinite(debt) || debt <= 0.005) {
+      excluded.push({
+        id: card.id,
+        card_id: card.id,
+        name: String(card.name || 'Карта'),
+        debt: Number.isFinite(debt) ? round2(debt) : 0,
+        days_left: Number.isFinite(Number(card.days_left)) ? Number(card.days_left) : null,
+        reason: 'no_debt',
+      });
+      continue;
+    }
+    let days = null;
+    if (card.days_left !== null && card.days_left !== undefined && card.days_left !== '') {
+      const n = Number(card.days_left);
+      if (Number.isFinite(n)) days = n;
+    }
+    if (days === null && dueValid && isPositiveDate(today)) {
+      const diff = daysBetween(today, dueRaw);
+      if (Number.isFinite(diff)) days = diff;
+    }
+    if (days !== null && days < 0) {
+      excluded.push({
+        id: card.id,
+        card_id: card.id,
+        name: String(card.name || 'Карта'),
+        debt: round2(debt),
+        days_left: days,
+        reason: 'overdue',
+      });
+      continue;
+    }
+    if (days === null) {
+      excluded.push({
+        id: card.id,
+        card_id: card.id,
+        name: String(card.name || 'Карта'),
+        debt: round2(debt),
+        days_left: null,
+        reason: 'no_date',
+      });
+      continue;
+    }
+    const safeDays = Math.max(0, days);
+    activeCards.push({ id: card.id, name: String(card.name || 'Карта'), debt, days: safeDays });
     total += debt;
   }
 
@@ -151,10 +215,37 @@ export function calculateCarouselProfit(cards, savings) {
   const monthlyProfit = Math.round((workingRaw * (rate / 100)) / 12);
 
   let untilDue = 0;
+  const breakdown = [];
   if (rate > 0 && total > 0.005) {
     for (const item of activeCards) {
       const cardWorkingDebt = item.debt * share;
-      untilDue += cardWorkingDebt * (rate / 100 / 365) * item.days;
+      const contribution = cardWorkingDebt * (rate / 100 / 365) * item.days;
+      untilDue += contribution;
+      breakdown.push({
+        id: item.id,
+        card_id: item.id,
+        name: item.name,
+        base_debt: round2(item.debt),
+        debt: round2(item.debt),
+        working_debt: round2(cardWorkingDebt),
+        days_left: item.days,
+        monthly_profit: round2((cardWorkingDebt * (rate / 100)) / 12),
+        until_due_profit: round2(contribution),
+      });
+    }
+  } else {
+    for (const item of activeCards) {
+      breakdown.push({
+        id: item.id,
+        card_id: item.id,
+        name: item.name,
+        base_debt: round2(item.debt),
+        debt: round2(item.debt),
+        working_debt: round2(item.debt * share),
+        days_left: item.days,
+        monthly_profit: 0,
+        until_due_profit: 0,
+      });
     }
   }
 
@@ -164,6 +255,12 @@ export function calculateCarouselProfit(cards, savings) {
     monthly_profit: monthlyProfit,
     until_due_profit: round2(untilDue),
     rate,
+    savings_balance: round2(balance),
+    has_explicit_balance: hasExplicitBalance,
+    balance_source: balanceSource,
+    breakdown,
+    excluded,
+    excluded_cards: excluded,
   };
 }
 

@@ -536,6 +536,50 @@ function nextTrancheDefaultDate(today) {
   return cand;
 }
 
+/** Приводит fixed_cycle к актуальной выписке на дату today (чистая операция). */
+function normalizeFixedCycleCard(card, today) {
+  const next = { ...card };
+  const debt0 = round2(card.debt);
+  const stRaw = Number(card.statement_amount);
+  const curRaw = Number(card.current_amount);
+  let st = Number.isFinite(stRaw) ? round2(stRaw) : debt0;
+  let cur = Number.isFinite(curRaw) ? round2(curRaw) : 0;
+  if (Math.abs(round2(st + cur) - debt0) > 0.005) {
+    st = debt0;
+    cur = 0;
+  }
+  const statementDay = Number(card.statement_day) || 1;
+  const dueDay = Number(card.due_day) || 1;
+  let lastStm = isValidDateOnly(card.last_statement_date)
+    ? card.last_statement_date
+    : previousFixedStatementDate(statementDay, today);
+  const latest = latestFixedStatementDate(statementDay, today);
+  let dueDate = isValidDateOnly(card.next_due_date) ? card.next_due_date : null;
+  let event = null;
+  if (latest && lastStm && latest > lastStm) {
+    st = round2(st + cur);
+    cur = 0;
+    dueDate = fixedCycleDueAfterStatement(latest, card);
+    lastStm = latest;
+    event = {
+      card_id: card.id,
+      card_name: card.name,
+      statement_date: latest,
+      statement_amount: st,
+      due_date: dueDate,
+    };
+  }
+  if (!dueDate) {
+    dueDate = fixedCycleGraceDue(computeFixedNextDue(statementDay, dueDay, today), card);
+  }
+  next.statement_amount = st;
+  next.current_amount = cur;
+  next.debt = round2(st + cur);
+  next.last_statement_date = lastStm;
+  next.next_due_date = dueDate;
+  return { card: next, event };
+}
+
 /** Автоматически формирует новую выписку по fixed_cycle в день выписки. */
 export async function syncFixedCycleStatements(today = mskDateString()) {
   const events = [];
@@ -543,46 +587,10 @@ export async function syncFixedCycleStatements(today = mskDateString()) {
     let changed = false;
     const nextCards = cards.map((card) => {
       if (!card || card.type !== 'fixed_cycle') return card;
-      const next = { ...card };
-      const debt0 = round2(card.debt);
-      const stRaw = Number(card.statement_amount);
-      const curRaw = Number(card.current_amount);
-      let st = Number.isFinite(stRaw) ? round2(stRaw) : debt0;
-      let cur = Number.isFinite(curRaw) ? round2(curRaw) : 0;
-      if (Math.abs(round2(st + cur) - debt0) > 0.005) {
-        st = debt0;
-        cur = 0;
-      }
-      const statementDay = Number(card.statement_day) || 1;
-      const dueDay = Number(card.due_day) || 1;
-      let lastStm = isValidDateOnly(card.last_statement_date)
-        ? card.last_statement_date
-        : previousFixedStatementDate(statementDay, today);
-      const latest = latestFixedStatementDate(statementDay, today);
-      let dueDate = isValidDateOnly(card.next_due_date) ? card.next_due_date : null;
-      if (latest && lastStm && latest > lastStm) {
-        st = round2(st + cur);
-        cur = 0;
-        dueDate = fixedCycleDueAfterStatement(latest, card);
-        lastStm = latest;
-        events.push({
-          card_id: card.id,
-          card_name: card.name,
-          statement_date: latest,
-          statement_amount: st,
-          due_date: dueDate,
-        });
-      }
-      if (!dueDate) {
-        dueDate = fixedCycleGraceDue(computeFixedNextDue(statementDay, dueDay, today), card);
-      }
-      next.statement_amount = st;
-      next.current_amount = cur;
-      next.debt = round2(st + cur);
-      next.last_statement_date = lastStm;
-      next.next_due_date = dueDate;
-      if (JSON.stringify(next) !== JSON.stringify(card)) changed = true;
-      return next;
+      const normalized = normalizeFixedCycleCard(card, today);
+      if (normalized.event) events.push(normalized.event);
+      if (JSON.stringify(normalized.card) !== JSON.stringify(card)) changed = true;
+      return normalized.card;
     });
     if (!changed) return { result: { cards: nextCards, changed: false, events } };
     return { nextCards, result: { cards: nextCards, changed: true, events } };
@@ -734,10 +742,12 @@ function fixedCycleSpendDueDate(card, today) {
   return fixedCycleGraceDue(computeFixedNextDue(statementDay, dueDay, today), card);
 }
 
-/** Дедлайн новой траты по концу месяца: действующий дедлайн, иначе следующий. */
+/** Дедлайн новой траты по концу месяца: при активном долге — действующий
+ *  дедлайн, иначе (карта погашена / дедлайн пуст или прошёл) — следующий от today. */
 function endOfMonthSpendDueDate(card, today) {
+  const debt = round2(card.debt);
   const stored = isValidDateOnly(card.due_date) ? card.due_date : null;
-  if (stored && stored >= today) return stored;
+  if (debt > 0.005 && stored && stored >= today) return stored;
   return computeNextEndOfMonthDue(today, card.offset_days ?? 1);
 }
 
@@ -982,27 +992,43 @@ export function computeTotals(cards) {
   return { total, by_owner: byOwner, active_counts: counts };
 }
 
-export function computeSavings(totalDebt, settings, today) {
-  const rate = Number(settings?.rate);
-  const safeRate = Number.isFinite(rate) && rate >= 0 ? rate : 0;
+function hasSavingsOverride(settings) {
   const rawOverride = settings?.savings_override;
-  const hasOverride =
+  return (
     rawOverride !== null &&
     rawOverride !== undefined &&
     rawOverride !== '' &&
     Number.isFinite(Number(rawOverride)) &&
-    Number(rawOverride) >= 0;
+    Number(rawOverride) >= 0
+  );
+}
+
+export function computeSavings(totalDebt, settings, today, options = {}) {
+  const rate = Number(settings?.rate);
+  const safeRate = Number.isFinite(rate) && rate >= 0 ? rate : 0;
+  const rawOverride = settings?.savings_override;
+  const hasOverride = hasSavingsOverride(settings);
+  const opts = options && typeof options === 'object' ? options : {};
   const amount = round2(hasOverride ? Number(rawOverride) : totalDebt);
   const dim = monthLength(today);
   const dom = dayOfMonth(today);
   const daily = round2((amount * (safeRate / 100)) / 365);
   const monthly = round2(amount * (safeRate / 100) * (dim / 365));
   const accumulated = round2(amount * (safeRate / 100) * (dom / 365));
+  const balanceSource =
+    opts.balance_source || (hasOverride ? 'manual' : 'fallback');
+  const hasExplicitBalance =
+    opts.has_explicit_balance !== undefined
+      ? Boolean(opts.has_explicit_balance)
+      : hasOverride;
   return {
     rate: safeRate,
     savings_override: hasOverride ? amount : null,
     amount,
     balance: amount,
+    has_explicit_balance: hasExplicitBalance,
+    balance_source: balanceSource,
+    is_fallback: !hasExplicitBalance,
     days_in_month: dim,
     day_of_month: dom,
     daily,
@@ -1139,8 +1165,23 @@ export function buildCashGapForecast(
     cards: cardList,
   });
   let subscriptionsNeed = 0;
+  const unconvertedSubscriptions = [];
   for (const charge of charges) {
-    if (!Number.isFinite(charge.rub_amount) || charge.rub_amount <= 0) continue;
+    if (!Number.isFinite(charge.rub_amount) || charge.rub_amount <= 0) {
+      if (charge.currency && charge.currency !== 'RUB') {
+        unconvertedSubscriptions.push({
+          subscription_id: charge.subscription_id,
+          subscription_name: charge.subscription_name,
+          date: charge.date,
+          amount: charge.amount,
+          currency: charge.currency,
+          card_id: charge.card_id,
+          owner: charge.owner,
+          owner_label: charge.owner_label,
+        });
+      }
+      continue;
+    }
     const linkedCard = charge.card_id ? cardMap.get(charge.card_id) : null;
     if (linkedCard) {
       const linkedDue = isValidDateOnly(linkedCard.due_date_effective)
@@ -1190,19 +1231,53 @@ export function buildCashGapForecast(
     return Number(a.subscription_id || 0) - Number(b.subscription_id || 0);
   });
   const need = round2(items.reduce((sum, item) => sum + item.amount, 0));
-  const income = round2(
-    ((Number(savings.amount) || 0) * ((Number(savings.rate) || 0) / 100) * days) / 365,
-  );
-  const gap = round2(need - income);
+  const sav = savings && typeof savings === 'object' ? savings : {};
+  const rawBalance = Number(sav.balance != null ? sav.balance : sav.amount);
+  const balanceValue = Number.isFinite(rawBalance) && rawBalance > 0 ? rawBalance : 0;
+  let hasExplicitSavings = false;
+  if (typeof sav.has_explicit_balance === 'boolean') {
+    hasExplicitSavings = sav.has_explicit_balance;
+  } else if (typeof sav.is_fallback === 'boolean') {
+    hasExplicitSavings = !sav.is_fallback;
+  } else if (hasOwn(sav, 'savings_override')) {
+    hasExplicitSavings =
+      sav.savings_override !== null &&
+      sav.savings_override !== undefined &&
+      sav.savings_override !== '';
+  } else {
+    hasExplicitSavings = balanceValue > 0;
+  }
+  let savingsSource = String(sav.balance_source || (hasExplicitSavings ? 'manual' : 'none'));
+  if (savingsSource === 'fallback') savingsSource = 'none';
+  if (!hasExplicitSavings) savingsSource = 'none';
+  const savingsBalance = hasExplicitSavings ? round2(balanceValue) : 0;
+  const savingsRateRaw = Number(sav.rate);
+  const savingsRate =
+    Number.isFinite(savingsRateRaw) && savingsRateRaw > 0 ? savingsRateRaw : 0;
+  const income = round2(((savingsBalance * (savingsRate / 100)) * days) / 365);
+  const available = round2(savingsBalance + income);
+  const gap = round2(need - available);
+  const covered = gap <= 0.005;
+  const surplus = covered ? round2(Math.max(0, available - need)) : 0;
+  const deficit = covered ? 0 : round2(gap);
   return {
     from: today,
     to,
     days,
     need,
+    need_7d: need,
     income,
+    interest_7d: income,
+    savings_balance: savingsBalance,
+    savings_source: savingsSource,
+    has_explicit_savings: hasExplicitSavings,
+    available,
     gap,
-    covered: gap <= 0.005,
+    surplus,
+    deficit,
+    covered,
     subscriptions_need: round2(subscriptionsNeed),
+    unconverted_subscriptions: unconvertedSubscriptions,
     items,
   };
 }
@@ -1467,6 +1542,7 @@ export async function buildState() {
     .filter((a) => a && typeof a === 'object')
     .map(decorateAccount);
   const primarySavings = accounts.find((a) => a.type === 'savings' && a.is_primary_savings) || null;
+  const hasManualSavingsOverride = hasSavingsOverride(settings);
   const savingsSettings = primarySavings
     ? { ...settings, savings_override: round2(primarySavings.balance) }
     : settings;
@@ -1488,8 +1564,18 @@ export async function buildState() {
     });
   const subscriptionSummary = computeSubscriptionSummary(subscriptions);
   const totals = computeTotals(cards);
-  const savings = computeSavings(totals.total, savingsSettings, today);
-  const carouselProfit = calculateCarouselProfit(enriched, savings);
+  const savings = computeSavings(totals.total, savingsSettings, today, {
+    balance_source: primarySavings
+      ? 'primary_account'
+      : hasManualSavingsOverride
+        ? 'manual'
+        : 'fallback',
+    has_explicit_balance: Boolean(primarySavings) || hasManualSavingsOverride,
+  });
+  const carouselProfit = calculateCarouselProfit(enriched, {
+    ...savings,
+    today,
+  });
   const notificationTimelines = {
     d30: buildNotificationTimeline(enriched, today, 30, settings, subscriptions),
     d90: buildNotificationTimeline(enriched, today, 90, settings, subscriptions),
@@ -2220,6 +2306,45 @@ function normalizeSubscriptionRecord(rawInput, existing, today, ownerMap) {
     currency = rawCurrency;
   }
 
+  let rubAmount = null;
+  if (existing && existing.rub_amount !== null && existing.rub_amount !== undefined && existing.rub_amount !== '') {
+    const prev = parseAmount(existing.rub_amount);
+    if (prev !== null && prev > 0) rubAmount = prev;
+  }
+  let exchangeRate = null;
+  if (existing && existing.exchange_rate !== null && existing.exchange_rate !== undefined && existing.exchange_rate !== '') {
+    const prev = parseAmount(existing.exchange_rate);
+    if (prev !== null && prev > 0) exchangeRate = prev;
+  }
+  if (hasOwn(input, 'rub_amount')) {
+    const raw = input.rub_amount;
+    if (raw === null || raw === undefined || String(raw).trim() === '') {
+      rubAmount = null;
+    } else {
+      const parsed = parseAmount(raw);
+      if (parsed === null || parsed <= 0) {
+        throw bad('Сумма в рублях для прогноза должна быть больше 0', 'INVALID_AMOUNT');
+      }
+      rubAmount = parsed;
+    }
+  }
+  if (hasOwn(input, 'exchange_rate')) {
+    const raw = input.exchange_rate;
+    if (raw === null || raw === undefined || String(raw).trim() === '') {
+      exchangeRate = null;
+    } else {
+      const parsed = parseAmount(raw);
+      if (parsed === null || parsed <= 0) {
+        throw bad('Курс для прогноза должен быть больше 0', 'INVALID_AMOUNT');
+      }
+      exchangeRate = parsed;
+    }
+  }
+  if (currency === 'RUB') {
+    rubAmount = null;
+    exchangeRate = null;
+  }
+
   let period =
     existing && SUBSCRIPTION_PERIODS.includes(existing.period) ? existing.period : 'monthly';
   if (hasOwn(input, 'period')) {
@@ -2297,6 +2422,8 @@ function normalizeSubscriptionRecord(rawInput, existing, today, ownerMap) {
     name,
     amount: round2(amount),
     currency,
+    rub_amount: rubAmount,
+    exchange_rate: exchangeRate,
     period,
     period_days: periodDays,
     next_date: nextDate,
@@ -2352,12 +2479,22 @@ export function enrichSubscription(subscription, today, cards) {
         ? 'в год'
         : `каждые ${periodDays} дн.`;
 
+  const rubAmountRaw = Number(s.rub_amount);
+  const exchangeRateRaw = Number(s.exchange_rate);
   return {
     ...s,
     id: Number(s.id),
     name: String(s.name || ''),
     amount,
     currency,
+    rub_amount:
+      s.rub_amount != null && Number.isFinite(rubAmountRaw) && rubAmountRaw > 0
+        ? round2(rubAmountRaw)
+        : null,
+    exchange_rate:
+      s.exchange_rate != null && Number.isFinite(exchangeRateRaw) && exchangeRateRaw > 0
+        ? exchangeRateRaw
+        : null,
     period,
     period_days: periodDays,
     next_date: nextDate,
@@ -2608,11 +2745,15 @@ export function applyCardRepaymentToCards(cards, rawInput, today = mskDateString
   const list = Array.isArray(cards) ? cards : [];
   const index = list.findIndex((c) => Number(c.id) === id);
   if (index < 0) throw bad('Карта не найдена', 'NOT_FOUND');
-  const card = list[index];
+  let card = list[index];
+  if (card.type === 'fixed_cycle') {
+    card = normalizeFixedCycleCard(card, today).card;
+  }
   const debtBefore = round2(card.debt);
   if (debtBefore <= 0.005) throw bad('Долг уже погашен', 'NOT_ACTIVE');
   const nextDate = isValidDateOnly(input.next_date) ? input.next_date : null;
   const targetDate = isValidDateOnly(input.target_date) ? input.target_date : null;
+  const carryOver = parseBoolFlag(input.carry_over, false);
 
   let mode = input.mode === 'partial' ? 'partial' : 'full';
   let paid;
@@ -2670,16 +2811,33 @@ export function applyCardRepaymentToCards(cards, rawInput, today = mskDateString
       nextCard.statement_amount = stLeft;
       nextCard.current_amount = curLeft;
       nextCard.debt = round2(stLeft + curLeft);
-      const baseDue = isValidDateOnly(card.next_due_date) ? card.next_due_date : dueBefore;
+      const baseDue = isValidDateOnly(card.next_due_date)
+        ? card.next_due_date
+        : dueBefore || today;
+      const statementCleared =
+        stLeft <= 0.005 && (st0 > 0.005 || debtAfter <= 0.005);
       nextCard.next_due_date =
-        nextDate || nextFixedDueAfter(baseDue, card.due_day || 1, today);
+        nextDate ||
+        (carryOver || statementCleared
+          ? nextFixedDueAfter(baseDue, card.due_day || 1, today)
+          : baseDue);
       break;
     }
     case 'end_of_month_offset':
     case 'end_of_month': {
-      const baseDue = isValidDateOnly(card.due_date) ? card.due_date : dueBefore || today;
-      nextCard.due_date =
-        nextDate || nextEndOfMonthDueAfter(baseDue, card.offset_days ?? 1, today);
+      if (debtAfter <= 0.005) {
+        nextCard.debt = 0;
+        nextCard.due_date = null;
+      } else if (nextDate) {
+        nextCard.due_date = nextDate;
+      } else {
+        const baseDue = isValidDateOnly(card.due_date)
+          ? card.due_date
+          : dueBefore || computeNextEndOfMonthDue(today, card.offset_days ?? 1);
+        nextCard.due_date = carryOver
+          ? nextEndOfMonthDueAfter(baseDue, card.offset_days ?? 1, today) || baseDue
+          : baseDue;
+      }
       break;
     }
     case 'tranche_grace':
@@ -2905,6 +3063,9 @@ function buildCardSpendingEffect(beforeCard, afterCard, meta) {
     before.debt = beforeCard.debt ?? 0;
     before.due_date = beforeCard.due_date ?? null;
     before.last_spend_date = beforeCard.last_spend_date ?? null;
+  } else if (isEndOfMonthType(type)) {
+    before.debt = beforeCard.debt ?? 0;
+    before.due_date = beforeCard.due_date ?? null;
   } else if (type === 'kubyshka') {
     before.debt = beforeCard.debt ?? 0;
     before.due_date = beforeCard.due_date ?? null;
@@ -2951,7 +3112,10 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
 
   const idx = cards.findIndex((c) => Number(c.id) === id);
   if (idx < 0) throw bad('Карта не найдена', 'NOT_FOUND');
-  const card = cards[idx];
+  let card = cards[idx];
+  if (card.type === 'fixed_cycle') {
+    card = normalizeFixedCycleCard(card, today).card;
+  }
   const next = { ...card, updated_at: new Date().toISOString() };
   const debtNow = round2(card.debt);
   const cash = cashAllowanceView(card, today);
@@ -2975,6 +3139,7 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
   }
   let createdTranche = null;
   let createdSchedule = null;
+  const recalcDue = parseBoolFlag(input.recalc_due, false);
 
   switch (card.type) {
     case 'fixed_cycle': {
@@ -2996,11 +3161,22 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
       break;
     }
     case 'floating_grace': {
-      const wasInactive = debtNow <= 0.005 || !isValidDateOnly(card.due_date);
+      const storedDue = isValidDateOnly(card.due_date) ? card.due_date : null;
+      const hasActiveCycle = debtNow > 0.005 && Boolean(storedDue) && storedDue >= today;
       next.debt = round2(debtNow + amt);
-      if (wasInactive || input.recalc_due === true || hasOwn(input, 'spend_date')) {
+      if (!hasActiveCycle || recalcDue) {
         next.last_spend_date = spendDate;
         next.due_date = floatingGraceDueFrom(spendDate, card);
+      }
+      break;
+    }
+    case 'end_of_month_offset':
+    case 'end_of_month': {
+      next.debt = round2(debtNow + amt);
+      const storedDue = isValidDateOnly(card.due_date) ? card.due_date : null;
+      const hasActiveCycle = debtNow > 0.005 && Boolean(storedDue) && storedDue >= today;
+      if (!hasActiveCycle || recalcDue) {
+        next.due_date = computeNextEndOfMonthDue(spendDate, card.offset_days ?? 1);
       }
       break;
     }
@@ -3116,6 +3292,9 @@ export function reverseCardSpendingEffect(card, rawEffect) {
       if (b.debt != null) next.debt = round2(b.debt);
       next.due_date = b.due_date == null ? null : b.due_date;
       next.last_spend_date = b.last_spend_date == null ? null : b.last_spend_date;
+    } else if (isEndOfMonthType(card.type)) {
+      if (b.debt != null) next.debt = round2(b.debt);
+      next.due_date = b.due_date == null ? null : b.due_date;
     } else if (card.type === 'kubyshka') {
       if (b.debt != null) next.debt = round2(b.debt);
       next.due_date = b.due_date == null ? null : b.due_date;
@@ -3141,7 +3320,10 @@ export function reverseCardSpendingEffect(card, rawEffect) {
     next.debt = round2(Math.max(0, (Number(card.debt) || 0) - cut));
   } else {
     next.debt = round2(Math.max(0, (Number(card.debt) || 0) - amt));
-    if ((card.type === 'floating_grace' || card.type === 'kubyshka') && next.debt <= 0.005) {
+    if (
+      (card.type === 'floating_grace' || card.type === 'kubyshka' || isEndOfMonthType(card.type)) &&
+      next.debt <= 0.005
+    ) {
       next.debt = 0;
       next.due_date = null;
     }
@@ -3470,9 +3652,23 @@ export async function updateSettings(rawInput) {
   });
 
   const { cards } = await ensureSeeded();
+  const accounts = await getAccounts();
+  const primarySavings =
+    accounts.find((a) => a && a.type === 'savings' && a.is_primary_savings) || null;
+  const hasManualSavingsOverride = hasSavingsOverride(saved);
+  const savingsSettings = primarySavings
+    ? { ...saved, savings_override: round2(primarySavings.balance) }
+    : saved;
   const today = mskDateString();
   const totals = computeTotals(cards);
-  const savings = computeSavings(totals.total, saved, today);
+  const savings = computeSavings(totals.total, savingsSettings, today, {
+    balance_source: primarySavings
+      ? 'primary_account'
+      : hasManualSavingsOverride
+        ? 'manual'
+        : 'fallback',
+    has_explicit_balance: Boolean(primarySavings) || hasManualSavingsOverride,
+  });
   const savingsHistoryEntry = await recordSavingsMonth({ today, savings });
   return {
     settings: sanitizeSettingsForClient(saved),
