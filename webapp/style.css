@@ -979,6 +979,55 @@ button {
   margin-top: -8px;
 }
 
+/* ---------- Обновление Android APK ---------- */
+
+.android-update-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.update-status {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.update-notes {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow-y: auto;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.update-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--card-2);
+  overflow: hidden;
+}
+
+.update-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.update-loading-btn {
+  width: 100%;
+}
+
 .field {
   display: flex;
   flex-direction: column;

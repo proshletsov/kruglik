@@ -34,6 +34,12 @@ export function finalizeHtmlCsp(html, options = {}) {
       /(script-src\b[^;]*?)\s*https:\/\/telegram\.org(?=\s|'|;)/g,
       '$1',
     );
+    // Проверка обновлений APK идёт в GitHub API только после нажатия кнопки
+    // пользователем. В PWA этот origin не разрешаем.
+    out = out.replace(
+      /(connect-src\b[^;]*)/,
+      '$1 https://api.github.com',
+    );
   }
 
   const hashes = [];

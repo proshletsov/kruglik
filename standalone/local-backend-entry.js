@@ -106,7 +106,7 @@ async function buildNotificationSchedule(horizonDays = 90) {
 }
 
 const backend = {
-  version: '2.5.1',
+  version: '2.5.2',
   invoke,
   buildNotificationSchedule,
   vault,

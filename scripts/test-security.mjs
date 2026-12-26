@@ -3067,6 +3067,127 @@ try {
     'M-5: local-backend-entry не кладёт карты/суммы в текст уведомлений',
   );
 
+  /* 12.x. Двухшаговое обновление APK из GitHub Releases (v2.5.2). */
+  const manifestUpd = read('android/AndroidManifest.xml');
+  ok(
+    manifestUpd.includes('<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />'),
+    'updater: AndroidManifest объявляет REQUEST_INSTALL_PACKAGES',
+  );
+  ok(
+    manifestUpd.includes('android:name=".UpdateFileProvider"') &&
+      manifestUpd.includes('android:authorities="com.cardminder.app.fileprovider"') &&
+      manifestUpd.includes('android:exported="false"') &&
+      manifestUpd.includes('android:grantUriPermissions="true"') &&
+      manifestUpd.includes('android:name="android.support.FILE_PROVIDER_PATHS"') &&
+      manifestUpd.includes('android:resource="@xml/file_paths"'),
+    'updater: AndroidManifest объявляет read-only FileProvider с file_paths',
+  );
+  const filePathsUpd = read('android/res/xml/file_paths.xml');
+  ok(
+    filePathsUpd.includes('<cache-path') && filePathsUpd.includes('name="updates"') &&
+      filePathsUpd.includes('path="updates/"'),
+    'updater: file_paths.xml ограничивает каталог cacheDir/updates/',
+  );
+  const bridgeUpd = read('android/java/com/cardminder/app/WebBridge.java');
+  ok(
+    bridgeUpd.includes('@JavascriptInterface') &&
+      /public void installApkUpdate\(String apkUrl, String sha256Url\)/.test(bridgeUpd) &&
+      bridgeUpd.includes('if (!isTrustedPage()) return;'),
+    'updater: WebBridge.installApkUpdate проверяет origin WebView',
+  );
+  ok(
+    bridgeUpd.includes('RELEASE_DOWNLOAD_PREFIX') &&
+      bridgeUpd.includes('"https://github.com/proshletsov/kruglik/releases/download/"') &&
+      bridgeUpd.includes('APK_ASSET_NAME = "Kruglik.apk"') &&
+      bridgeUpd.includes('SHA256_ASSET_NAME = "Kruglik.apk.sha256"') &&
+      bridgeUpd.includes('isAllowedReleaseUrl') &&
+      bridgeUpd.includes('startsWith(RELEASE_DOWNLOAD_PREFIX)') &&
+      bridgeUpd.includes('endsWith("/" + assetName)') &&
+      bridgeUpd.includes('"https".equalsIgnoreCase(uri.getScheme())') &&
+      bridgeUpd.includes('"github.com".equalsIgnoreCase(uri.getHost())') &&
+      bridgeUpd.includes('uri.getUserInfo() != null') &&
+      bridgeUpd.includes('uri.getPort()'),
+    'updater: WebBridge проверяет строгий allowlist GitHub Release URL',
+  );
+  const updaterSource = read('android/java/com/cardminder/app/ApkUpdater.java');
+  ok(
+    updaterSource.includes('MessageDigest.getInstance("SHA-256")') &&
+      updaterSource.includes('MessageDigest.isEqual') &&
+      updaterSource.includes('MAX_SHA_BYTES = 1024L') &&
+      updaterSource.includes('MAX_APK_BYTES = 50L * 1024L * 1024L') &&
+      updaterSource.includes('SHA_TIMEOUT_MS = 10_000') &&
+      updaterSource.includes('APK_TIMEOUT_MS = 60_000'),
+    'updater: ApkUpdater считает SHA-256 с лимитами 1 КБ/50 МБ и таймаутами 10/60 с',
+  );
+  ok(
+    updaterSource.includes('Ошибка целостности') &&
+      updaterSource.includes('tempFile.delete()') &&
+      updaterSource.includes('return null;') &&
+      updaterSource.includes('Kruglik.apk.sha256'),
+    'updater: при несовпадении SHA-256 APK удаляется и ошибка передаётся в WebView',
+  );
+  ok(
+    updaterSource.includes('canRequestPackageInstalls()') &&
+      updaterSource.includes('Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES') &&
+      updaterSource.includes('Intent.ACTION_VIEW') &&
+      updaterSource.includes('application/vnd.android.package-archive') &&
+      updaterSource.includes('FLAG_GRANT_READ_URI_PERMISSION') &&
+      updaterSource.includes('UpdateFileProvider.AUTHORITY'),
+    'updater: запрашивает установку неизвестных источников и открывает системный установщик',
+  );
+  const providerUpd = read('android/java/com/cardminder/app/UpdateFileProvider.java');
+  ok(
+    providerUpd.includes('extends ContentProvider') &&
+      providerUpd.includes('ParcelFileDescriptor.MODE_READ_ONLY') &&
+      providerUpd.includes('getCacheDir()') &&
+      providerUpd.includes('"r".equals(mode)') &&
+      providerUpd.includes('OpenableColumns.DISPLAY_NAME') &&
+      providerUpd.includes('OpenableColumns.SIZE'),
+    'updater: UpdateFileProvider отдаёт только cacheDir/updates/Kruglik.apk read-only',
+  );
+  const activityUpd = read('android/java/com/cardminder/app/MainActivity.java');
+  ok(
+    activityUpd.includes('emitApkUpdateProgress') &&
+      activityUpd.includes('window.__onApkUpdateProgress') &&
+      activityUpd.includes('evaluateJavascript'),
+    'updater: MainActivity передаёт прогресс в window.__onApkUpdateProgress',
+  );
+  ok(
+    /connect-src[^;]*https:\/\/api\.github\.com/.test(cspApk),
+    'updater: CSP APK разрешает connect-src https://api.github.com',
+  );
+  ok(
+    !/connect-src[^;]*https:\/\/api\.github\.com/.test(finalizedCsp),
+    'updater: CSP PWA/Telegram не разрешает api.github.com',
+  );
+  const mainUpd = read('webapp/src/main.js');
+  ok(
+    mainUpd.includes('https://api.github.com/repos/proshletsov/kruglik/releases/latest') &&
+      mainUpd.includes('ANDROID_UPDATE_TIMEOUT_MS = 8000') &&
+      mainUpd.includes('compareSemver') &&
+      mainUpd.includes('parseSemver') &&
+      mainUpd.includes('isAllowedAndroidReleaseAssetUrl'),
+    'updater: UI проверяет последний релиз GitHub с таймаутом 8 с и semver-компаратором',
+  );
+  ok(
+    mainUpd.includes('Проверить обновления') &&
+      mainUpd.includes('Установить обновление') &&
+      mainUpd.includes('Установлена актуальная версия (') &&
+      mainUpd.includes('Скачивание: ') &&
+      mainUpd.includes('Проверка подписи SHA-256...') &&
+      mainUpd.includes('Открытие установщика...') &&
+      mainUpd.includes('window.__onApkUpdateProgress') &&
+      mainUpd.includes("data-action=\"check-android-update\"") &&
+      mainUpd.includes("data-action=\"install-android-update\""),
+    'updater: двухшаговый UI с прогрессом и статусами присутствует',
+  );
+  ok(
+    (mainUpd.match(/fetchLatestAndroidRelease\(/g) || []).length === 2 &&
+      mainUpd.includes('hasAndroidUpdateBridge()') &&
+      mainUpd.includes('renderAndroidUpdateHtml()'),
+    'updater: запрос к GitHub API выполняется только из checkAndroidUpdate по кнопке',
+  );
+
   console.log(`ALL SECURITY TESTS PASSED (${checks} assertions)`);
 } finally {
   setMockFetch(null);

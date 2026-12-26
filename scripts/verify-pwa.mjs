@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { finalizeHtmlCsp } from './csp-finalize.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(ROOT);
@@ -205,20 +206,103 @@ check('Иконки PNG (размеры и apple-touch-icon)', () => {
   return '180/192/512/512 OK';
 });
 
-check('Версия релиза 2.5.1 согласована', () => {
+check('Версия релиза 2.5.2 согласована', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert(pkg.version === '2.5.1', 'package.json version должна быть 2.5.1');
+  assert(pkg.version === '2.5.2', 'package.json version должна быть 2.5.2');
   const lock = JSON.parse(read('package-lock.json'));
-  assert(lock.version === '2.5.1' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.1', 'package-lock.json version должна быть 2.5.1');
+  assert(lock.version === '2.5.2' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.2', 'package-lock.json version должна быть 2.5.2');
   const manifest = read('android/AndroidManifest.xml');
-  assert(manifest.includes('android:versionCode="20501"') && manifest.includes('android:versionName="2.5.1"'), 'AndroidManifest.xml не обновлён до 2.5.1/20501');
+  assert(manifest.includes('android:versionCode="20502"') && manifest.includes('android:versionName="2.5.2"'), 'AndroidManifest.xml не обновлён до 2.5.2/20502');
   const constants = read('webapp/src/constants.js');
-  assert(constants.includes("APP_VERSION = '2.5.1'"), 'constants.js: APP_VERSION должен быть 2.5.1');
+  assert(constants.includes("APP_VERSION = '2.5.2'"), 'constants.js: APP_VERSION должен быть 2.5.2');
   const main = read('webapp/src/main.js');
   assert(main.includes('APP_VERSION') && main.includes('Круглик'), 'main.js: экран «О приложении» должен использовать APP_VERSION');
   const entry = read('standalone/local-backend-entry.js');
-  assert(entry.includes("version: '2.5.1'"), 'local-backend-entry.js: version должен быть 2.5.1');
-  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.1 / 20501';
+  assert(entry.includes("version: '2.5.2'"), 'local-backend-entry.js: version должен быть 2.5.2');
+  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.2 / 20502';
+});
+
+check('Android: двухшаговое обновление APK (allowlist, провайдер, SHA-256, UI)', () => {
+  const manifest = read('android/AndroidManifest.xml');
+  assert(
+    manifest.includes('<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />'),
+    'AndroidManifest.xml: нет REQUEST_INSTALL_PACKAGES',
+  );
+  assert(
+    manifest.includes('android:name=".UpdateFileProvider"') &&
+      manifest.includes('android:authorities="com.cardminder.app.fileprovider"') &&
+      manifest.includes('android:exported="false"') &&
+      manifest.includes('android:grantUriPermissions="true"') &&
+      manifest.includes('android:resource="@xml/file_paths"'),
+    'AndroidManifest.xml: нет read-only FileProvider для updates/',
+  );
+  const filePaths = read('android/res/xml/file_paths.xml');
+  assert(
+    filePaths.includes('<cache-path') && filePaths.includes('path="updates/"'),
+    'file_paths.xml: нет cache-path updates/',
+  );
+  const webBridge = read('android/java/com/cardminder/app/WebBridge.java');
+  assert(
+    webBridge.includes('@JavascriptInterface') &&
+      /public void installApkUpdate\(String apkUrl, String sha256Url\)/.test(webBridge),
+    'WebBridge.java: нет installApkUpdate(apkUrl, sha256Url)',
+  );
+  assert(
+    webBridge.includes('https://github.com/proshletsov/kruglik/releases/download/') &&
+      webBridge.includes('Kruglik.apk') &&
+      webBridge.includes('Kruglik.apk.sha256') &&
+      webBridge.includes('isAllowedReleaseUrl') &&
+      webBridge.includes('isTrustedPage()') &&
+      webBridge.includes('"github.com".equalsIgnoreCase(uri.getHost())') &&
+      webBridge.includes('uri.getUserInfo() != null'),
+    'WebBridge.java: нет строгого allowlist URL и проверки origin',
+  );
+  const updater = read('android/java/com/cardminder/app/ApkUpdater.java');
+  assert(
+    updater.includes('MessageDigest.getInstance("SHA-256")') &&
+      updater.includes('MessageDigest.isEqual') &&
+      updater.includes('MAX_SHA_BYTES = 1024L') &&
+      updater.includes('MAX_APK_BYTES = 50L * 1024L * 1024L') &&
+      updater.includes('SHA_TIMEOUT_MS = 10_000') &&
+      updater.includes('APK_TIMEOUT_MS = 60_000'),
+    'ApkUpdater.java: нет SHA-256, лимитов размера или таймаутов',
+  );
+  assert(
+    updater.includes('canRequestPackageInstalls()') &&
+      updater.includes('Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES') &&
+      updater.includes('Intent.ACTION_VIEW') &&
+      updater.includes('application/vnd.android.package-archive') &&
+      updater.includes('FLAG_GRANT_READ_URI_PERMISSION') &&
+      updater.includes('UpdateFileProvider.AUTHORITY'),
+    'ApkUpdater.java: нет разрешения установки/системного установщика',
+  );
+  const provider = read('android/java/com/cardminder/app/UpdateFileProvider.java');
+  assert(
+    provider.includes('extends ContentProvider') &&
+      provider.includes('ParcelFileDescriptor.MODE_READ_ONLY') &&
+      provider.includes('getCacheDir()') &&
+      provider.includes('"r".equals(mode)'),
+    'UpdateFileProvider.java: нет read-only ContentProvider для cacheDir/updates',
+  );
+  const main = read('webapp/src/main.js');
+  assert(
+    main.includes('window.CardMinderAndroid') &&
+      main.includes('Проверить обновления') &&
+      main.includes('Установить обновление') &&
+      main.includes('Установлена актуальная версия (') &&
+      main.includes('__onApkUpdateProgress') &&
+      main.includes('compareSemver') &&
+      main.includes('ANDROID_UPDATE_TIMEOUT_MS = 8000') &&
+      main.includes('https://api.github.com/repos/proshletsov/kruglik/releases/latest') &&
+      main.includes('check-android-update') &&
+      main.includes('install-android-update'),
+    'webapp/src/main.js: нет двухшагового UI обновления APK',
+  );
+  const cspPwa = finalizeHtmlCsp(read('webapp/index.html'), { connectUrls: [] });
+  const cspApk = finalizeHtmlCsp(read('webapp/index.html'), { connectUrls: [], noTelegram: true });
+  assert(!/connect-src[^;]*https:\/\/api\.github\.com/.test(cspPwa), 'CSP PWA: api.github.com запрещён');
+  assert(/connect-src[^;]*https:\/\/api\.github\.com/.test(cspApk), 'CSP APK: api.github.com разрешён');
+  return 'REQUEST_INSTALL_PACKAGES + UpdateFileProvider + allowlist + SHA-256 + двухшаговый UI; CSP api.github.com только в APK';
 });
 
 check('SW-шаблон и PWA-регистрация', () => {

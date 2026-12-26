@@ -1355,7 +1355,7 @@ test('Долг/Уведомления/Настройки: статистика �
     'Ежедневная проверка идёт в выбранное время МСК',
   );
   await expect(page.locator('body')).toContainText('О приложении');
-  await expect(page.locator('body')).toContainText('Круглик 2.5.1 —');
+  await expect(page.locator('body')).toContainText('Круглик 2.5.2 —');
   await expect(page.locator('[data-action="screen-diagnostics"]')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Диагностика экрана');
   // Тап по логотипу больше не открывает скрытую диагностику.
@@ -1364,7 +1364,7 @@ test('Долг/Уведомления/Настройки: статистика �
   // Онбординг ссылается на «Настройки», а не на «Бэкап».
   await page.click('[data-action="show-onboarding"]');
   const onboarding = page.locator('#modal-root .modal');
-  await expect(onboarding).toContainText('Круглик 2.5.1');
+  await expect(onboarding).toContainText('Круглик 2.5.2');
   await expect(onboarding).toContainText('Умный выбор карты и кредитная карусель');
   await expect(onboarding).toContainText('Единый учёт счетов, операций и подписок');
   await expect(onboarding).toContainText('Сканер QR-чеков и архив');
@@ -3981,4 +3981,219 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
     return /TypeError|ReferenceError|is not defined|Uncaught|SyntaxError/.test(m);
   });
   expect(jsErrors).toEqual([]);
+});
+
+function androidReleasePayload(tag, options) {
+  const opts = options || {};
+  const version = String(tag || '').replace(/^v/, '');
+  const base =
+    'https://github.com/proshletsov/kruglik/releases/download/' + tag + '/';
+  const assets = [];
+  if (opts.apk !== false) {
+    assets.push({ name: 'Kruglik.apk', browser_download_url: base + 'Kruglik.apk' });
+  }
+  if (opts.sha !== false) {
+    assets.push({
+      name: 'Kruglik.apk.sha256',
+      browser_download_url: base + 'Kruglik.apk.sha256',
+    });
+  }
+  return {
+    tag_name: tag,
+    name: 'Круглик ' + version,
+    body: opts.body || 'Краткое описание изменений релиза.',
+    assets: assets,
+  };
+}
+
+test.describe('Android APK: обновление из GitHub Releases', () => {
+  test.use({ bypassCSP: true });
+
+  test('проверка только по кнопке, semver-отбор и установка с прогрессом', async ({
+    page,
+    context,
+  }) => {
+    await context.route('https://telegram.org/**', function (route) {
+      return route.abort();
+    });
+    await page.addInitScript(function () {
+      try {
+        localStorage.setItem('cardminder_onboarding_seen_v1', '1');
+      } catch (e) {}
+      window.__androidInstallCalls = [];
+      window.CardMinderAndroid = {
+        openExternalUrl: function () {},
+        saveFile: function () {
+          return 'Файл сохранён';
+        },
+        setSystemBars: function () {},
+        installApkUpdate: function (apkUrl, sha256Url) {
+          window.__androidInstallCalls.push({ apkUrl: apkUrl, sha256Url: sha256Url });
+        },
+      };
+    });
+
+    const githubRequests = [];
+    page.on('request', function (req) {
+      if (
+        req.method() === 'GET' &&
+        req.url().indexOf('https://api.github.com/') === 0
+      ) {
+        githubRequests.push(req.url());
+      }
+    });
+
+    let currentRelease = androidReleasePayload('v2.5.2');
+    await page.route('https://api.github.com/**', async function (route) {
+      const req = route.request();
+      if (req.method() === 'OPTIONS') {
+        await route.fulfill({
+          status: 204,
+          headers: {
+            'access-control-allow-origin': '*',
+            'access-control-allow-methods': 'GET',
+            'access-control-allow-headers': '*',
+          },
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(currentRelease),
+      });
+    });
+
+    await page.goto('/', { waitUntil: 'load' });
+    await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+    await page.fill('#vault-pass', PASSPHRASE);
+    await page.fill('#vault-pass2', PASSPHRASE);
+    await page.click('[data-action="vault-create"]');
+    await expect(page.locator('[data-action="add-card"]')).toBeVisible({ timeout: 25000 });
+    await openSecondary(page, 'backup');
+
+    const updateCard = page.locator('#android-update-card');
+    await expect(updateCard).toBeVisible({ timeout: 10000 });
+    await expect(updateCard).toContainText('Текущая версия: 2.5.2');
+    await expect(updateCard).toContainText('Проверить обновления');
+    await expect(updateCard).not.toContainText('Установить обновление');
+    await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
+    // До нажатия «Проверить обновления» запросов к GitHub API нет.
+    await page.waitForTimeout(400);
+    expect(githubRequests).toEqual([]);
+
+    // Актуальная версия: статус без кнопки установки.
+    currentRelease = androidReleasePayload('v2.5.2');
+    await updateCard.locator('[data-action="check-android-update"]').click();
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.2)');
+    await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
+    expect(githubRequests).toEqual([
+      'https://api.github.com/repos/proshletsov/kruglik/releases/latest',
+    ]);
+
+    // Старая версия (ниже текущей по semver) не предлагается к установке.
+    currentRelease = androidReleasePayload('v2.5.1');
+    await updateCard.locator('[data-action="check-android-update"]').click();
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.2)');
+    await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
+    await expect.poll(function () {
+      return githubRequests.length;
+    }).toBe(2);
+
+    // Новая версия без обязательного .sha256 не предлагается к установке.
+    currentRelease = androidReleasePayload('v2.5.3', { sha: false });
+    await updateCard.locator('[data-action="check-android-update"]').click();
+    await expect(updateCard).toContainText(
+      'В релизе отсутствуют проверенные ассеты Kruglik.apk и Kruglik.apk.sha256',
+    );
+    await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
+
+    // Новая версия с обоими ассетами: описание и кнопка установки.
+    currentRelease = androidReleasePayload('v2.5.3', {
+      body: 'Что нового:\n- двухшаговое обновление APK\n- проверка SHA-256',
+    });
+    await updateCard.locator('[data-action="check-android-update"]').click();
+    await expect(updateCard).toContainText('Доступна новая версия 2.5.3');
+    await expect(updateCard).toContainText('двухшаговое обновление APK');
+    const installBtn = updateCard.locator('[data-action="install-android-update"]');
+    await expect(installBtn).toHaveText('Установить обновление (2.5.3)');
+    await installBtn.click();
+
+    await expect(updateCard).toContainText('Скачивание: 0%...');
+    await page.evaluate(function () {
+      window.__onApkUpdateProgress(
+        JSON.stringify({ stage: 'downloading', percent: 45, message: 'Скачивание: 45%...' }),
+      );
+    });
+    await expect(updateCard).toContainText('Скачивание: 45%...');
+    await expect(updateCard.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '45');
+    await expect(updateCard.locator('.update-loading-btn')).toBeDisabled();
+
+    await page.evaluate(function () {
+      window.__onApkUpdateProgress(
+        JSON.stringify({ stage: 'verifying', percent: 100, message: 'Проверка подписи SHA-256...' }),
+      );
+    });
+    await expect(updateCard).toContainText('Проверка подписи SHA-256...');
+
+    await page.evaluate(function () {
+      window.__onApkUpdateProgress(
+        JSON.stringify({ stage: 'installing', percent: 100, message: 'Открытие установщика...' }),
+      );
+    });
+    await expect(updateCard).toContainText('Открытие установщика...');
+
+    // Нет разрешения на установку из этого источника: показываем инструкцию,
+    // кнопка «Установить обновление» снова доступна.
+    await page.evaluate(function () {
+      window.__onApkUpdateProgress(
+        JSON.stringify({
+          stage: 'permission',
+          percent: 100,
+          message:
+            'Разрешите установку из этого источника в настройках и нажмите «Установить обновление» ещё раз',
+        }),
+      );
+    });
+    await expect(updateCard).toContainText('Разрешите установку из этого источника');
+    const retryInstallBtn = updateCard.locator('[data-action="install-android-update"]');
+    await expect(retryInstallBtn).toBeEnabled();
+    await expect(retryInstallBtn).toHaveText('Установить обновление (2.5.3)');
+
+    // Ошибка целостности от нативного загрузчика отображается в UI.
+    await page.evaluate(function () {
+      window.__onApkUpdateProgress(
+        JSON.stringify({
+          stage: 'error',
+          percent: 0,
+          message: 'Ошибка целостности: SHA-256 скачанного APK не совпадает с .sha256',
+        }),
+      );
+    });
+    await expect(updateCard).toContainText('Ошибка целостности: SHA-256');
+
+    const installCalls = await page.evaluate(function () {
+      return window.__androidInstallCalls;
+    });
+    expect(installCalls).toEqual([
+      {
+        apkUrl: 'https://github.com/proshletsov/kruglik/releases/download/v2.5.3/Kruglik.apk',
+        sha256Url:
+          'https://github.com/proshletsov/kruglik/releases/download/v2.5.3/Kruglik.apk.sha256',
+      },
+    ]);
+  });
+
+  test('в PWA без Android-моста блок обновления не показывается', async ({
+    page,
+    context,
+  }) => {
+    await context.route('https://telegram.org/**', function (route) {
+      return route.abort();
+    });
+    await openLocalDonateSettings(page, context);
+    await expect(page.locator('#android-update-card')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Проверить обновления');
+  });
 });

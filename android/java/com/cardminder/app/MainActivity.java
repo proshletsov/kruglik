@@ -258,6 +258,22 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Передаёт прогресс/статус загрузчика обновлений APK в WebView. */
+    public void emitApkUpdateProgress(final String payload) {
+        final WebView view = webView;
+        if (view == null) return;
+        runOnUiThread(() -> {
+            try {
+                String js = "window.__onApkUpdateProgress && window.__onApkUpdateProgress("
+                        + JSONObject.quote(payload == null ? "{}" : payload)
+                        + ")";
+                view.evaluateJavascript(js, null);
+            } catch (Exception err) {
+                // ignore
+            }
+        });
+    }
+
     private void deliverVaultKeyAuth(final String requestId, final String keyBase64) {
         if (webView == null) return;
         runOnUiThread(() -> {

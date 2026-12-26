@@ -37,8 +37,44 @@ public class WebBridge {
             "oauth.yandex.ru",
             "pay.cloudtips.ru",
             "proshletsov.github.io"));
+    static final String RELEASE_DOWNLOAD_PREFIX =
+            "https://github.com/proshletsov/kruglik/releases/download/";
+    static final String APK_ASSET_NAME = "Kruglik.apk";
+    static final String SHA256_ASSET_NAME = "Kruglik.apk.sha256";
 
     private final MainActivity activity;
+    private final ApkUpdater apkUpdater;
+
+    static boolean isAllowedReleaseUrl(String url, String assetName) {
+        if (url == null || assetName == null) return false;
+        String raw = url.trim();
+        if (!raw.equals(url) || raw.length() > 512) return false;
+        if (!raw.startsWith(RELEASE_DOWNLOAD_PREFIX)) return false;
+        if (!raw.endsWith("/" + assetName)) return false;
+        if (raw.contains("?") || raw.contains("#") || raw.contains("..") || raw.contains("\\")) {
+            return false;
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c <= 0x20 || c == 0x7f) return false;
+        }
+        Uri uri = Uri.parse(raw);
+        if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+        if (!"github.com".equalsIgnoreCase(uri.getHost())) return false;
+        if (uri.getUserInfo() != null) return false;
+        int port = uri.getPort();
+        if (port != -1 && port != 443) return false;
+        String path = uri.getPath();
+        if (path == null) return false;
+        String prefixPath = "/proshletsov/kruglik/releases/download/";
+        if (!path.startsWith(prefixPath)) return false;
+        String rest = path.substring(prefixPath.length());
+        int slash = rest.indexOf('/');
+        if (slash <= 0 || slash != rest.length() - assetName.length() - 1) return false;
+        String tag = rest.substring(0, slash);
+        String fileName = rest.substring(slash + 1);
+        return assetName.equals(fileName) && tag.matches("[A-Za-z0-9._-]+");
+    }
 
     private boolean isTrustedPage() {
         try {
@@ -50,6 +86,19 @@ public class WebBridge {
 
     public WebBridge(MainActivity activity) {
         this.activity = activity;
+        this.apkUpdater = new ApkUpdater(activity);
+    }
+
+    /** Двухшаговое обновление APK: запускается только по действию пользователя. */
+    @JavascriptInterface
+    public void installApkUpdate(String apkUrl, String sha256Url) {
+        if (!isTrustedPage()) return;
+        if (!isAllowedReleaseUrl(apkUrl, APK_ASSET_NAME)
+                || !isAllowedReleaseUrl(sha256Url, SHA256_ASSET_NAME)) {
+            ApkUpdater.sendProgress(activity, "error", 0, "Недопустимая ссылка на обновление");
+            return;
+        }
+        apkUpdater.install(apkUrl, sha256Url);
     }
 
     @JavascriptInterface
