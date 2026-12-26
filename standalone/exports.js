@@ -7,7 +7,7 @@ export async function exportBackupFile() {
   const backup = await buildBackup();
   return {
     sent: true,
-    filename: `cardminder-backup-${mskDateString()}.json`,
+    filename: `kruglik-backup-${mskDateString()}.json`,
     mime: 'application/json',
     content: JSON.stringify(backup, null, 2),
     cards: backup.cards.length,

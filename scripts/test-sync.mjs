@@ -564,7 +564,7 @@ async function main() {
     yandex_backup_token: SERVER_TOKEN,
     yandex_backup_mode: 'yandex_disk',
   });
-  const tgSyncPath = 'app:/backups/cardminder-tg-sync.json';
+  const tgSyncPath = 'app:/backups/kruglik-tg-sync.json';
   const serverRequests = [];
   const serverYandexFetch = async (url, options = {}) => {
     const u = new URL(String(url));
@@ -602,7 +602,7 @@ async function main() {
   serverRequests.length = 0;
   const syncRes = await syncEndpoint({}, OWNER_CTX);
   eq(syncRes.ok, true, 'syncBackupToYandex: выгрузка ok');
-  eq(syncRes.path, tgSyncPath, 'syncBackupToYandex: путь app:/backups/cardminder-tg-sync.json');
+  eq(syncRes.path, tgSyncPath, 'syncBackupToYandex: путь app:/backups/kruglik-tg-sync.json');
   ok(!JSON.stringify(syncRes).includes(SERVER_TOKEN), 'syncBackupToYandex: токен не возвращается');
   eq(serverRequests.length, 3, 'syncBackupToYandex: 3 запроса (папка + upload URL + PUT)');
   const folderReq = serverRequests[0];

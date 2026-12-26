@@ -1,5 +1,5 @@
 // Серверная автовыгрузка JSON-бэкапа Круглик на Яндекс Диск.
-// Файл: app:/backups/cardminder-tg-sync.json (виден в Приложения/CardMinder/backups/).
+// Файл: app:/backups/kruglik-tg-sync.json (виден в Приложения/CardMinder/backups/).
 // Токен берётся из настроек владельца (KV), передаётся только в заголовке
 // Authorization: OAuth <token> к cloud-api.yandex.net, не логируется и не
 // возвращается клиенту. Ссылка на загрузку (href) проверяется по allowlist
@@ -19,7 +19,7 @@ import {
 
 export const YANDEX_API_BASE = 'https://cloud-api.yandex.net/v1/disk';
 export const YANDEX_TG_SYNC_BACKUP_DIR = 'app:/backups';
-export const YANDEX_TG_SYNC_BACKUP_PATH = YANDEX_TG_SYNC_BACKUP_DIR + '/cardminder-tg-sync.json';
+export const YANDEX_TG_SYNC_BACKUP_PATH = YANDEX_TG_SYNC_BACKUP_DIR + '/kruglik-tg-sync.json';
 export const MAX_YANDEX_BACKUP_TOKEN_LENGTH = 512;
 export const MAX_YANDEX_ERROR_LENGTH = 300;
 export const MAX_YANDEX_HREF_LENGTH = 2048;
@@ -317,7 +317,7 @@ async function ensureYandexFolder(fetchFn, token, path, config) {
   }
 }
 
-/** Загружает готовый JSON-бэкап в app:/backups/cardminder-tg-sync.json (overwrite=true). */
+/** Загружает готовый JSON-бэкап в app:/backups/kruglik-tg-sync.json (overwrite=true). */
 export async function uploadBackupToYandex(token, jsonText, fetchFn, options) {
   const trimmed = validateToken(token);
   const content = String(jsonText == null ? '' : jsonText);

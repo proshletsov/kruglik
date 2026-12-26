@@ -205,7 +205,7 @@ try {
       appJs.includes('yandex-auto-upload') &&
       appJs.includes('Автовыгрузка на Яндекс Диск') &&
       appJs.includes(
-        'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/cardminder-tg-sync.json) при фоновом запуске и по кнопке',
+        'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/kruglik-tg-sync.json) при фоновом запуске и по кнопке',
       ) &&
       !appJs.includes('data-action="set-sync-mode"') &&
       !appJs.includes('Облако Telegram + бэкапы в чат') &&

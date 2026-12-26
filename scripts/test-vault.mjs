@@ -227,7 +227,7 @@ async function testBackendVault() {
   const exported = await app.backend.vault.exportEncrypted();
   eq(exported.ok, true, 'exportEncrypted: ok');
   eq(exported.mime, 'application/octet-stream', 'exportEncrypted: mime');
-  ok(/\.enc$/.test(exported.filename), 'exportEncrypted: имя .enc');
+  ok(/^kruglik-vault-.*\.enc$/.test(exported.filename), 'exportEncrypted: имя kruglik-vault-*.enc');
   eq(JSON.parse(exported.content).format, 'cardminder-vault-v1', 'exportEncrypted: формат vault');
   ok(!exported.content.includes('Секретная карта') && !exported.content.includes('4242.42'), 'exportEncrypted: нет открытых данных');
 

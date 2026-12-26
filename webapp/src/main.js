@@ -1000,7 +1000,7 @@ import {
 
   async function shareBackupFile(filename, jsonString) {
     const content = jsonString == null ? '' : String(jsonString);
-    const downloadName = String(filename || 'cardminder-backup.json');
+    const downloadName = String(filename || 'kruglik-backup.json');
     const file = new File([jsonString], filename, { type: 'application/json' });
     let canShare = false;
     if (
@@ -3321,7 +3321,7 @@ import {
       '<div class="checkbox-row"><input type="checkbox" id="yandex-auto-upload"' +
       (yandexAutoUpload ? ' checked' : '') +
       '><label for="yandex-auto-upload">Автовыгрузка на Яндекс Диск</label></div>' +
-      '<div class="field-hint" id="yandex-auto-upload-hint">Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/cardminder-tg-sync.json) при фоновом запуске и по кнопке.</div>' +
+      '<div class="field-hint" id="yandex-auto-upload-hint">Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/kruglik-tg-sync.json) при фоновом запуске и по кнопке.</div>' +
       (yandexAutoUpload
         ? '<div class="yandex-backup-box">' +
           '<div class="field-hint">Токен хранится в настройках владельца, не возвращается в интерфейс и не попадает в JSON-бэкап.</div>' +
@@ -10475,14 +10475,14 @@ import {
     try {
       const res = await callEndpoint('exportBackupFile', {});
       const saved = await deliverFile(
-        res.filename || 'cardminder-backup.json',
+        res.filename || 'kruglik-backup.json',
         res.mime || 'application/json',
         res.content || '',
       );
       if (saved.cancelled) return;
       if (saved.fallback) {
         openFileShareModal(
-          saved.filename || res.filename || 'cardminder-backup.json',
+          saved.filename || res.filename || 'kruglik-backup.json',
           saved.mime || res.mime || 'application/json',
           saved.content || res.content || '',
           'Файл бэкапа готов. Нажмите «Скачать / открыть» или «Поделиться», чтобы сохранить JSON.',
@@ -10493,7 +10493,7 @@ import {
       haptic('success');
       toast(
         (saved.shared ? '📤 Бэкап передан: ' : '💾 Бэкап сохранён: ') +
-          (res.filename || 'cardminder-backup.json') +
+          (res.filename || 'kruglik-backup.json') +
           ' (' +
           (res.cards != null ? res.cards : 15) +
           ' карт)',
@@ -10514,7 +10514,7 @@ import {
     if (btn) btn.disabled = true;
     try {
       const res = await callEndpoint('exportBackupFile', {});
-      const filename = res.filename || 'cardminder-backup.json';
+      const filename = res.filename || 'kruglik-backup.json';
       const result = await shareBackupFile(filename, res.content || '');
       if (result.cancelled) return;
       if (!result.shared && !result.downloaded) {
@@ -10551,7 +10551,7 @@ import {
     if (btn) btn.disabled = true;
     try {
       const res = await window.CardMinderBackend.vault.exportEncrypted();
-      const filename = res.filename || 'cardminder-vault.enc';
+      const filename = res.filename || 'kruglik-vault.enc';
       const result = await shareBackupFile(filename, res.content || '');
       if (result.cancelled) return;
       if (!result.shared && !result.downloaded) {
@@ -10586,14 +10586,14 @@ import {
     try {
       const res = await window.CardMinderBackend.vault.exportEncrypted();
       const saved = await deliverFile(
-        res.filename || 'cardminder-vault.enc',
+        res.filename || 'kruglik-vault.enc',
         res.mime || 'application/octet-stream',
         res.content || '',
       );
       if (saved.cancelled) return;
       if (saved.fallback) {
         openFileShareModal(
-          saved.filename || res.filename || 'cardminder-vault.enc',
+          saved.filename || res.filename || 'kruglik-vault.enc',
           saved.mime || res.mime || 'application/octet-stream',
           saved.content || res.content || '',
           'Зашифрованный сейф готов. Нажмите «Скачать / открыть» или «Поделиться».',
@@ -10604,7 +10604,7 @@ import {
       haptic('success');
       toast(
         (saved.shared ? '🔐 Зашифрованный сейф передан: ' : '🔐 Зашифрованный сейф сохранён: ') +
-          (res.filename || 'cardminder-vault.enc'),
+          (res.filename || 'kruglik-vault.enc'),
       );
     } catch (err) {
       haptic('error');

@@ -554,7 +554,7 @@ try {
   ybCalls.length = 0;
   const ybSyncRes = await syncBackupEndpoint({}, OWNER_CTX);
   eq(ybSyncRes.ok, true, 'syncBackupToYandex: выгрузка успешна');
-  eq(ybSyncRes.path, 'app:/backups/cardminder-tg-sync.json', 'syncBackupToYandex: путь бэкапа');
+  eq(ybSyncRes.path, 'app:/backups/kruglik-tg-sync.json', 'syncBackupToYandex: путь бэкапа');
   ok(!JSON.stringify(ybSyncRes).includes(YB_TOKEN), 'syncBackupToYandex: ответ без токена');
   eq(ybCalls.length, 3, 'syncBackupToYandex: папка + метаданные + загрузка');
   eq(ybCalls[0].method, 'PUT', 'syncBackupToYandex: папка app:/backups создаётся через PUT');
@@ -568,7 +568,7 @@ try {
   ok(
     ybMetaCall.url.startsWith('https://cloud-api.yandex.net/v1/disk/resources/upload?') &&
       ybMetaCall.url.includes(
-        'path=' + encodeURIComponent('app:/backups/cardminder-tg-sync.json'),
+        'path=' + encodeURIComponent('app:/backups/kruglik-tg-sync.json'),
       ) &&
       ybMetaCall.url.includes('overwrite=true'),
     'syncBackupToYandex: upload URL с путём и overwrite=true',
@@ -603,7 +603,7 @@ try {
     ybState.settings.yandex_backup_last_sync &&
       ybState.settings.yandex_backup_last_sync.ok === true &&
       ybState.settings.yandex_backup_last_sync.path ===
-        'app:/backups/cardminder-tg-sync.json',
+        'app:/backups/kruglik-tg-sync.json',
     'syncBackupToYandex: статус последней выгрузки сохранён',
   );
   ok(!JSON.stringify(ybState).includes(YB_TOKEN), 'buildState после выгрузки: без токена');
@@ -697,7 +697,7 @@ try {
     'yandex-auto-upload',
     'yandex_auto_upload',
     'Автовыгрузка на Яндекс Диск',
-    'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/cardminder-tg-sync.json) при фоновом запуске и по кнопке',
+    'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/kruglik-tg-sync.json) при фоновом запуске и по кнопке',
     'Получить OAuth-токен Яндекс Диска',
     'data-action="save-yandex-backup-token"',
     'data-action="clear-yandex-backup-token"',

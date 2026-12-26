@@ -9,7 +9,7 @@
 - **Android APK** — WebView + общее JS-ядро и офлайн-бэкенд (`backend.bundle.js`), локальные уведомления через `AlarmManager`. Актуальный APK публикуется в [GitHub Releases](https://github.com/proshletsov/kruglik/releases/latest) (последний релиз — `v2.5.2`).
 - **PWA для iPhone** — та же статическая сборка `webapp/`, публикуется на GitHub Pages: `https://proshletsov.github.io/kruglik/`.
 - **Telegram Mini App** — открывается из бота, проверяет подпись `initData`; напоминания приходят в Telegram без токенов и Chat ID на устройстве.
-- **Хранение и синхронизация** — локальный зашифрованный сейф (`cardminder-vault-v1`), синхронизация с Яндекс Диском и локальный экспорт/импорт файлов. В Telegram Mini App данные хранятся в облаке Telegram, а в «Настройки → Синхронизация и бэкапы» есть два независимых переключателя (их можно включать в любой комбинации): «Автоматический бэкап в чат Telegram» (`tg_auto_backup`, по умолчанию включён — JSON-бэкап приходит в чат по понедельникам в 11:00 МСК) и «Автовыгрузка на Яндекс Диск» (`yandex_auto_upload` — серверная выгрузка JSON-бэкапа в `app:/backups/cardminder-tg-sync.json` в задачах `runDaily`/`autoBackup` и по кнопке; при выключении токен сохраняется). Для обратной совместимости поддерживается старое поле `yandex_backup_mode` (`telegram`/`yandex_disk`).
+- **Хранение и синхронизация** — локальный зашифрованный сейф (`cardminder-vault-v1`), синхронизация с Яндекс Диском и локальный экспорт/импорт файлов. В Telegram Mini App данные хранятся в облаке Telegram, а в «Настройки → Синхронизация и бэкапы» есть два независимых переключателя (их можно включать в любой комбинации): «Автоматический бэкап в чат Telegram» (`tg_auto_backup`, по умолчанию включён — JSON-бэкап приходит в чат по понедельникам в 11:00 МСК) и «Автовыгрузка на Яндекс Диск» (`yandex_auto_upload` — серверная выгрузка JSON-бэкапа в `app:/backups/kruglik-tg-sync.json` в задачах `runDaily`/`autoBackup` и по кнопке; при выключении токен сохраняется). Для обратной совместимости поддерживается старое поле `yandex_backup_mode` (`telegram`/`yandex_disk`).
 - **Владельцы карт** — редактируемый список категорий внутри сейфа (добавление, переименование, удаление с переносом карт).
 
 ## Возможности
@@ -207,15 +207,15 @@ CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 Проект переименован в «Круглик» (kruglik). Для совместимости с уже установленными приложениями и существующими данными сохранены прежние внутренние идентификаторы:
 
 - ключи localStorage/IndexedDB: `cardminder_theme`, `cardminder_owner_filter`, `cardminder_payments_view`, `cardminder_onboarding_seen_v1`, `cardminder_tg_local_mode_*`, `cardminder_state_cache*`, `cardminder_local_kv_v1`, `cardminder-pwa`, `cardminder-device`, а также ключи OAuth/токенов `cardminder_yandex_*`;
-- формат и файлы сейфа: `cardminder-vault-v1`, `cardminder-vault.enc`, `cardminder-backup-*`, `cardminder-backup.json`, `cardminder-backup.enc`;
-- облачные ключи KV в `tgcloud`: `cardminder:*` и `cardminder:lock:*`; путь серверного бэкапа на Яндекс Диске: `app:/backups/cardminder-tg-sync.json` (папка `Приложения/CardMinder/backups`);
+- формат сейфа: `cardminder-vault-v1`; имена файлов экспорта/бэкапов: `kruglik-vault.enc`, `kruglik-vault-*.enc`, `kruglik-backup-*`, `kruglik-backup.json`, `kruglik-backup.enc`;
+- облачные ключи KV в `tgcloud`: `cardminder:*` и `cardminder:lock:*`; путь серверного бэкапа на Яндекс Диске: `app:/backups/kruglik-tg-sync.json` (папка `Приложения/CardMinder/backups`);
 - Android: `applicationId`/package `com.cardminder.app`, имя файла локального хранилища `cardminder-local-kv.json`, канал уведомлений `cardminder`, JS-мост `CardMinderAndroid`;
 - мост и ядро: `CardMinderBackend`, `CardMinderDecodeQr`, `CardMinderHandleBack`, `CardMinderDeviceUnlockCallback`, флаги сборки `CARDMINDER_*`;
 - Service Worker: префикс кэша `cardminder-` (старые кэши обновляются штатно);
 - `.ics`: UID событий `@cardminder` (чтобы повторный импорт не создавал дубликаты);
 - окружение и подпись APK: `CARDMINDER_KEY_DIR`, `/root/.config/cardminder/`, alias ключа `cardminder`.
 
-Новые названия: интерфейс, манифест, README и документация, ссылки `https://github.com/proshletsov/kruglik` и `https://proshletsov.github.io/kruglik/`, APK-файл `Kruglik.apk`, `.ics`-файлы `kruglik-*.ics`, Android `app_name` «Круглик».
+Новые названия: интерфейс, манифест, README и документация, ссылки `https://github.com/proshletsov/kruglik` и `https://proshletsov.github.io/kruglik/`, APK-файл `Kruglik.apk`, имена файлов бэкапов/экспорта `kruglik-backup-*.json`, `kruglik-backup.json`, `kruglik-vault-*.enc`, `app:/backups/kruglik-tg-sync.json`, `.ics`-файлы `kruglik-*.ics`, Android `app_name` «Круглик».
 
 ## Лицензия / License
 

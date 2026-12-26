@@ -282,7 +282,7 @@ async function main() {
 
   /* 5. Экспорт JSON/.ics, импорт */
   const backup = await app1.backend.invoke('exportBackupFile', {});
-  ok(backup.filename.startsWith('cardminder-backup-'), 'exportBackupFile: имя');
+  ok(backup.filename.startsWith('kruglik-backup-'), 'exportBackupFile: имя');
   const backupData = JSON.parse(backup.content);
   eq(backupData.cards.length, 4, 'exportBackupFile: 4 карты');
   eq(backupData.subscriptions.length, 1, 'exportBackupFile: 1 подписка');
@@ -525,7 +525,7 @@ async function main() {
   eq(idbState.cards.length, 1, 'PWA IndexedDB: карта сохранилась после перезапуска');
   eq(idbState.cards[0].name, 'PWA IndexedDB', 'PWA IndexedDB: имя карты');
   const idbBackup = await idbApp2.backend.invoke('exportBackupFile', {});
-  ok(idbBackup.filename.startsWith('cardminder-backup-'), 'PWA IndexedDB: exportBackupFile работает');
+  ok(idbBackup.filename.startsWith('kruglik-backup-'), 'PWA IndexedDB: exportBackupFile работает');
   const idbIcs = await idbApp2.backend.invoke('exportIcsFile', { horizon: 30 });
   ok(idbIcs.content.includes('BEGIN:VCALENDAR'), 'PWA IndexedDB: exportIcsFile работает');
 

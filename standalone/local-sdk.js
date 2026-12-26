@@ -564,7 +564,7 @@ async function exportVaultEncrypted() {
   const date = new Date().toISOString().slice(0, 10);
   return {
     ok: true,
-    filename: `cardminder-vault-${date}.enc`,
+    filename: `kruglik-vault-${date}.enc`,
     mime: 'application/octet-stream',
     content: raw,
     format: env.format,

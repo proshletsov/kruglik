@@ -4196,7 +4196,7 @@ export async function buildBackup() {
 export async function sendBackupToChat(chatId = OWNER_ID) {
   const backup = await buildBackup();
   const json = JSON.stringify(backup, null, 2);
-  const filename = `cardminder-backup-${mskDateString()}.json`;
+  const filename = `kruglik-backup-${mskDateString()}.json`;
   const savedAt = new Date().toISOString();
   let msg;
   try {

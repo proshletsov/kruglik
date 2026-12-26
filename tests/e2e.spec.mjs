@@ -2099,7 +2099,7 @@ test('Бэкап: «Сохранить в Файлы» — JSON и .enc чере
   });
   expect(jsonShare.title).toBe('Круглик Backup');
   expect(jsonShare.files).toHaveLength(1);
-  expect(jsonShare.files[0].name).toMatch(/^cardminder-backup-.*\.json$/);
+  expect(jsonShare.files[0].name).toMatch(/^kruglik-backup-.*\.json$/);
   expect(jsonShare.files[0].type).toBe('application/json');
   const jsonBackup = JSON.parse(jsonShare.texts[0]);
   expect(Array.isArray(jsonBackup.cards)).toBe(true);
@@ -2119,7 +2119,7 @@ test('Бэкап: «Сохранить в Файлы» — JSON и .enc чере
   });
   expect(encShare.title).toBe('Круглик Backup');
   expect(encShare.files).toHaveLength(1);
-  expect(encShare.files[0].name).toMatch(/^cardminder-vault-.*\.enc$/);
+  expect(encShare.files[0].name).toMatch(/^kruglik-vault-.*\.enc$/);
   expect(encShare.texts[0]).toContain('cardminder-vault-v1');
 
   // При успешном share обычное скачивание <a download> не вызывалось.
@@ -2211,7 +2211,7 @@ test('Бэкап: AbortError без ошибки, ошибка share и отсу
   const firstDownload = await page.evaluate(function () {
     return window.__downloads[0];
   });
-  expect(firstDownload).toMatch(/^cardminder-backup-.*\.json$/);
+  expect(firstDownload).toMatch(/^kruglik-backup-.*\.json$/);
 
   // API отсутствует (navigator.share/canShare undefined) → fallback на <a download>.
   await page.evaluate(function () {
@@ -2225,7 +2225,7 @@ test('Бэкап: AbortError без ошибки, ошибка share и отсу
   const secondDownload = await page.evaluate(function () {
     return window.__downloads[1];
   });
-  expect(secondDownload).toMatch(/^cardminder-backup-.*\.json$/);
+  expect(secondDownload).toMatch(/^kruglik-backup-.*\.json$/);
 });
 
 test('Финансовый трекер: 4 вкладки, счета, операции, связка с картой, аналитика и откат', async ({
@@ -3789,14 +3789,14 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
               payload.settings.yandex_backup_last_sync = {
                 at: '2026-12-25T20:10:00.000Z',
                 ok: true,
-                path: 'app:/backups/cardminder-tg-sync.json',
+                path: 'app:/backups/kruglik-tg-sync.json',
                 cards: 1,
               };
               cb(null, {
                 ok: true,
                 synced: true,
                 at: '2026-12-25T20:10:00.000Z',
-                path: 'app:/backups/cardminder-tg-sync.json',
+                path: 'app:/backups/kruglik-tg-sync.json',
                 cards: 1,
               });
               return;
@@ -3839,7 +3839,7 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   await expect(yandexUploadToggle).not.toBeChecked();
   await expect(settingsView).toContainText('Автовыгрузка на Яндекс Диск');
   await expect(settingsView).toContainText(
-    'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/cardminder-tg-sync.json) при фоновом запуске и по кнопке',
+    'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/kruglik-tg-sync.json) при фоновом запуске и по кнопке',
   );
   await expect(page.locator('#yandex-backup-token')).toHaveCount(0);
 

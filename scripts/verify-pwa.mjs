@@ -933,7 +933,7 @@ check('Скрипты сборки и публичные тесты', () => {
     'yandex_auto_upload',
     'yandex-auto-upload',
     'Автовыгрузка на Яндекс Диск',
-    'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/cardminder-tg-sync.json) при фоновом запуске и по кнопке',
+    'Сервер бота автоматически сохраняет JSON-бэкап на Яндекс Диск (Приложения/CardMinder/backups/kruglik-tg-sync.json) при фоновом запуске и по кнопке',
     'Google Пароли',
     'ownersList',
     'openOwnersEditorModal',
