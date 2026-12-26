@@ -39,16 +39,6 @@ import {
   backupRemoteVault,
   listRemoteBackups,
 } from './yandex-sync.js';
-import {
-  GoogleDriveError,
-  GOOGLE_DRIVE_BACKUP_KEEP,
-  GOOGLE_DRIVE_VAULT_NAME,
-  backupGoogleDriveVault,
-  listGoogleDriveBackups,
-  restoreGoogleDriveVault,
-  validateGoogleDriveToken,
-} from './google-drive.js';
-
 const LOCAL_STORAGE_KEY = 'cardminder_local_kv_v1';
 const IDB_NAME = 'cardminder-pwa';
 const IDB_STORE = 'kv';
@@ -56,10 +46,6 @@ const IDB_RECORD_KEY = 'local_kv_v1';
 const LEGACY_STATE_CACHE_KEY = 'cardminder_state_cache_local_v2';
 const YANDEX_TOKEN_KEY = 'cardminder_yandex_token_v1';
 const YANDEX_META_KEY = 'cardminder_yandex_sync_v1';
-const GOOGLE_TOKEN_KEY = 'cardminder_google_token_v1';
-const GOOGLE_META_KEY = 'cardminder_google_drive_v1';
-const GOOGLE_OAUTH_STATE_KEY = 'cardminder_google_oauth_state_v1';
-const GOOGLE_OAUTH_STATE_RE = /^[A-Za-z0-9._~-]{1,256}$/;
 const VAULT_FAIL_KEY = 'cardminder_vault_fail_v1';
 const MAX_RECEIPT_PHOTO_BASE64 = 12 * 1024 * 1024;
 const MAX_RECEIPT_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -507,7 +493,6 @@ async function changePassphrase(oldPassphrase, newPassphrase) {
     meta: { created_at: env.meta && env.meta.created_at },
   });
   const tokenPlain = await decryptLocalTokenWithKey(oldKey);
-  const googlePlain = await decryptLocalSecretWithKey(GOOGLE_TOKEN_KEY, oldKey);
   const mode = await writeRawAsync(JSON.stringify(newEnv));
   cleanupPlaintextArtifacts(mode);
   try {
@@ -516,7 +501,6 @@ async function changePassphrase(oldPassphrase, newPassphrase) {
     /* noop */
   }
   await reencryptLocalToken(tokenPlain, newKey, newSalt, iterations);
-  await reencryptLocalSecret(GOOGLE_TOKEN_KEY, googlePlain, newKey, newSalt, iterations);
   if (unlocked) {
     vaultKey = newKey;
     vaultRawKey = newRawKey;
@@ -544,8 +528,6 @@ async function resetVault() {
   cleanupPlaintextArtifacts(mode);
   lsRemove(YANDEX_TOKEN_KEY);
   lsRemove(YANDEX_META_KEY);
-  lsRemove(GOOGLE_TOKEN_KEY);
-  lsRemove(GOOGLE_META_KEY);
   lsRemove(LEGACY_STATE_CACHE_KEY);
   clearVaultFail();
   pendingNewDevice = null;
@@ -663,7 +645,6 @@ async function changePassphraseWithCurrentKey(newPassphrase) {
     meta: { created_at: vaultCreatedAt || undefined },
   });
   const tokenPlain = await decryptLocalTokenWithKey(oldKey);
-  const googlePlain = await decryptLocalSecretWithKey(GOOGLE_TOKEN_KEY, oldKey);
   const mode = await writeRawAsync(JSON.stringify(newEnv));
   cleanupPlaintextArtifacts(mode);
   try {
@@ -672,7 +653,6 @@ async function changePassphraseWithCurrentKey(newPassphrase) {
     /* noop */
   }
   await reencryptLocalToken(tokenPlain, newKey, newSalt, iterations);
-  await reencryptLocalSecret(GOOGLE_TOKEN_KEY, googlePlain, newKey, newSalt, iterations);
   vaultKey = newKey;
   vaultRawKey = newRawKey;
   vaultSalt = newSalt;
@@ -813,18 +793,6 @@ async function decryptLocalTokenWithKey(key) {
   }
 }
 
-async function decryptLocalSecretWithKey(storageKey, key) {
-  const raw = lsGet(storageKey);
-  if (!raw) return null;
-  try {
-    const env = parseVault(raw);
-    const value = await decryptWithKey(env, key);
-    return value || null;
-  } catch (err) {
-    return null;
-  }
-}
-
 async function reencryptLocalSecret(storageKey, plaintext, newKey, newSalt, newIterations) {
   if (!plaintext) {
     if (lsGet(storageKey)) lsRemove(storageKey);
@@ -938,7 +906,6 @@ async function applyRemoteVaultText(remoteText, remoteMeta, passphrase, fetchFn)
       env.kdf.salt !== oldSalt || Number(env.kdf.iterations) !== Number(oldIterations);
   }
   const oldTokenPlain = await decryptLocalTokenWithKey(oldKey);
-  const oldGooglePlain = await decryptLocalSecretWithKey(GOOGLE_TOKEN_KEY, oldKey);
   const mode = await writeRawAsync(trimmed);
   cleanupPlaintextArtifacts(mode);
   if (keyChanged) {
@@ -948,13 +915,6 @@ async function applyRemoteVaultText(remoteText, remoteMeta, passphrase, fetchFn)
       /* noop */
     }
     await reencryptLocalToken(oldTokenPlain, newKey, env.kdf.salt, env.kdf.iterations);
-    await reencryptLocalSecret(
-      GOOGLE_TOKEN_KEY,
-      oldGooglePlain,
-      newKey,
-      env.kdf.salt,
-      env.kdf.iterations,
-    );
   }
   unlocked = true;
   vaultKey = newKey;
@@ -1351,403 +1311,6 @@ async function syncRestoreBackup(rawInput) {
   else lsRemove(YANDEX_META_KEY);
   return { ok: true, restored: true, path, key_changed: applied.keyChanged };
 }
-
-function getGoogleMetaStore() {
-  const raw = lsGet(GOOGLE_META_KEY);
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-  } catch (err) {
-    return {};
-  }
-}
-
-function saveGoogleMetaStore(meta) {
-  lsSet(GOOGLE_META_KEY, JSON.stringify(meta || {}));
-}
-
-function googleTokenExpired(expiresAt, nowMs = Date.now(), skewMs = 60000) {
-  const at = Number(expiresAt);
-  if (!Number.isFinite(at) || at <= 0) return false;
-  return Number(nowMs) + Math.max(0, Number(skewMs) || 0) >= at;
-}
-
-function inputNowMs(input) {
-  const raw =
-    input && typeof input === 'object'
-      ? input.now_ms != null
-        ? input.now_ms
-        : input.nowMs
-      : null;
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : Date.now();
-}
-
-async function decryptGoogleTokenDataWithKey(key) {
-  const plain = await decryptLocalSecretWithKey(GOOGLE_TOKEN_KEY, key);
-  if (!plain) return null;
-  try {
-    const parsed = JSON.parse(plain);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
-  } catch (err) {
-    return null;
-  }
-}
-
-async function saveGoogleTokenData(data) {
-  if (!unlocked || !vaultKey) throw new VaultError('Сейф заблокирован', 'VAULT_LOCKED');
-  if (!data || !data.access_token) {
-    lsRemove(GOOGLE_TOKEN_KEY);
-    return;
-  }
-  const env = await encryptWithKey(JSON.stringify(data), vaultKey, {
-    salt: vaultSalt,
-    iterations: vaultIterations,
-    meta: { created_at: vaultCreatedAt || undefined },
-  });
-  lsSet(GOOGLE_TOKEN_KEY, JSON.stringify(env));
-}
-
-function clearGoogleReauthMeta() {
-  const meta = getGoogleMetaStore();
-  if (meta.reauth_required) {
-    delete meta.reauth_required;
-    delete meta.last_error;
-    saveGoogleMetaStore(meta);
-  }
-}
-
-async function markGoogleReauth(message) {
-  const meta = getGoogleMetaStore();
-  meta.reauth_required = true;
-  meta.reauth_at = new Date().toISOString();
-  if (message) meta.last_error = String(message).slice(0, 240);
-  saveGoogleMetaStore(meta);
-}
-
-async function refreshGoogleTokenData(input, tokenData) {
-  if (!tokenData || !tokenData.refresh_token || typeof input.refreshTokens !== 'function') {
-    throw new GoogleDriveError('Требуется повторная авторизация Google Диска', 'REAUTH');
-  }
-  let fresh = null;
-  try {
-    fresh = await input.refreshTokens({ refresh_token: tokenData.refresh_token });
-  } catch (err) {
-    const code = err && (err.code === 'NETWORK' || err.code === 'SERVER') ? err.code : 'REAUTH';
-    throw new GoogleDriveError(
-      code === 'REAUTH'
-        ? 'Требуется повторная авторизация Google Диска'
-        : err && err.message
-          ? err.message
-          : 'Не удалось обновить токен Google Диска',
-      code,
-      err && err.status ? err.status : 0,
-    );
-  }
-  if (!fresh || !fresh.access_token) {
-    throw new GoogleDriveError('Требуется повторная авторизация Google Диска', 'REAUTH');
-  }
-  const expiresIn = Number(fresh.expires_in) > 0 ? Number(fresh.expires_in) : 3600;
-  const updated = {
-    ...tokenData,
-    access_token: String(fresh.access_token),
-    token_type: String(fresh.token_type || tokenData.token_type || 'Bearer'),
-    scope: String(fresh.scope || tokenData.scope || ''),
-    expires_at: inputNowMs(input) + Math.round(expiresIn * 1000),
-    mode: tokenData.mode || 'code',
-  };
-  if (fresh.refresh_token) updated.refresh_token = String(fresh.refresh_token);
-  await saveGoogleTokenData(updated);
-  return updated;
-}
-
-async function getGoogleAccessToken(input) {
-  if (!unlocked || !vaultKey) throw new VaultError('Сейф заблокирован', 'VAULT_LOCKED');
-  let data = await decryptGoogleTokenDataWithKey(vaultKey);
-  if (!data || !data.access_token) {
-    throw new GoogleDriveError('Подключите Google Диск', 'NO_TOKEN');
-  }
-  if (googleTokenExpired(data.expires_at, inputNowMs(input), 60000)) {
-    if (data.refresh_token && typeof input.refreshTokens === 'function') {
-      data = await refreshGoogleTokenData(input, data);
-    } else {
-      await markGoogleReauth('Срок действия токена Google истёк');
-      throw new GoogleDriveError('Требуется повторная авторизация Google Диска', 'REAUTH');
-    }
-  }
-  return { token: String(data.access_token), data };
-}
-
-async function withGoogleAccessToken(input, fn) {
-  let current = await getGoogleAccessToken(input);
-  try {
-    const result = await fn(current.token);
-    clearGoogleReauthMeta();
-    return result;
-  } catch (err) {
-    if (
-      err &&
-      err.code === 'REAUTH' &&
-      current.data &&
-      current.data.refresh_token &&
-      typeof input.refreshTokens === 'function'
-    ) {
-      let updated;
-      try {
-        updated = await refreshGoogleTokenData(input, current.data);
-      } catch (refreshErr) {
-        if (refreshErr && refreshErr.code === 'NETWORK') throw refreshErr;
-        await markGoogleReauth(refreshErr && refreshErr.message);
-        throw new GoogleDriveError('Требуется повторная авторизация Google Диска', 'REAUTH');
-      }
-      try {
-        const result = await fn(updated.access_token);
-        clearGoogleReauthMeta();
-        return result;
-      } catch (retryErr) {
-        if (retryErr && retryErr.code === 'REAUTH') {
-          await markGoogleReauth(retryErr.message);
-          throw new GoogleDriveError('Требуется повторная авторизация Google Диска', 'REAUTH');
-        }
-        throw retryErr;
-      }
-    }
-    if (err && err.code === 'REAUTH') {
-      await markGoogleReauth(err.message);
-      throw new GoogleDriveError('Требуется повторная авторизация Google Диска', 'REAUTH');
-    }
-    throw err;
-  }
-}
-
-async function googleDriveStatus(rawInput) {
-  const input = rawInput && typeof rawInput === 'object' ? rawInput : {};
-  let data = null;
-  try {
-    data = unlocked ? await decryptGoogleTokenDataWithKey(vaultKey) : null;
-  } catch (err) {
-    data = null;
-  }
-  const meta = getGoogleMetaStore();
-  const hasToken = Boolean(data && data.access_token);
-  const expiresAt = data && data.expires_at ? Number(data.expires_at) : 0;
-  const hasRefresh = Boolean(data && data.refresh_token);
-  const expired = Boolean(
-    hasToken && expiresAt > 0 && googleTokenExpired(expiresAt, inputNowMs(input), 0),
-  );
-  return {
-    hasToken,
-    connected: hasToken,
-    mode: data && data.mode ? String(data.mode) : '',
-    expires_at: expiresAt > 0 ? expiresAt : null,
-    expired,
-    hasRefresh,
-    requires_reauth: Boolean(meta.reauth_required) || Boolean(expired && !hasRefresh),
-    last_backup_at: meta.last_backup_at || null,
-    last_backup_name: meta.last_backup_name || null,
-    last_restore_at: meta.last_restore_at || null,
-    last_error: meta.last_error || null,
-    backupsKeep: GOOGLE_DRIVE_BACKUP_KEEP,
-    meta,
-  };
-}
-
-function readGoogleOAuthStoredState() {
-  const raw = lsGet(GOOGLE_OAUTH_STATE_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
-  } catch (err) {
-    return null;
-  }
-}
-
-function isValidGoogleOAuthState(value) {
-  return GOOGLE_OAUTH_STATE_RE.test(String(value == null ? '' : value).trim());
-}
-
-/**
- * Проверка state при подключении Google Диска.
- * - savedState есть в localStorage этого окна -> строгое совпадение (CSRF).
- * - savedState отсутствует (iPhone PWA / Telegram Mini App открывают OAuth в
- *   изолированном SFSafariViewController/внешнем браузере со своим storage) ->
- *   принимаем валидный incomingState вместе с токеном.
- * - Ручной ввод кода/токена (manual) -> state не требуется.
- */
-function validateGoogleOAuthStateForConnect(input) {
-  const rec = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
-  const manual =
-    rec.manual === true || rec.manual === 'true' || rec.manual === 1 || rec.manual === '1';
-  if (manual) {
-    lsRemove(GOOGLE_OAUTH_STATE_KEY);
-    return { ok: true, manual: true };
-  }
-  const incomingState = String(rec.state == null ? '' : rec.state).trim();
-  const stored = readGoogleOAuthStoredState();
-  const savedState = stored && stored.state ? String(stored.state).trim() : '';
-  if (savedState) {
-    if (!incomingState || incomingState !== savedState) {
-      throw new GoogleDriveError(
-        'Проверка state не пройдена — повторите вход через Google',
-        'STATE_MISMATCH',
-      );
-    }
-    if (rec.mode && stored.mode && String(stored.mode) !== String(rec.mode)) {
-      throw new GoogleDriveError(
-        'Проверка state не пройдена — повторите вход через Google',
-        'STATE_MISMATCH',
-      );
-    }
-    lsRemove(GOOGLE_OAUTH_STATE_KEY);
-    return { ok: true, savedState: savedState };
-  }
-  if (!incomingState || !isValidGoogleOAuthState(incomingState)) {
-    throw new GoogleDriveError(
-      'Проверка state не пройдена — повторите вход через Google',
-      'STATE_MISMATCH',
-    );
-  }
-  return { ok: true, savedState: '' };
-}
-
-async function googleDriveConnect(rawInput) {
-  const input = rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? rawInput : {};
-  validateGoogleOAuthStateForConnect(input);
-  return googleDriveSetTokens(
-    Object.assign({}, input, { state: undefined, manual: undefined }),
-  );
-}
-
-async function googleDriveSetTokens(rawInput) {
-  const input = rawInput && typeof rawInput === 'object' ? rawInput : {};
-  if (!unlocked || !vaultKey) throw new VaultError('Сейф заблокирован', 'VAULT_LOCKED');
-  const access = String(input.access_token || '').trim();
-  if (!access) throw new GoogleDriveError('Google не вернул access_token', 'NO_ACCESS_TOKEN');
-  const fetchFn = getFetchFn(input);
-  if (input.validate !== false) {
-    await validateGoogleDriveToken(access, fetchFn);
-  }
-  const expiresIn = Number(input.expires_in) > 0 ? Number(input.expires_in) : 3600;
-  const data = {
-    access_token: access,
-    token_type: String(input.token_type || 'Bearer'),
-    scope: String(input.scope || ''),
-    expires_at: inputNowMs(input) + Math.round(expiresIn * 1000),
-    refresh_token: input.refresh_token ? String(input.refresh_token) : '',
-    mode: input.mode === 'code' ? 'code' : 'implicit',
-  };
-  await saveGoogleTokenData(data);
-  const meta = getGoogleMetaStore();
-  delete meta.reauth_required;
-  delete meta.last_error;
-  saveGoogleMetaStore(meta);
-  return {
-    ok: true,
-    hasToken: true,
-    mode: data.mode,
-    expires_at: data.expires_at,
-    hasRefresh: Boolean(data.refresh_token),
-  };
-}
-
-async function googleDriveClearToken() {
-  lsRemove(GOOGLE_TOKEN_KEY);
-  lsRemove(GOOGLE_META_KEY);
-  return { ok: true, hasToken: false };
-}
-
-async function googleDriveBackup(rawInput) {
-  const input = rawInput && typeof rawInput === 'object' ? rawInput : {};
-  if (!unlocked || !vaultKey) throw new VaultError('Сейф заблокирован', 'VAULT_LOCKED');
-  await writeChain;
-  const raw = String((await readRawAsync()) || '').trim();
-  if (!raw || raw === '{}') throw new VaultError('Локальный сейф не создан', 'VAULT_NOT_CREATED');
-  const fetchFn = getFetchFn(input);
-  const nowMs = inputNowMs(input);
-  const result = await withGoogleAccessToken(input, function (token) {
-    return backupGoogleDriveVault(token, {
-      content: raw,
-      keep: input.keepBackups,
-      nowMs,
-      fetchFn,
-    });
-  });
-  const nowIso = new Date(nowMs).toISOString();
-  const meta = getGoogleMetaStore();
-  meta.last_backup_at = nowIso;
-  meta.last_backup_name = result.file && result.file.name ? result.file.name : GOOGLE_DRIVE_VAULT_NAME;
-  meta.last_backup_id = result.file && result.file.id ? result.file.id : null;
-  meta.last_backup_size = raw.length;
-  delete meta.reauth_required;
-  delete meta.last_error;
-  saveGoogleMetaStore(meta);
-  return {
-    ok: true,
-    status: 'uploaded',
-    file: result.file,
-    backup: result.backup,
-    backups: result.backups,
-    created: result.created,
-    last_backup_at: nowIso,
-  };
-}
-
-async function googleDriveRestore(rawInput) {
-  const input = rawInput && typeof rawInput === 'object' ? rawInput : {};
-  if (!unlocked || !vaultKey) throw new VaultError('Сейф заблокирован', 'VAULT_LOCKED');
-  await writeChain;
-  const prevYandexMeta = getSyncMetaStore();
-  const fetchFn = getFetchFn(input);
-  const downloaded = await withGoogleAccessToken(input, function (token) {
-    return restoreGoogleDriveVault(token, {
-      fileId: input.fileId || input.path || '',
-      fetchFn,
-    });
-  });
-  const applied = await applyRemoteVaultText(
-    downloaded.content,
-    { modified: null, md5: null },
-    input.passphrase ? String(input.passphrase) : '',
-    fetchFn,
-  );
-  if (Object.keys(prevYandexMeta).length) saveSyncMetaStore(prevYandexMeta);
-  else lsRemove(YANDEX_META_KEY);
-  const nowIso = new Date(inputNowMs(input)).toISOString();
-  const meta = getGoogleMetaStore();
-  meta.last_restore_at = nowIso;
-  meta.last_restore_name = downloaded.file && downloaded.file.name ? downloaded.file.name : '';
-  delete meta.reauth_required;
-  delete meta.last_error;
-  saveGoogleMetaStore(meta);
-  return {
-    ok: true,
-    restored: true,
-    key_changed: applied.keyChanged,
-    source: downloaded.file || null,
-    last_restore_at: nowIso,
-  };
-}
-
-async function googleDriveListBackups(rawInput) {
-  const input = rawInput && typeof rawInput === 'object' ? rawInput : {};
-  if (!unlocked || !vaultKey) throw new VaultError('Сейф заблокирован', 'VAULT_LOCKED');
-  const fetchFn = getFetchFn(input);
-  return withGoogleAccessToken(input, function (token) {
-    return listGoogleDriveBackups(token, fetchFn);
-  });
-}
-
-export const googleDrive = {
-  status: googleDriveStatus,
-  connect: googleDriveConnect,
-  setTokens: googleDriveSetTokens,
-  clearToken: googleDriveClearToken,
-  backup: googleDriveBackup,
-  restore: googleDriveRestore,
-  listBackups: googleDriveListBackups,
-};
 
 function receiptRemotePath(month, txId) {
   const m = String(month || '').trim();

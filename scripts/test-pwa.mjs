@@ -71,7 +71,6 @@ try {
   /* 1. Обязательные файлы и иконки */
   for (const rel of [
     'index.html',
-    'oauth-google.html',
     'manifest.webmanifest',
     'sw.js',
     'version.json',
@@ -104,15 +103,8 @@ try {
   ok(html.includes(`src="./${pwaRegisterFile}"`), 'не подключена регистрация SW');
   ok(html.includes(`src="./${appFile}"`) && html.includes(`href="./${styleFile}"`), 'скрипт/стиль не подключены с хешем');
   ok(!html.includes('standalone-config') && !html.includes('CARDMINDER_STANDALONE'), 'в index.html остался standalone-config/сервер');
-  ok(fs.existsSync(path.join(outA, 'oauth-google.html')), 'нет oauth-google.html в dist-pwa');
-  const oauthHtml = read(outA, 'oauth-google.html');
-  ok(
-    oauthHtml.includes('cardminder_google_oauth_callback_v1') &&
-      oauthHtml.includes('postMessage') &&
-      oauthHtml.includes('window.CARDMINDER_GOOGLE_CLIENT_ID') === false &&
-      !oauthHtml.includes('client_secret'),
-    'oauth-google.html: нет обработки callback/postMessage или есть секрет',
-  );
+  ok(!fs.existsSync(path.join(outA, 'oauth-google.html')), 'в dist-pwa не должно быть удалённой oauth-google.html');
+  ok(!html.includes('CARDMINDER_GOOGLE_CLIENT_ID'), 'в index.html остался Google Client ID');
   ok(!/(?:href|src)="\/(?!\/)/.test(html), 'в index.html есть абсолютные пути от корня');
   ok(!html.includes('__'), 'в index.html остались плейсхолдеры');
   ok(html.includes('<script>window.CARDMINDER_PWA = true;</script>'), 'нет маркера PWA в index.html');
@@ -705,7 +697,7 @@ try {
   ok(icsBundlePart.includes('BEGIN:VALARM') && icsBundlePart.includes('TRIGGER;VALUE=DATE-TIME:'), 'в бандле нет VALARM для .ics');
   ok(!/Банк\s*\*[0-9]{4}/.test(bundle), 'в бандле есть номера реальных карт');
   ok(!/\b\d{9,}\b/.test(bundle), 'в бандле есть 9+ значные идентификаторы');
-  ok(/https?:\/\/(?!cloud-api\.yandex\.net|www\.googleapis\.com|proverkacheka\.com)/.test(bundle) === false, 'в бандле есть посторонние внешние URL');
+  ok(/https?:\/\/(?!cloud-api\.yandex\.net|proverkacheka\.com)/.test(bundle) === false, 'в бандле есть посторонние внешние URL');
   ok(!/token"\s*:\s*"[0-9a-f]{32,}"/.test(bundle), 'в бандле есть токен');
 
   console.log(`ALL PWA BUILD TESTS PASSED (${checks} assertions)`);

@@ -66,7 +66,6 @@ const PUBLIC_FILES = [
   'webapp/src/debug.js',
   'webapp/src/telegram.js',
   'webapp/src/reminders.js',
-  'webapp/oauth-google.html',
   'webapp/manifest.webmanifest',
   'webapp/pwa-register.js',
   'webapp/sw.template.js',
@@ -91,8 +90,6 @@ const PUBLIC_FILES = [
   'scripts/mock-sdk.mjs',
   'scripts/mock-config.mjs',
   'scripts/mock-seed.mjs',
-  'scripts/test-google-oauth.mjs',
-  'scripts/test-google-drive.mjs',
   'scripts/test-ics.mjs',
   'scripts/test-offline.mjs',
   'scripts/test-owners.mjs',
@@ -112,12 +109,10 @@ const PUBLIC_FILES = [
   'standalone/vault-crypto.js',
   'standalone/yandex-sync.js',
   'standalone/exports.js',
-  'standalone/google-drive.js',
   'tgcloud/lib/access.js',
   'tgcloud/lib/cards.js',
   'tgcloud/lib/dates.js',
   'tgcloud/lib/format.js',
-  'tgcloud/lib/google-oauth.js',
   'tgcloud/lib/ics.js',
   'tgcloud/lib/initdata.js',
   'tgcloud/lib/ledger.js',
@@ -142,7 +137,6 @@ const PUBLIC_FILES = [
   'tgcloud/endpoints/fetchReceiptDetails.js',
   'tgcloud/endpoints/getState.js',
   'tgcloud/endpoints/getTransactionsMonth.js',
-  'tgcloud/endpoints/googleOAuth.js',
   'tgcloud/endpoints/importData.js',
   'tgcloud/endpoints/payCard.js',
   'tgcloud/endpoints/quickEdit.js',
@@ -487,132 +481,50 @@ check('Telegram Mini App окружение и уведомления', () => {
   return 'telegram.js, is-tg-miniapp, safe-area, BackButton, initData, reminders endpoint/store OK';
 });
 
-check('Google Диск: OAuth-прокси, Drive API v3 и бессерверный UI', () => {
-  const constants = read('webapp/src/constants.js');
-  for (const marker of [
-    'GOOGLE_OAUTH_REDIRECT_URI',
-    'GOOGLE_CLIENT_ID_STORAGE',
-    'GOOGLE_OAUTH_STATE_KEY',
-    'GOOGLE_OAUTH_CALLBACK_KEY',
-    'oauth-google.html',
+check('Google Диск удалён: остались Яндекс Диск и локальный файл', () => {
+  for (const rel of [
+    'webapp/oauth-google.html',
+    'standalone/google-drive.js',
+    'tgcloud/lib/google-oauth.js',
+    'tgcloud/endpoints/googleOAuth.js',
+    'scripts/test-google-oauth.mjs',
+    'scripts/test-google-drive.mjs',
   ]) {
-    assert(constants.includes(marker), `constants.js: нет ${marker}`);
+    assert(!fs.existsSync(path.join(ROOT, rel)), `файл Google Диска всё ещё существует: ${rel}`);
   }
-  const oauthLib = read('tgcloud/lib/google-oauth.js');
-  for (const marker of [
-    'accounts.google.com',
-    'oauth2.googleapis.com',
-    'drive.appdata',
-    'authorization_code',
-    'refresh_token',
-    'buildGoogleImplicitAuthUrl',
-    'buildGoogleCodeAuthUrl',
-    'parseGoogleOAuthInput',
-    'exchangeGoogleCode',
-    'refreshGoogleAccessToken',
-    'handleGoogleOAuthAction',
-    "action === 'config'",
-    "action === 'exchange'",
-    "action === 'refresh'",
-    'BAD_REDIRECT_URI',
-  ]) {
-    assert(oauthLib.includes(marker), `google-oauth.js: нет ${marker}`);
-  }
-  const endpoint = read('tgcloud/endpoints/googleOAuth.js');
-  for (const marker of [
-    'fetch as sdkFetch',
-    'ctx?.initData?.user?.id',
-    'UNAUTHORIZED',
-    'handleGoogleOAuthAction',
-    'handleGoogleOAuthRequest',
-    'GOOGLE_OAUTH_CLIENT_SECRET',
-    'ALLOWED_REDIRECT_URIS',
-  ]) {
-    assert(endpoint.includes(marker), `googleOAuth endpoint: нет ${marker}`);
-  }
-  assert(
-    !endpoint.includes('assertOwner'),
-    'googleOAuth endpoint не должен ограничивать доступ только владельцем',
-  );
-  const drive = read('standalone/google-drive.js');
-  for (const marker of [
-    'www.googleapis.com/drive/v3',
-    'upload/drive/v3',
-    'appDataFolder',
-    'cardminder-vault.enc',
-    'cardminder-backup-',
-    'multipart/related',
-    'validateGoogleDriveToken',
-    'backupGoogleDriveVault',
-    'restoreGoogleDriveVault',
-  ]) {
-    assert(drive.includes(marker), `google-drive.js: нет ${marker}`);
-  }
-  const localSdk = read('standalone/local-sdk.js');
-  for (const marker of [
-    'google-drive.js',
-    'cardminder_google_token_v1',
-    'cardminder_google_drive_v1',
-    'googleDrive',
-    'refreshTokens',
-    'requires_reauth',
-    'GOOGLE_TOKEN_KEY',
-    'googleDriveConnect',
-    'STATE_MISMATCH',
-    'Проверка state не пройдена',
-  ]) {
-    assert(localSdk.includes(marker), `local-sdk.js: нет Google-интеграции ${marker}`);
-  }
-  const main = readAppSrc();
+  const app = readAppSrc();
   for (const marker of [
     'renderGoogleDriveHtml',
     'startGoogleOAuth',
-    'completeGoogleOAuthPayload',
-    'google-oauth-submit-manual',
-    'Требуется повторная авторизация',
-    'buildGoogleImplicitAuthUrl',
-    'buildGoogleCodeAuthUrl',
     'googleOAuth',
-    'refreshGoogleTokensViaServer',
-    'validateGoogleOAuthState',
-    'isValidGoogleOAuthState',
-    'connectGoogleDriveTokens',
+    'googleDrive',
+    'CARDMINDER_GOOGLE_CLIENT_ID',
+    'oauth-google',
   ]) {
-    assert(main.includes(marker), `main.js: нет Google-UI/OAuth ${marker}`);
+    assert(!app.includes(marker), `main/constants: остался маркер Google Диска ${marker}`);
   }
-  const page = read('webapp/oauth-google.html');
-  for (const marker of [
-    'postMessage',
-    'cardminder_google_oauth_callback_v1',
-    'manual-input',
-    'Скопировать',
-    'access_token',
-    'code',
-  ]) {
-    assert(page.includes(marker), `oauth-google.html: нет ${marker}`);
-  }
-  const appHtml = read('webapp/index.html');
+  const localSdk = read('standalone/local-sdk.js');
   assert(
-    !appHtml.includes('standalone-config') &&
-      !appHtml.includes('CARDMINDER_STANDALONE') &&
-      !main.includes('APP_SERVER') &&
-      !main.includes('setup-server-connect') &&
-      !main.includes('Адрес сервера'),
-    'в публичном UI/config остались поля собственного сервера',
+    !/googleDrive|google-drive|GOOGLE_|googleapis/i.test(localSdk),
+    'local-sdk.js: осталась интеграция Google Диска',
   );
-  const buildPwa = read('scripts/build-pwa.mjs');
+  const entry = read('standalone/local-backend-entry.js');
+  assert(!/googleDrive/i.test(entry), 'local-backend-entry.js: остался googleDrive');
+  const index = read('webapp/index.html');
   assert(
-    buildPwa.includes("copyFile('webapp/oauth-google.html'") &&
-      buildPwa.includes('CARDMINDER_GOOGLE_CLIENT_ID'),
-    'build-pwa: нет копирования oauth-google.html/передачи Google Client ID',
+    !/googleapis|accounts\.google\.com|CARDMINDER_GOOGLE/i.test(index),
+    'index.html: остались Google-домены/ключи',
   );
-  const buildApk = read('scripts/build-apk.sh');
   assert(
-    buildApk.includes('oauth-google.html') &&
-      buildApk.includes('CARDMINDER_GOOGLE_CLIENT_ID'),
-    'build-apk: нет oauth-google.html/Google Client ID',
+    index.includes('connect-src') && index.includes('cloud-api.yandex.net'),
+    'index.html: нет CSP Яндекс Диска',
   );
-  return 'OAuth-прокси, Drive API v3, шифрованный токен, oauth-google.html и UI Google Диска на месте';
+  assert(app.includes('renderYandexSyncHtml') && app.includes('Яндекс Диск'), 'main.js: потерян UI Яндекс Диска');
+  assert(
+    app.includes('Резервная копия и перенос') && app.includes('export-backup-json'),
+    'main.js: потерян локальный экспорт/импорт',
+  );
+  return 'Google Диск удалён, Яндекс Диск и локальный бэкап на месте';
 });
 
 check('Подписки и регулярные платежи: каталог, backend, UI и Zero-Knowledge', () => {
@@ -858,7 +770,7 @@ check('Модульность UI и дедупликация хелперов', 
 
 check('Скрипты сборки и публичные тесты', () => {
   const pkg = JSON.parse(read('package.json'));
-  for (const name of ['build:pwa', 'build:app', 'check:app', 'test:pwa', 'test:format', 'test:templates', 'test:subscriptions', 'test:google-oauth', 'test:google-drive', 'test:vault', 'test:device', 'test:owners', 'test:sync', 'test:ics', 'verify:pwa', 'check:pwa', 'test:offline', 'test:e2e', 'lint', 'format', 'format:check']) {
+  for (const name of ['build:pwa', 'build:app', 'check:app', 'test:pwa', 'test:format', 'test:templates', 'test:subscriptions', 'test:vault', 'test:device', 'test:owners', 'test:sync', 'test:ics', 'verify:pwa', 'check:pwa', 'test:offline', 'test:e2e', 'lint', 'format', 'format:check']) {
     assert(pkg.scripts && pkg.scripts[name], `package.json: нет скрипта ${name}`);
   }
   const build = read('scripts/build-pwa.mjs');
@@ -1156,18 +1068,19 @@ check('.gitignore: секреты и legacy исключены', () => {
 });
 
 check('Защитные meta-теги PWA (CSP и Referrer-Policy)', () => {
-  for (const rel of ['webapp/index.html', 'webapp/oauth-google.html']) {
-    const html = read(rel);
-    assert(
-      /<meta\s+name="referrer"\s+content="no-referrer"/i.test(html),
-      `${rel}: нет meta referrer no-referrer`,
-    );
-    assert(
-      /http-equiv="Content-Security-Policy"/i.test(html),
-      `${rel}: нет meta Content-Security-Policy`,
-    );
-  }
   const mainHtml = read('webapp/index.html');
+  assert(
+    /<meta\s+name="referrer"\s+content="no-referrer"/i.test(mainHtml),
+    'webapp/index.html: нет meta referrer no-referrer',
+  );
+  assert(
+    /http-equiv="Content-Security-Policy"/i.test(mainHtml),
+    'webapp/index.html: нет meta Content-Security-Policy',
+  );
+  assert(
+    !fs.existsSync(path.join(ROOT, 'webapp/oauth-google.html')),
+    'webapp/oauth-google.html: удалённая страница всё ещё существует',
+  );
   assert(
     /script-src[^;]*__CSP_SCRIPT_HASHES__/.test(mainHtml),
     'index.html: script-src должен подставлять sha256-хэши',
@@ -1185,14 +1098,7 @@ check('Защитные meta-теги PWA (CSP и Referrer-Policy)', () => {
       /connect-src[^;]*https:\/\/\*\.dst\.yandex\.net/.test(mainHtml),
     'index.html: CSP connect-src без хостов скачивания/загрузки/storage Яндекс Диска',
   );
-  const oauthHtml = read('webapp/oauth-google.html');
-  assert(
-    /default-src 'none'/.test(oauthHtml) &&
-      !/script-src[^;]*'unsafe-eval'/.test(oauthHtml) &&
-      /postMessage\(payload, window\.location\.origin\)/.test(oauthHtml),
-    'oauth-google.html: CSP default-src none и postMessage на свой origin',
-  );
-  return 'referrer=no-referrer, CSP index hash-only, oauth default-src none';
+  return 'referrer=no-referrer, CSP index hash-only';
 });
 
 check('Публичный приватный режим Telegram Mini App', () => {
@@ -1243,14 +1149,12 @@ check('Синтаксис публичных JS-файлов', () => {
 });
 
 check('Скан публичных файлов на секреты и реальные данные', () => {
-  const googleSecretPrefix = 'GOC' + 'SPX-';
   const patterns = [
     [new RegExp('tg' + 'cloud\\.ai', 'i'), 'внешний Telegram-адрес'],
     [new RegExp('cloud-' + 'backup', 'i'), 'путь к реальному бэкапу'],
     [/BEGIN (?:RSA |EC )?PRIVATE KEY/, 'приватный ключ'],
     [/\b192\.168\.\d{1,3}\.\d{1,3}\b/, 'внутренний IP'],
     [/\b\d{9,}\b/, '9+ значный идентификатор'],
-    [new RegExp(googleSecretPrefix + '[A-Za-z0-9_-]{8,}', 'i'), 'Google OAuth client_secret'],
     [new RegExp("['\"]client" + "_secret['\"]\\s*:", 'i'), 'JSON-поле client_secret'],
     [new RegExp("client" + "_secret\\s*[:=]\\s*['\"][A-Za-z0-9._-]{12,}['\"]", 'i'), 'присваивание client_secret'],
     [new RegExp('client' + '_secret_[A-Za-z0-9._-]+\\.json', 'i'), 'файл client_secret*.json'],
@@ -1274,41 +1178,17 @@ check('Скан публичных файлов на секреты и реал�
     };
     walk(full);
   }
-  // Если локальный google/*.json есть, дополнительно ищем его реальный секрет.
-  const googleDir = path.join(ROOT, 'google');
-  const realSecrets = [];
-  if (fs.existsSync(googleDir)) {
-    for (const name of fs.readdirSync(googleDir)) {
-      if (!name.endsWith('.json')) continue;
-      try {
-        const parsed = JSON.parse(fs.readFileSync(path.join(googleDir, name), 'utf8'));
-        const cfg = parsed.web || parsed.installed || parsed;
-        const secretKey = 'client' + '_secret';
-        if (cfg && typeof cfg[secretKey] === 'string' && cfg[secretKey].length >= 8) {
-          realSecrets.push(cfg[secretKey]);
-        }
-      } catch (err) {
-        /* невалидный файл не повод падать на скане */
-      }
-    }
-  }
   const hits = [];
   for (const rel of new Set(filesToScan)) {
     const text = read(rel);
     for (const [re, label] of patterns) {
-      // Публичный Google OAuth Client ID содержит числовой project-номер
-      // в формате <project>-<hash>.apps.googleusercontent.com — это не секрет.
       const scanText =
         label === '9+ значный идентификатор'
           ? text
-              .replace(/[0-9]{6,}-[a-z0-9]+\.apps\.googleusercontent\.com/gi, '')
               // Хеши ассетов (app/backend/style/pwa-register) могут состоять из одних цифр.
               .replace(/\b(?:app|backend|style|pwa-register|qr-decoder)\.[0-9a-f]{10}\.(?:js|css)\b/g, '')
           : text;
       if (re.test(scanText)) hits.push(`${rel}: ${label}`);
-    }
-    for (const secret of realSecrets) {
-      if (text.includes(secret)) hits.push(`${rel}: реальный Google client_secret`);
     }
   }
   assert(hits.length === 0, `найдено: ${hits.join('; ')}`);

@@ -355,7 +355,7 @@ test('Поиск и чипы-фильтры шаблонов карт', async ({
   await expect(page.locator('#card-form input[name="name"]')).toHaveValue('Газпромбанк');
 });
 
-test('Google Диск: блок в «Бэкап» и статическая страница oauth-google.html', async ({ page }) => {
+test('Бэкап: только Яндекс Диск и локальный файл, без Google Диска', async ({ page }) => {
   await page.goto('/', { waitUntil: 'load' });
   await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
   await page.fill('#vault-pass', PASSPHRASE);
@@ -365,32 +365,14 @@ test('Google Диск: блок в «Бэкап» и статическая ст
   await expect(onboardOk).toBeVisible({ timeout: 25000 });
   await onboardOk.click();
   await openSecondary(page, 'backup');
-  await expect(page.locator('body')).toContainText('Google Диск');
-  await expect(page.locator('[data-action="google-oauth"]')).toBeVisible();
-  await expect(page.locator('[data-action="google-manual-modal"]')).toBeVisible();
+  const bodyText = await page.locator('body').innerText();
+  expect(bodyText).not.toMatch(/Google Диск|Google Drive|oauth-google/i);
+  await expect(page.locator('body')).toContainText('Яндекс Диск');
+  await expect(page.locator('body')).toContainText('Резервная копия и перенос');
+  await expect(page.locator('[data-action="google-oauth"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="google-manual-modal"]')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Адрес сервера');
   await expect(page.locator('body')).not.toContainText('Режим и сервер');
-
-  // Callback implicit-потока: hash access_token показывается и сохраняется для PWA.
-  await page.goto('/oauth-google.html#access_token=ya29.E2E-TOKEN&expires_in=3599&state=st-e2e', {
-    waitUntil: 'load',
-  });
-  await expect(page.locator('#status')).toContainText('Готово');
-  await expect(page.locator('#result-value')).toHaveValue('ya29.E2E-TOKEN');
-  const stored = await page.evaluate(function () {
-    return JSON.parse(localStorage.getItem('cardminder_google_oauth_callback_v1') || '{}');
-  });
-  expect(stored.access_token).toBe('ya29.E2E-TOKEN');
-  expect(stored.state).toBe('st-e2e');
-
-  // Ручной ввод/разбор кода на странице возврата.
-  await page.fill(
-    '#manual-input',
-    'https://proshletsov.github.io/kruglik/oauth-google.html?code=4/E2E-CODE&state=st-code',
-  );
-  await page.click('#manual-parse');
-  await expect(page.locator('#result-value')).toHaveValue('4/E2E-CODE');
-  await expect(page.locator('#result-label')).toContainText('Код авторизации');
 });
 
 test('Подписки: каталог, поиск, триал +1/+3 мес, долгосрочная 2031 и сводка', async ({
@@ -3272,7 +3254,7 @@ test('Telegram Mini App: не-владелец → приватный локал
     'ваши данные шифруются и хранятся локально на вашем устройстве',
   );
   await expect(banner).toContainText(
-    'подключите ваш Яндекс или Google Диск в настройках',
+    'подключите ваш Яндекс Диск или используйте локальный файл в настройках',
   );
   await expect
     .poll(async function () {

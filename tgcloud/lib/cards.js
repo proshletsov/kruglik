@@ -414,11 +414,25 @@ function bad(description, code) {
   return new EndpointError(description, { code });
 }
 
+function isLegacyGoogleSettingKey(key) {
+  const name = String(key || '');
+  return /^google(?:[_-]|$)/i.test(name) || /^gdrive(?:[_-]|$)/i.test(name) || name === 'googleDrive';
+}
+
+// Старые ключи удалённой интеграции Google Диска больше не используются,
+// но не должны ломать загрузку/сохранение настроек из legacy state/KV.
+function stripLegacyGoogleSettings(settings) {
+  const out =
+    settings && typeof settings === 'object' && !Array.isArray(settings) ? { ...settings } : {};
+  for (const key of Object.keys(out)) {
+    if (isLegacyGoogleSettingKey(key)) delete out[key];
+  }
+  return out;
+}
+
 // Наружу (UI/API) отдаём только признак наличия токена, не сам секрет.
 function sanitizeSettingsForClient(settings) {
-  const src =
-    settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
-  const out = { ...src };
+  const out = stripLegacyGoogleSettings(settings);
   const token = typeof out.receipt_api_token === 'string' ? out.receipt_api_token.trim() : '';
   delete out.receipt_api_token;
   out.receipt_api_token_set = Boolean(token);
@@ -3592,7 +3606,7 @@ export async function updateSettings(rawInput) {
   await loadOwners();
   const input = asRecord(rawInput);
   const saved = await mutateSettings((current) => {
-    const next = { ...current };
+    const next = stripLegacyGoogleSettings(current);
     if (hasOwn(input, 'rate')) {
       const rate = Number(String(input.rate ?? '').replace(',', '.'));
       if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
@@ -3716,7 +3730,7 @@ export async function buildBackup() {
     await ensureSeeded();
   const history = await getAllHistory();
   const transactions = await getAllTransactions();
-  const backupSettings = { ...settings };
+  const backupSettings = stripLegacyGoogleSettings(settings);
   delete backupSettings.receipt_api_token;
   delete backupSettings.yandex_backup_token;
   return {

@@ -4,7 +4,7 @@
 import { OWNER_ID } from '../tgcloud/lib/config.js';
 import { buildState } from '../tgcloud/lib/cards.js';
 import { formatCurrencyAmount } from '../tgcloud/lib/format.js';
-import { EndpointError, googleDrive, vault, sync } from './local-sdk.js';
+import { EndpointError, vault, sync } from './local-sdk.js';
 import { exportBackupFile, exportIcsFile } from './exports.js';
 
 import getState from '../tgcloud/endpoints/getState.js';
@@ -122,7 +122,6 @@ const backend = {
   buildNotificationSchedule,
   vault,
   sync,
-  googleDrive,
 };
 
 if (typeof window !== 'undefined') window.CardMinderBackend = backend;

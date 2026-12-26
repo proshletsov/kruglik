@@ -6,9 +6,9 @@
 
 | Каталог | Назначение |
 | --- | --- |
-| `webapp/` | PWA и Telegram Mini App: `index.html`, `style.css`, собранные `app.js`/`style.min.css`, модули `src/` (`main.js`, `constants.js`, форматирование, Telegram, напоминания), `oauth-google.html`, манифест и Service Worker. |
-| `tgcloud/` | Общее бизнес-ядро и серверные эндпоинты Telegram Mini App: `lib/` (карты, счета, операции, сейф-хранилище, напоминания, Google OAuth) и `endpoints/`. Приватные `handlers/`, `tasks/`, `config.js`, `seed.js` в репозиторий не коммитятся. |
-| `standalone/` | Локальный SDK и офлайн-бэкенд для PWA/APK: шифрованный сейф (`vault-crypto.js`), device unlock, Яндекс-синхронизация, Google Диск, экспорт. |
+| `webapp/` | PWA и Telegram Mini App: `index.html`, `style.css`, собранные `app.js`/`style.min.css`, модули `src/` (`main.js`, `constants.js`, форматирование, Telegram, напоминания), манифест и Service Worker. |
+| `tgcloud/` | Общее бизнес-ядро и серверные эндпоинты Telegram Mini App: `lib/` (карты, счета, операции, сейф-хранилище, напоминания) и `endpoints/`. Приватные `handlers/`, `tasks/`, `config.js`, `seed.js` в репозиторий не коммитятся. |
+| `standalone/` | Локальный SDK и офлайн-бэкенд для PWA/APK: шифрованный сейф (`vault-crypto.js`), device unlock, Яндекс-синхронизация, экспорт. |
 | `android/` | Нативная оболочка Android APK (WebView, мост, локальные уведомления, манифест и ресурсы). |
 | `scripts/` | Сборка (`build-app.mjs`, `build-pwa.mjs`, `build-offline-bundle.mjs`, `build-apk.sh`) и тесты/проверки. |
 | `tests/` | E2E-тесты Playwright (`tests/e2e.spec.mjs`). |

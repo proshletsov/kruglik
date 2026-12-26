@@ -66,16 +66,6 @@ function buildBackendBundle() {
   return name;
 }
 
-function readPrivateGoogleClientId() {
-  try {
-    const cfg = fs.readFileSync(path.join(ROOT, 'tgcloud', 'lib', 'config.js'), 'utf8');
-    const m = /GOOGLE_OAUTH_CLIENT_ID\s*=\s*envValue\([^)]*\)\s*\|\|\s*'([^']+)'/.exec(cfg);
-    return m && m[1] ? m[1] : '';
-  } catch (err) {
-    return '';
-  }
-}
-
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -99,17 +89,6 @@ function transformIndexHtml(html, assets) {
     out = out.replace(
       /(<script>window\.CARDMINDER_PWA = true;<\/script>)/,
       `$1\n    <script>window.CARDMINDER_REMINDER_URL = ${safeJson};</script>`,
-    );
-  }
-
-  // Публичный Google OAuth Client ID (не секрет) передаётся при сборке.
-  const googleClientId =
-    String(process.env.GOOGLE_OAUTH_CLIENT_ID || '').trim() || readPrivateGoogleClientId();
-  if (googleClientId) {
-    const safeId = JSON.stringify(googleClientId).replace(/</g, '\\u003c');
-    out = out.replace(
-      /window\.CARDMINDER_GOOGLE_CLIENT_ID = '';/,
-      `window.CARDMINDER_GOOGLE_CLIENT_ID = ${safeId};`,
     );
   }
 
@@ -170,7 +149,6 @@ fs.mkdirSync(outDir, { recursive: true });
 // 2. Исходники приложения и иконки (webapp/* → корень dist-pwa).
 // CSS/JS-ассеты получают хеш в имени файла против устаревшего кэша iOS/SW.
 copyFile('webapp/index.html', 'index.html');
-copyFile('webapp/oauth-google.html', 'oauth-google.html');
 copyFile('webapp/manifest.webmanifest', 'manifest.webmanifest');
 copyFile('webapp/icons/apple-touch-icon.png', 'icons/apple-touch-icon.png');
 copyFile('webapp/icons/icon-192.png', 'icons/icon-192.png');
@@ -201,7 +179,6 @@ fs.writeFileSync(
 const precacheUrls = [
   './',
   './index.html',
-  './oauth-google.html',
   `./${assets.style}`,
   `./${assets.app}`,
   `./${assets.backend}`,

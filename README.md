@@ -4,12 +4,12 @@
 
 Круглик (ранее CardMinder) — учёт беспроцентных периодов кредитных карт и «кредитной карусели», накопительных счетов (Кубышек), рассрочек, регулярных подписок и QR-чеков, а также финансовый трекер: счета, операции и переводы, доходы/расходы по категориям, аналитика и помесячная история. Доступен как Telegram Mini App, офлайн PWA и Android APK.
 
-Приложение работает **без собственного сервера**: данные хранятся на устройстве в зашифрованном сейфе. Облачный `tgcloud` используется для Telegram Mini App — проверки `initData`, облачного профиля в KV, нейтральных напоминаний, stateless-прокси Google OAuth и опциональной серверной выгрузки JSON-бэкапа на Яндекс Диск; зашифрованный сейф PWA/APK через него не проходит.
+Приложение работает **без собственного сервера**: данные хранятся на устройстве в зашифрованном сейфе. Облачный `tgcloud` используется для Telegram Mini App — проверки `initData`, облачного профиля в KV, нейтральных напоминаний и опциональной серверной выгрузки JSON-бэкапа на Яндекс Диск; зашифрованный сейф PWA/APK через него не проходит.
 
 - **Android APK** — WebView + общее JS-ядро и офлайн-бэкенд (`backend.bundle.js`), локальные уведомления через `AlarmManager`. Актуальный APK публикуется в [GitHub Releases](https://github.com/proshletsov/kruglik/releases/latest) (последний релиз — `v2.5`).
 - **PWA для iPhone** — та же статическая сборка `webapp/`, публикуется на GitHub Pages: `https://proshletsov.github.io/kruglik/`.
 - **Telegram Mini App** — открывается из бота, проверяет подпись `initData`; напоминания приходят в Telegram без токенов и Chat ID на устройстве.
-- **Хранение и синхронизация** — локальный зашифрованный сейф (`cardminder-vault-v1`), синхронизация с Яндекс Диском и Google Диском (скрытая папка `appDataFolder`). В Telegram Mini App в «Настройки → Синхронизация и бэкапы» выбирается режим: «Облако Telegram + бэкапы в чат» (по умолчанию) или «Облако Telegram + автовыгрузка на Яндекс Диск» — серверная выгрузка JSON-бэкапа в `app:/backups/cardminder-tg-sync.json` по кнопке и в задачах `runDaily`/`autoBackup`.
+- **Хранение и синхронизация** — локальный зашифрованный сейф (`cardminder-vault-v1`), синхронизация с Яндекс Диском и локальный экспорт/импорт файлов. В Telegram Mini App в «Настройки → Синхронизация и бэкапы» выбирается режим: «Облако Telegram + бэкапы в чат» (по умолчанию) или «Облако Telegram + автовыгрузка на Яндекс Диск» — серверная выгрузка JSON-бэкапа в `app:/backups/cardminder-tg-sync.json` по кнопке и в задачах `runDaily`/`autoBackup`.
 - **Владельцы карт** — редактируемый список категорий внутри сейфа (добавление, переименование, удаление с переносом карт).
 
 ## Возможности
@@ -53,7 +53,7 @@
 1. Скачайте `Kruglik.apk` из [GitHub Releases](https://github.com/proshletsov/kruglik/releases/latest) (Android 10+, `minSdk 29`) или соберите локально: `npm run apk`.
 2. Установите APK и задайте парольную фразу локального сейфа.
 3. Быстрый вход — Android Keystore (WebView работает на HTTPS-origin `https://appassets.androidplatform.net`).
-4. Импортируйте JSON-бэкап или подключите Яндекс/Google Диск в «Настройки» → «Бэкап».
+4. Импортируйте JSON-бэкап или подключите Яндекс Диск в «Настройки» → «Бэкап».
 5. Проверьте локальные уведомления и экспорт `.ics` в «Загрузки/Круглик».
 
 ### iPhone (PWA)
@@ -62,7 +62,7 @@
 2. «Поделиться» → «На экран „Домой“».
 3. При первом запуске задайте парольную фразу сейфа и сохраните её в менеджере паролей. Восстановить забытую фразу невозможно.
 4. Быстрый вход: Face ID / отпечаток через WebAuthn PRF (при поддержке) или неизвлекаемый ключ в IndexedDB; парольная фраза остаётся запасным входом.
-5. «Настройки» → «Бэкап»: подключите Яндекс Диск или Google Диск (OAuth implicit без `client_secret` для PWA/APK). Если Google открылся во внешнем браузере, код или токен можно вставить вручную через `oauth-google.html`.
+5. «Настройки» → «Бэкап»: подключите Яндекс Диск (OAuth implicit без `client_secret` для PWA/APK) или используйте локальный экспорт/импорт JSON и `.enc`.
 6. «Уведомления» → «📅 Добавить в Календарь» — на iOS открывается `data:text/calendar;charset=utf-8,...` и системный диалог добавления событий.
 7. Telegram-уведомления: откройте Mini App из бота и включите переключатель в «Настройках» → «Уведомления в Telegram». Токены и Chat ID не нужны.
 8. Офлайн-запуск: Service Worker кэширует оболочку, бэкенд и хешированные ассеты; PWA открывается с экрана «Домой» без сети.
@@ -70,11 +70,10 @@
 ## Структура
 
 ```
-webapp/                  # PWA/Mini App: index.html, style.css, app.js, oauth-google.html
+webapp/                  # PWA/Mini App: index.html, style.css, app.js
   src/                   # модули UI-ядра: main.js, constants.js, format.js, color.js, debug.js
   src/telegram.js        # Telegram WebApp: initData, BackButton, тема, haptic
   src/reminders.js       # локальные напоминания и отправка в /api/reminders
-  oauth-google.html      # возврат OAuth Google (postMessage/storage/ручной код или токен)
   manifest.webmanifest   # PWA-манифест (относительные пути ./)
   pwa-register.js        # регистрация и авто-обновление Service Worker
   sw.template.js         # шаблон SW, версия кэша подставляется при сборке
@@ -92,8 +91,6 @@ scripts/
   test-device-unlock.mjs # Keystore/WebAuthn/IndexedDB быстрый вход
   test-owners.mjs        # редактируемые владельцы карт
   test-sync.mjs          # синхронизация Яндекс Диска (mock API)
-  test-google-oauth.mjs  # OAuth-прокси Google на mock fetch
-  test-google-drive.mjs  # клиент Google Drive API v3, appDataFolder, токены/refresh
   test-ics.mjs           # .ics и напоминания VALARM
   test-format.mjs        # форматирование дат и сумм
   test-initdata.mjs      # проверка подписи initData
@@ -105,9 +102,9 @@ scripts/
   test-receipts.mjs      # QR чека ФНС, товары, токен, карточка чека и бэкапы
   test-telegram-env.mjs  # Telegram-окружение и уведомления
   test-pwa.mjs           # PWA-сборка и Service Worker
-standalone/              # локальный SDK, сейф, device-unlock, yandex-sync, google-drive
-tgcloud/lib/             # общая логика (карты, владельцы, .ics, хранилище, google-oauth)
-tgcloud/endpoints/       # операции Mini App: карты, напоминания, googleOAuth
+standalone/              # локальный SDK, сейф, device-unlock, yandex-sync
+tgcloud/lib/             # общая логика (карты, владельцы, .ics, хранилище)
+tgcloud/endpoints/       # операции Mini App: карты, напоминания, синхронизация
 tgcloud/handlers/        # Telegram-команды и inline-кнопки (приватно, не коммитится)
 tgcloud/tasks/           # cron-задачи уведомлений и автобэкапа (приватно, не коммитится)
 android/                 # Android-оболочка (Java, ресурсы, манифест)
@@ -176,7 +173,7 @@ CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 - `/start` отвечает любому пользователю Telegram приветствием и кнопкой `web_app` на публичную PWA; данные владельца не раскрываются. Каждый пользователь создаёт свой локальный зашифрованный сейф (Zero-Knowledge).
 - Клиент отправляет в `/api/reminders` только `initData` и список `{ id, at }` (JSON в теле с `Content-Type: text/plain`, simple request без CORS-preflight). Названия банков, карт, суммы и остатки не передаются; сервер сам подставляет нейтральный текст.
 - Сервер проверяет подпись `initData` (HMAC-SHA256 по спецификации Telegram Web Apps, `auth_date` ≤ 24 ч), хранит напоминания по ключу пользователя (`replace-all`) и cron `*/15 * * * *` рассылает наступившие с кнопкой «Открыть Круглик».
-- Секреты Telegram/Google (`BOT_TOKEN`, опциональный `NOTIFY_TOKEN`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`) задаются в env или приватном `tgcloud/lib/config.js` и не коммитятся. Публичный `GOOGLE_OAUTH_CLIENT_ID` передаётся в PWA/APK при сборке через env/`vars.GOOGLE_OAUTH_CLIENT_ID`; `client_secret` в браузер и APK не попадает. URL эндпоинта уведомлений для GitHub Pages передаётся при сборке через `REMINDER_ENDPOINT_URL` (в Actions — переменная репозитория `vars.REMINDER_ENDPOINT_URL`).
+- Секреты Telegram (`BOT_TOKEN`, опциональный `NOTIFY_TOKEN`) задаются в env или приватном `tgcloud/lib/config.js` и не коммитятся. URL эндпоинта уведомлений для GitHub Pages передаётся при сборке через `REMINDER_ENDPOINT_URL` (в Actions — переменная репозитория `vars.REMINDER_ENDPOINT_URL`).
 - Если включён Telegram-контекст (`tgWebAppData`), `telegram-web-app.js` грузится асинхронно; в обычной PWA с экрана «Домой» и в APK офлайн-запрос к `telegram.org` не выполняется.
 
 ## Безопасность
@@ -184,7 +181,6 @@ CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 - В репозитории нет токенов, паролей, ключей подписи, реальных данных владельца и Telegram-конфигурации — они исключены через `.gitignore`.
 - Токен Яндекс Диска вводится на устройстве (кнопка «Войти через Яндекс» — OAuth implicit flow с публичным Client ID по умолчанию, либо вручную) и хранится только локально в зашифрованном виде; в репозитории его нет.
 - Синхронизация Яндекс Диска: `app:/vault.enc`; перед перезаписью облака автоматически создаётся копия в `app:/backups/` (ротация 12); при одновременных изменениях показывается выбор версии, без тихой перезаписи. У Яндекс Диска нет атомарного CAS, поэтому окно гонки между двумя устройствами минимизировано проверкой md5/revision и бэкапом перед записью.
-- Google Диск: доступ только к скрытой папке `appDataFolder` (scope `drive.appdata`); файл `cardminder-vault.enc` и резервные копии `cardminder-backup-*.enc` (ротация 12) — это зашифрованный конверт `cardminder-vault-v1`, открытые данные и имена карт на Диск не передаются. В PWA/APK используется прямой OAuth implicit-поток без `client_secret`; `access_token` хранится в зашифрованном сейфе, при истечении показывается «Требуется повторная авторизация» и доступ обновляется повторным входом в один клик. В Telegram Mini App используется stateless-эндпоинт `googleOAuth` (authorization code + refresh_token) на `tgcloud`: секреты остаются на сервере, файл сейфа через эндпоинт не проходит.
 - Данные в локальном хранилище и облаке шифруются на устройстве: формат `cardminder-vault-v1`, AES-256-GCM, ключ из парольной фразы через PBKDF2-SHA256 (310 000 итераций, своя соль). В PWA сейф хранится в IndexedDB, в Android — в зашифрованном файле через мост.
 - Импорт данных: JSON-бэкап (с предупреждением, что он не зашифрован), зашифрованный `.enc`-файл (парольная фраза при импорте) и восстановление из бэкапов `app:/backups/` Яндекс Диска. JSON-бэкап включает все карты, подписки, счета, операции за все месяцы, настройки и историю; старые бэкапы без `accounts`/`transactions` восстанавливаются с пустыми разделами.
 - Резервная копия на iPhone: в «Настройки» → «Резервная копия и перенос» → «Экспорт бэкапа» кнопки «📤 Сохранить в Файлы / iCloud» (JSON и `.enc`) открывают системное меню Web Share API; при отмене меню ошибка не показывается, при недоступности API выполняется обычное скачивание через `<a download>`.
@@ -201,8 +197,8 @@ CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 
 ## Проверка на устройствах
 
-- **PWA:** установка на «Домой», создание сейфа, предупреждение о фразе, блокировка/разблокировка Face ID или фразой, сохранение данных после перезапуска, офлайн-режим, OAuth/ручной токен Яндекса, восстановление на новом устройстве из Яндекса, синхронизация двух устройств, статус-индикатор синхронизации, конфликт и бэкап в `app:/backups/`, Google Диск (подключение, сохранение, восстановление, истечение токена и повторный вход, ручной ввод кода/токена), «Добавить в Календарь» (iOS), safe-area в портрете/ландшафте и с открытой клавиатурой, тап-таргеты 44px.
-- **Android APK:** установка, миграция старых данных, быстрый вход Keystore, локальные уведомления (включая пересчёт после синхронизации), экспорт `.ics`/JSON, Google Диск через внешний браузер + ручной код/токен, разрешение CAMERA для сканера QR, отсутствие секретов в APK.
+- **PWA:** установка на «Домой», создание сейфа, предупреждение о фразе, блокировка/разблокировка Face ID или фразой, сохранение данных после перезапуска, офлайн-режим, OAuth/ручной токен Яндекса, восстановление на новом устройстве из Яндекса, синхронизация двух устройств, статус-индикатор синхронизации, конфликт и бэкап в `app:/backups/`, локальный экспорт/импорт JSON и `.enc`, «Добавить в Календарь» (iOS), safe-area в портрете/ландшафте и с открытой клавиатурой, тап-таргеты 44px.
+- **Android APK:** установка, миграция старых данных, быстрый вход Keystore, локальные уведомления (включая пересчёт после синхронизации), экспорт `.ics`/JSON, синхронизация с Яндекс Диском и локальный экспорт/импорт, разрешение CAMERA для сканера QR, отсутствие секретов в APK.
 - **Безопасность:** CSP в `webapp/index.html` с sha256-хэшами inline-скриптов и `connect-src` только для нужных API; токен проверки чеков и токен автовыгрузки на Яндекс Диск не возвращаются в `getState`/`saveSettings` (только флаги `receipt_api_token_set`/`yandex_backup_token_set`) и не попадают в JSON-бэкап; эндпоинт `syncBackupToYandex` — только для владельца, с allowlist хостов Яндекса; лимиты на размер чеков/записей KV; Android WebView без file/cleartext/mixed-content, с проверкой origin для камеры, блокировкой внешней навигации и подтверждением Keyguard перед выдачей ключа сейфа.
 - **Шаблоны и расчёты:** чипы/фильтры шаблонов, WB Кэш и Сбер · Фикс (дедлайн в последний день месяца, лимиты 100 000 / 50 000 / 100 000 ₽/мес), чипы Т-Банка Pro/Premium, подсказка платного продления грейса, пикер карты, подписки и уведомления.
 
@@ -210,7 +206,7 @@ CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 
 Проект переименован в «Круглик» (kruglik). Для совместимости с уже установленными приложениями и существующими данными сохранены прежние внутренние идентификаторы:
 
-- ключи localStorage/IndexedDB: `cardminder_theme`, `cardminder_owner_filter`, `cardminder_payments_view`, `cardminder_onboarding_seen_v1`, `cardminder_tg_local_mode_*`, `cardminder_state_cache*`, `cardminder_local_kv_v1`, `cardminder-pwa`, `cardminder-device`, а также ключи OAuth/токенов `cardminder_yandex_*` и `cardminder_google_*`;
+- ключи localStorage/IndexedDB: `cardminder_theme`, `cardminder_owner_filter`, `cardminder_payments_view`, `cardminder_onboarding_seen_v1`, `cardminder_tg_local_mode_*`, `cardminder_state_cache*`, `cardminder_local_kv_v1`, `cardminder-pwa`, `cardminder-device`, а также ключи OAuth/токенов `cardminder_yandex_*`;
 - формат и файлы сейфа: `cardminder-vault-v1`, `cardminder-vault.enc`, `cardminder-backup-*`, `cardminder-backup.json`, `cardminder-backup.enc`;
 - облачные ключи KV в `tgcloud`: `cardminder:*` и `cardminder:lock:*`; путь серверного бэкапа на Яндекс Диске: `app:/backups/cardminder-tg-sync.json` (папка `Приложения/CardMinder/backups`);
 - Android: `applicationId`/package `com.cardminder.app`, имя файла локального хранилища `cardminder-local-kv.json`, канал уведомлений `cardminder`, JS-мост `CardMinderAndroid`;

@@ -10,10 +10,6 @@ import {
   YANDEX_CLIENT_ID_STORAGE,
   YANDEX_OAUTH_STATE_KEY,
   NEW_DEVICE_OAUTH_FLAG,
-  GOOGLE_OAUTH_REDIRECT_URI,
-  GOOGLE_CLIENT_ID_STORAGE,
-  GOOGLE_OAUTH_STATE_KEY,
-  GOOGLE_OAUTH_CALLBACK_KEY,
   AUTO_LOCK_BG_MS,
   AUTO_LOCK_IDLE_MS,
   DEFAULT_OWNERS_UI,
@@ -31,12 +27,6 @@ import {
   ACCOUNT_TYPES,
   TRANSACTION_TYPES_UI,
 } from './constants.js';
-
-import {
-  buildGoogleImplicitAuthUrl,
-  buildGoogleCodeAuthUrl,
-  parseGoogleOAuthInput,
-} from '../../tgcloud/lib/google-oauth.js';
 
 import { luminance } from './color.js';
 import {
@@ -184,7 +174,7 @@ import {
     return (
       '<div class="private-mode-banner" role="note">🔒 <b>Приватный режим:</b> ' +
       'ваши данные шифруются и хранятся локально на вашем устройстве. ' +
-      'Для переноса между устройствами подключите ваш Яндекс или Google Диск в настройках.</div>'
+      'Для переноса между устройствами подключите ваш Яндекс Диск или используйте локальный файл в настройках.</div>'
     );
   }
 
@@ -284,7 +274,6 @@ import {
   let pendingOAuthError = null;
   let pendingYandexManualToken = null;
   let yandexManualTokenModalShown = false;
-  let googleAuthInFlight = false;
 
   function randomOAuthState() {
     try {
@@ -453,8 +442,6 @@ import {
     pendingFileUrl: null,
     pendingOwnersSave: null,
     sync: null,
-    googleDrive: null,
-    googleBusy: false,
     pendingSyncInput: null,
     newDeviceRestore: null,
     syncBusy: false,
@@ -1388,7 +1375,6 @@ import {
     state.vaultGate = false;
     state.setup = false;
     state.sync = null;
-    state.googleDrive = null;
     state.deviceUnlock = null;
     state.deepLinkHandled = false;
     state.pendingImport = null;
@@ -1440,7 +1426,6 @@ import {
         syncLocalNotifications();
         await refreshSyncState();
       }
-      await refreshGoogleDriveState();
     } catch (err) {
       if (
         APP_MODE === 'telegram' &&
@@ -1974,8 +1959,6 @@ import {
     }
     await refreshDeviceUnlockState();
     await processPendingOAuth();
-    await processPendingGoogleCallback();
-    await refreshGoogleDriveState();
     state.lastActivity = Date.now();
     setAppModeUi();
     refresh().then(function () {
@@ -2582,24 +2565,6 @@ import {
     return state.sync;
   }
 
-  async function refreshGoogleDriveState() {
-    if (
-      APP_MODE !== 'local' ||
-      !window.CardMinderBackend ||
-      !window.CardMinderBackend.googleDrive ||
-      typeof window.CardMinderBackend.googleDrive.status !== 'function'
-    ) {
-      state.googleDrive = null;
-      return null;
-    }
-    try {
-      state.googleDrive = await window.CardMinderBackend.googleDrive.status();
-    } catch (err) {
-      state.googleDrive = null;
-    }
-    return state.googleDrive;
-  }
-
   async function processPendingOAuth() {
     if (!pendingOAuthToken && !pendingOAuthError) return;
     const token = pendingOAuthToken;
@@ -2976,13 +2941,6 @@ import {
       return;
     }
     const baseInput = state.pendingSyncInput || {};
-    if (Object.prototype.hasOwnProperty.call(baseInput, '__googleFileId')) {
-      const googleFileId = baseInput.__googleFileId || '';
-      state.pendingSyncInput = null;
-      closeModal();
-      await runGoogleRestore(googleFileId, pass);
-      return;
-    }
     if (baseInput.__restorePath) {
       const restorePath = baseInput.__restorePath;
       state.pendingSyncInput = null;
@@ -3092,213 +3050,6 @@ import {
       label: '✓ Синхронизировано',
       detail: when ? 'последняя синхронизация ' + when : 'изменений нет',
     };
-  }
-
-  function renderYandexSyncHtml() {
-    if (!hasSyncSupport()) return '';
-    const info = state.sync || {};
-    const meta = info.meta || {};
-    const hasToken = Boolean(info.hasToken);
-    const lastSync = meta.last_synced_at
-      ? formatDateTimeMsk(meta.last_synced_at) + ' МСК'
-      : 'ещё не синхронизировалось';
-    const badge = syncBadgeInfo(info, state.syncBusy);
-    return (
-      '<div class="section-card">' +
-      '<div class="section-title">☁️ Яндекс Диск</div>' +
-      '<div class="field-hint">Синхронизация напрямую с вашим Яндекс Диском: <b>app:/vault.enc</b>, резервные копии — <b>app:/backups/</b>. Токен хранится только на устройстве в зашифрованном виде.</div>' +
-      '<div class="sync-status sync-' +
-      esc(badge.state) +
-      '" role="status" aria-live="polite"><span class="sync-dot" aria-hidden="true"></span><span><b>' +
-      esc(badge.label) +
-      '</b>' +
-      (badge.detail ? ' <span class="sync-detail">· ' + esc(badge.detail) + '</span>' : '') +
-      '</span></div>' +
-      (hasToken
-        ? '<div class="field-hint">Статус: <b>подключено</b><br>Последняя синхронизация: ' +
-          esc(lastSync) +
-          '</div>' +
-          '<button type="button" class="btn btn-primary" data-action="yandex-sync-now"' +
-          (state.syncBusy ? ' disabled' : '') +
-          '>' +
-          (state.syncBusy ? '⏳ Синхронизация…' : '🔄 Синхронизировать') +
-          '</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="yandex-backups"' +
-          (state.syncBusy ? ' disabled' : '') +
-          '>🗂 Восстановить из бэкапа</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="yandex-token-modal">⚙️ Токен / настройки</button>' +
-          '<button type="button" class="btn btn-ghost danger" data-action="yandex-logout">🚪 Выйти из аккаунта Яндекса</button>'
-        : '<div class="field-hint">Статус: <b>не подключено</b></div>' +
-          '<button type="button" class="btn btn-primary" data-action="yandex-oauth">🔐 Войти через Яндекс</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="yandex-token-modal">✏️ Ввести токен вручную</button>') +
-      '</div>'
-    );
-  }
-
-  /* ---------------- Google Диск: OAuth и бэкап ---------------- */
-
-  function hasGoogleDriveSupport() {
-    if (APP_MODE !== 'local') return false;
-    return Boolean(
-      window.CardMinderBackend &&
-        window.CardMinderBackend.googleDrive &&
-        typeof window.CardMinderBackend.googleDrive.status === 'function',
-    );
-  }
-
-  function hasGoogleServerless() {
-    return Boolean(
-      tg &&
-        isTelegramMiniApp(tg) &&
-        tg.Serverless &&
-        typeof tg.Serverless.call === 'function' &&
-        getInitData(tg),
-    );
-  }
-
-  function googleClientId() {
-    try {
-      const saved = localStorage.getItem(GOOGLE_CLIENT_ID_STORAGE) || '';
-      if (saved) return saved;
-    } catch (err) {
-      debugLog('googleClientId', err);
-    }
-    if (typeof window !== 'undefined' && window.CARDMINDER_GOOGLE_CLIENT_ID) {
-      return String(window.CARDMINDER_GOOGLE_CLIENT_ID).trim();
-    }
-    return '';
-  }
-
-  function saveGoogleClientId(value) {
-    try {
-      const v = String(value || '').trim();
-      if (!v) localStorage.removeItem(GOOGLE_CLIENT_ID_STORAGE);
-      else localStorage.setItem(GOOGLE_CLIENT_ID_STORAGE, v);
-    } catch (err) {
-      debugLog('saveGoogleClientId', err);
-    }
-  }
-
-  function googleOAuthServerCall(payload) {
-    if (!tg || !tg.Serverless || typeof tg.Serverless.call !== 'function') {
-      return Promise.reject(new Error('Google OAuth доступен только в Telegram Mini App'));
-    }
-    return new Promise(function (resolve, reject) {
-      try {
-        tg.Serverless.call('googleOAuth', payload || {}, function (err, result) {
-          if (err) {
-            const parameters = err.parameters || {};
-            const e = makeEndpointError(
-              err.message || err.description || 'Ошибка Google OAuth',
-              err.type,
-              parameters,
-            );
-            e.code = parameters.code || err.code || '';
-            reject(e);
-            return;
-          }
-          resolve(result || {});
-        });
-      } catch (err) {
-        reject(err);
-      }
-    });
-  }
-
-  async function resolveGoogleClientId() {
-    const existing = googleClientId();
-    if (existing) return existing;
-    if (hasGoogleServerless()) {
-      const cfg = await googleOAuthServerCall({ action: 'config' });
-      if (cfg && cfg.client_id) {
-        saveGoogleClientId(cfg.client_id);
-        return cfg.client_id;
-      }
-    }
-    throw new Error('Не настроен Google OAuth Client ID');
-  }
-
-  function refreshGoogleTokensViaServer(payload) {
-    return googleOAuthServerCall({
-      action: 'refresh',
-      refresh_token: payload && payload.refresh_token ? payload.refresh_token : '',
-    });
-  }
-
-  function googleDriveOptions() {
-    const opts = {};
-    if (hasGoogleServerless()) opts.refreshTokens = refreshGoogleTokensViaServer;
-    return opts;
-  }
-
-  function storeGoogleOAuthState(mode) {
-    const st = randomOAuthState();
-    try {
-      localStorage.setItem(
-        GOOGLE_OAUTH_STATE_KEY,
-        JSON.stringify({ state: st, mode: mode, at: Date.now() }),
-      );
-    } catch (err) {
-      debugLog('storeGoogleOAuthState', err);
-    }
-    return st;
-  }
-
-  const GOOGLE_OAUTH_STATE_RE = /^[A-Za-z0-9._~-]{1,256}$/;
-
-  function isValidGoogleOAuthState(value) {
-    return GOOGLE_OAUTH_STATE_RE.test(String(value == null ? '' : value).trim());
-  }
-
-  function validateGoogleOAuthState(returnedState, mode, opts) {
-    if (opts && opts.manual) return true;
-    const incomingState = String(returnedState || '').trim();
-    let stored = null;
-    try {
-      const raw = localStorage.getItem(GOOGLE_OAUTH_STATE_KEY);
-      stored = raw ? JSON.parse(raw) : null;
-    } catch (err) {
-      stored = null;
-    }
-    const savedState = stored && stored.state ? String(stored.state).trim() : '';
-    if (savedState) {
-      if (!incomingState || incomingState !== savedState) return false;
-      if (mode && stored.mode && stored.mode !== mode) return false;
-      return true;
-    }
-    // iPhone standalone PWA и Telegram Mini App открывают OAuth в изолированном
-    // SFSafariViewController/внешнем браузере с отдельным localStorage: savedState
-    // в основном окне может отсутствовать. Принимаем валидный incomingState с
-    // токеном/кодом, полученным со страницы oauth-google.html того же origin.
-    return Boolean(incomingState && isValidGoogleOAuthState(incomingState));
-  }
-
-  function openGoogleAuthUrl(url) {
-    if (ANDROID_BRIDGE && typeof ANDROID_BRIDGE.openExternalUrl === 'function') {
-      try {
-        ANDROID_BRIDGE.openExternalUrl(url);
-        return 'external';
-      } catch (err) {
-        debugLog('openGoogleAuthUrl.android', err);
-      }
-    }
-    if (tg && isTelegramMiniApp(tg) && typeof tg.openLink === 'function') {
-      try {
-        tg.openLink(url);
-        return 'external';
-      } catch (err) {
-        debugLog('openGoogleAuthUrl.tg', err);
-      }
-    }
-    let popup = null;
-    try {
-      popup = window.open(url, 'cardminder-google-oauth', 'width=520,height=720');
-    } catch (err) {
-      popup = null;
-    }
-    if (popup) return 'popup';
-    window.location.href = url;
-    return 'redirect';
   }
 
   function openExternalUrl(url) {
@@ -3463,307 +3214,19 @@ import {
     );
   }
 
-  function openGoogleTokenModal(mode, note) {
-    const isCode = mode === 'code';
-    const hint = isCode
-      ? 'Откройте Google и разрешите доступ к скрытой папке приложения. Если Google открылся во внешнем браузере, скопируйте код со страницы <b>oauth-google.html</b> и вставьте его сюда — обмен выполнится через защищённый эндпоинт Telegram Mini App.'
-      : mode === 'implicit'
-        ? 'Откройте Google и разрешите доступ. Если Google открылся во внешнем браузере или приложении, скопируйте токен доступа со страницы <b>oauth-google.html</b> и вставьте его сюда.'
-        : 'Вставьте код авторизации или токен доступа со страницы <b>oauth-google.html</b>.';
-    const html =
-      '<div class="modal-header"><div class="modal-title">☁️ Google Диск</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
-      '<div class="field-hint">' +
-      hint +
-      '</div>' +
-      (note ? '<div class="field-hint">' + esc(note) + '</div>' : '') +
-      '<div class="field"><label for="google-oauth-manual">Код авторизации или токен доступа</label><textarea id="google-oauth-manual" rows="3" data-mode="' +
-      esc(mode || '') +
-      '" autocomplete="off" spellcheck="false" placeholder="Вставьте код или токен, либо полный URL со страницы oauth-google.html"></textarea></div>' +
-      (isCode || mode === 'implicit'
-        ? '<button type="button" class="btn btn-ghost" data-modal-action="google-oauth-reopen">🔐 Открыть Google ещё раз</button>'
-        : '') +
-      '<div class="setup-error" id="google-oauth-error"></div>' +
-      '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="google-oauth-submit-manual">Подключить</button></div>';
-    openModal(html);
-  }
-
-  async function startGoogleOAuth() {
-    if (state.busy || googleAuthInFlight) return;
-    try {
-      const clientId = await resolveGoogleClientId();
-      if (hasGoogleServerless()) {
-        const st = storeGoogleOAuthState('code');
-        const url = buildGoogleCodeAuthUrl({
-          clientId: clientId,
-          redirectUri: GOOGLE_OAUTH_REDIRECT_URI,
-          state: st,
-        });
-        openGoogleAuthUrl(url);
-        openGoogleTokenModal('code', 'Ожидаем авторизацию Google…');
-        return;
-      }
-      const st = storeGoogleOAuthState('implicit');
-      const url = buildGoogleImplicitAuthUrl({
-        clientId: clientId,
-        redirectUri: GOOGLE_OAUTH_REDIRECT_URI,
-        state: st,
-      });
-      const how = openGoogleAuthUrl(url);
-      if (how === 'redirect') return;
-      openGoogleTokenModal(
-        'implicit',
-        how === 'external'
-          ? 'После входа скопируйте токен со страницы oauth-google.html и вставьте его сюда.'
-          : 'Ожидаем подтверждение в открытом окне Google… Если окно не открылось, скопируйте токен со страницы oauth-google.html.',
-      );
-    } catch (err) {
-      haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
-    }
-  }
-
-  async function connectGoogleDriveTokens(tokens, opts) {
-    const drive =
-      window.CardMinderBackend &&
-      window.CardMinderBackend.googleDrive;
-    if (!drive) throw new Error('Google Диск недоступен');
-    const input = {
-      access_token: tokens.access_token,
-      token_type: tokens.token_type,
-      expires_in: tokens.expires_in,
-      scope: tokens.scope,
-      refresh_token: tokens.refresh_token || '',
-      mode: opts && opts.mode === 'code' ? 'code' : 'implicit',
-      validate: true,
-      state: opts && opts.state != null ? String(opts.state).trim() : '',
-      manual: Boolean(opts && opts.manual),
-    };
-    if (typeof drive.connect === 'function') return drive.connect(input);
-    return drive.setTokens(input);
-  }
-
-  async function completeGoogleOAuthPayload(parsedInput, opts) {
-    const parsed = parseGoogleOAuthInput(parsedInput);
-    const manual = Boolean(opts && opts.manual);
-    if (parsed.error) {
-      throw new Error(parsed.error_description || parsed.error);
-    }
-    if (parsed.code) {
-      if (!hasGoogleServerless()) {
-        throw new Error(
-          'Обмен кода доступен только в Telegram Mini App. Для PWA/APK скопируйте токен доступа со страницы oauth-google.html.',
-        );
-      }
-      if (!manual && !validateGoogleOAuthState(parsed.state, 'code', opts)) {
-        throw new Error('Проверка state не пройдена — повторите вход через Google');
-      }
-      const tokens = await googleOAuthServerCall({
-        action: 'exchange',
-        code: parsed.code,
-        redirect_uri: GOOGLE_OAUTH_REDIRECT_URI,
-      });
-      if (!tokens || !tokens.access_token) throw new Error('Google не вернул access_token');
-      return connectGoogleDriveTokens(
-        {
-          access_token: tokens.access_token,
-          token_type: tokens.token_type,
-          expires_in: tokens.expires_in,
-          scope: tokens.scope,
-          refresh_token: tokens.refresh_token || '',
-        },
-        { mode: 'code', state: parsed.state, manual: manual },
-      );
-    }
-    if (parsed.access_token) {
-      if (!manual && !validateGoogleOAuthState(parsed.state, 'implicit', opts)) {
-        throw new Error('Проверка state не пройдена — повторите вход через Google');
-      }
-      return connectGoogleDriveTokens(
-        {
-          access_token: parsed.access_token,
-          token_type: parsed.token_type,
-          expires_in: parsed.expires_in,
-          scope: parsed.scope,
-        },
-        { mode: 'implicit', state: parsed.state, manual: manual },
-      );
-    }
-    throw new Error('Не удалось найти код авторизации или токен');
-  }
-
-  async function processGoogleCallbackPayload(payload, opts) {
-    if (googleAuthInFlight) return null;
-    if (!hasGoogleDriveSupport() || !isVaultUnlockedLocal()) return null;
-    googleAuthInFlight = true;
-    state.googleBusy = true;
-    if (state.tab === 'backup' && !state.vaultGate) render();
-    try {
-      try {
-        const raw = localStorage.getItem(GOOGLE_OAUTH_CALLBACK_KEY);
-        if (raw) {
-          const pending = JSON.parse(raw);
-          if (pending && pending.at && Date.now() - Number(pending.at) < 10 * 60 * 1000) {
-            // если пришёл отдельный payload — не теряем его, иначе обработаем сохранённый
-          }
-          localStorage.removeItem(GOOGLE_OAUTH_CALLBACK_KEY);
-        }
-      } catch (err) {
-        /* noop */
-      }
-      const res = await completeGoogleOAuthPayload(payload, opts || {});
-      haptic('success');
-      toast('☁️ Google Диск подключён');
-      closeModal();
-      await refreshGoogleDriveState();
-      if (state.tab === 'backup' && !state.vaultGate) render();
-      return res;
-    } catch (err) {
-      const msg =
-        err && (err.message || err.description) ? err.message || err.description : String(err);
-      haptic('error');
-      if (opts && opts.modalErrEl) {
-        opts.modalErrEl.textContent = msg;
-      } else {
-        toast('⚠️ ' + msg, 'error');
-      }
-      if (state.tab === 'backup' && !state.vaultGate) render();
-      throw err;
-    } finally {
-      googleAuthInFlight = false;
-      state.googleBusy = false;
-      if (state.tab === 'backup' && !state.vaultGate) render();
-    }
-  }
-
-  async function processPendingGoogleCallback() {
-    let raw = null;
-    try {
-      raw = localStorage.getItem(GOOGLE_OAUTH_CALLBACK_KEY);
-    } catch (err) {
-      raw = null;
-    }
-    if (!raw) return false;
-    let payload = null;
-    try {
-      payload = JSON.parse(raw);
-    } catch (err) {
-      payload = null;
-    }
-    try {
-      localStorage.removeItem(GOOGLE_OAUTH_CALLBACK_KEY);
-    } catch (err) {
-      debugLog('processPendingGoogleCallback', err);
-    }
-    if (!payload || typeof payload !== 'object') return false;
-    if (payload.at && Date.now() - Number(payload.at) > 10 * 60 * 1000) return false;
-    try {
-      await processGoogleCallbackPayload(payload, { fromStorage: true });
-      return true;
-    } catch (err) {
-      debugLog('processPendingGoogleCallback', err);
-      return false;
-    }
-  }
-
-  function handleGoogleOAuthMessage(event) {
-    if (!event || !event.data || event.data.type !== 'cardminder-google-oauth') return;
-    const origin = String(event.origin || '');
-    if (
-      origin &&
-      origin !== window.location.origin &&
-      origin !== 'https://proshletsov.github.io'
-    ) {
-      return;
-    }
-    if (!isVaultUnlockedLocal()) return;
-    processGoogleCallbackPayload(event.data, { fromMessage: true }).catch(function (err) {
-      debugLog('handleGoogleOAuthMessage', err);
-    });
-  }
-
-  function handleGoogleOAuthStorage(event) {
-    if (!event || event.key !== GOOGLE_OAUTH_CALLBACK_KEY || !event.newValue) return;
-    if (!isVaultUnlockedLocal()) return;
-    let payload = null;
-    try {
-      payload = JSON.parse(event.newValue);
-    } catch (err) {
-      payload = null;
-    }
-    try {
-      localStorage.removeItem(GOOGLE_OAUTH_CALLBACK_KEY);
-    } catch (err) {
-      /* noop */
-    }
-    if (!payload || typeof payload !== 'object') return;
-    processGoogleCallbackPayload(payload, { fromStorageEvent: true }).catch(function (err) {
-      debugLog('handleGoogleOAuthStorage', err);
-    });
-  }
-
-  async function submitManualGoogleOAuth(btn) {
-    const inputEl = modalRoot.querySelector('#google-oauth-manual');
-    const errEl = modalRoot.querySelector('#google-oauth-error');
-    const raw = inputEl ? String(inputEl.value || '').trim() : '';
-    if (errEl) errEl.textContent = '';
-    if (!raw) {
-      if (errEl) errEl.textContent = 'Вставьте код авторизации или токен доступа';
-      return;
-    }
-    const parsed = parseGoogleOAuthInput(raw);
-    if (btn) btn.disabled = true;
-    try {
-      await processGoogleCallbackPayload(parsed, { manual: true, modalErrEl: errEl });
-    } catch (err) {
-      if (btn) btn.disabled = false;
-    }
-  }
-
-  function googleDriveBadgeInfo(info, busy) {
-    if (busy) {
-      return { state: 'busy', label: '⏳ Google Диск…', detail: 'идёт обмен с Google Диском' };
-    }
-    if (!info || !info.hasToken) {
-      return {
-        state: 'idle',
-        label: '☁️ Не подключено',
-        detail: 'подключите Google Диск для резервного копирования',
-      };
-    }
-    if (info.requires_reauth) {
-      return {
-        state: 'dirty',
-        label: '⚠️ Требуется повторная авторизация',
-        detail: 'нажмите «Подключить снова» для обновления доступа',
-      };
-    }
-    const when = info.last_backup_at
-      ? formatDateTimeMsk(info.last_backup_at) + ' МСК'
-      : 'ещё не делался';
-    return {
-      state: 'ok',
-      label: '✓ Подключено',
-      detail: info.last_backup_at ? 'последний бэкап ' + when : 'бэкап ещё не сохранён',
-    };
-  }
-
-  function renderGoogleDriveHtml() {
-    if (!hasGoogleDriveSupport()) return '';
-    const info = state.googleDrive || {};
+  function renderYandexSyncHtml() {
+    if (!hasSyncSupport()) return '';
+    const info = state.sync || {};
+    const meta = info.meta || {};
     const hasToken = Boolean(info.hasToken);
-    const badge = googleDriveBadgeInfo(info, state.googleBusy);
-    const lastBackup = info.last_backup_at
-      ? formatDateTimeMsk(info.last_backup_at) + ' МСК'
-      : 'ещё не делался';
-    const lastRestore = info.last_restore_at
-      ? formatDateTimeMsk(info.last_restore_at) + ' МСК'
-      : '';
+    const lastSync = meta.last_synced_at
+      ? formatDateTimeMsk(meta.last_synced_at) + ' МСК'
+      : 'ещё не синхронизировалось';
+    const badge = syncBadgeInfo(info, state.syncBusy);
     return (
       '<div class="section-card">' +
-      '<div class="section-title">☁️ Google Диск</div>' +
-      '<div class="field-hint">Прямой доступ к скрытой папке <b>appDataFolder</b> вашего Google Диска: файл <b>cardminder-vault.enc</b> и резервные копии. Файл шифруется на устройстве (Zero-Knowledge), токен хранится в зашифрованном сейфе.</div>' +
+      '<div class="section-title">☁️ Яндекс Диск</div>' +
+      '<div class="field-hint">Синхронизация напрямую с вашим Яндекс Диском: <b>app:/vault.enc</b>, резервные копии — <b>app:/backups/</b>. Токен хранится только на устройстве в зашифрованном виде.</div>' +
       '<div class="sync-status sync-' +
       esc(badge.state) +
       '" role="status" aria-live="polite"><span class="sync-dot" aria-hidden="true"></span><span><b>' +
@@ -3772,197 +3235,24 @@ import {
       (badge.detail ? ' <span class="sync-detail">· ' + esc(badge.detail) + '</span>' : '') +
       '</span></div>' +
       (hasToken
-        ? '<div class="field-hint">Статус: <b>подключено</b>' +
-          (info.requires_reauth
-            ? '<br><b>Требуется повторная авторизация</b> — токен истёк или отозван. Нажмите «Подключить снова», чтобы обновить доступ в один клик.'
-            : '') +
-          '<br>Последний бэкап: ' +
-          esc(lastBackup) +
-          (lastRestore ? '<br>Последнее восстановление: ' + esc(lastRestore) : '') +
+        ? '<div class="field-hint">Статус: <b>подключено</b><br>Последняя синхронизация: ' +
+          esc(lastSync) +
           '</div>' +
-          '<button type="button" class="btn btn-primary" data-action="google-backup"' +
-          (state.googleBusy ? ' disabled' : '') +
+          '<button type="button" class="btn btn-primary" data-action="yandex-sync-now"' +
+          (state.syncBusy ? ' disabled' : '') +
           '>' +
-          (state.googleBusy ? '⏳ Сохранение…' : '☁️ Сохранить бэкап') +
+          (state.syncBusy ? '⏳ Синхронизация…' : '🔄 Синхронизировать') +
           '</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="google-backups"' +
-          (state.googleBusy ? ' disabled' : '') +
-          '>⬇️ Восстановить из Google Диска</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="google-oauth"' +
-          (state.googleBusy ? ' disabled' : '') +
-          '>' +
-          (info.requires_reauth ? '🔐 Подключить снова' : '🔐 Обновить доступ') +
-          '</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="google-manual-modal">✏️ Ввести код / токен</button>' +
-          '<button type="button" class="btn btn-ghost danger" data-action="google-logout">🚪 Отключить Google Диск</button>'
+          '<button type="button" class="btn btn-ghost" data-action="yandex-backups"' +
+          (state.syncBusy ? ' disabled' : '') +
+          '>🗂 Восстановить из бэкапа</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="yandex-token-modal">⚙️ Токен / настройки</button>' +
+          '<button type="button" class="btn btn-ghost danger" data-action="yandex-logout">🚪 Выйти из аккаунта Яндекса</button>'
         : '<div class="field-hint">Статус: <b>не подключено</b></div>' +
-          '<button type="button" class="btn btn-primary" data-action="google-oauth">🔐 Подключить Google Диск</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="google-manual-modal">✏️ Ввести код / токен</button>') +
+          '<button type="button" class="btn btn-primary" data-action="yandex-oauth">🔐 Войти через Яндекс</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="yandex-token-modal">✏️ Ввести токен вручную</button>') +
       '</div>'
     );
-  }
-
-  async function runGoogleBackup(btn) {
-    if (!hasGoogleDriveSupport() || state.busy) return;
-    state.busy = true;
-    state.googleBusy = true;
-    if (btn) btn.disabled = true;
-    if (state.tab === 'backup' && !state.vaultGate) render();
-    try {
-      const res = await window.CardMinderBackend.googleDrive.backup(googleDriveOptions());
-      haptic('success');
-      toast(
-        res && res.backup
-          ? '☁️ Бэкап сохранён в Google Диск · резервная копия создана'
-          : '☁️ Бэкап сохранён в Google Диск',
-      );
-      await refreshGoogleDriveState();
-    } catch (err) {
-      haptic('error');
-      const code = err && err.code;
-      if (code === 'REAUTH') {
-        toast(
-          '⚠️ Требуется повторная авторизация Google Диска — нажмите «Подключить снова»',
-          'error',
-        );
-        await refreshGoogleDriveState();
-      } else {
-        toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
-      }
-    } finally {
-      state.busy = false;
-      state.googleBusy = false;
-      if (state.tab === 'backup' && !state.vaultGate) render();
-    }
-  }
-
-  async function openGoogleBackupsModal() {
-    if (!hasGoogleDriveSupport() || state.googleBusy) return;
-    state.googleBusy = true;
-    if (state.tab === 'backup' && !state.vaultGate) render();
-    try {
-      let items = [];
-      try {
-        items = await window.CardMinderBackend.googleDrive.listBackups(googleDriveOptions());
-      } catch (err) {
-        if (err && err.code === 'REAUTH') {
-          await refreshGoogleDriveState();
-          throw err;
-        }
-        if (err && err.code !== 'NOT_FOUND') throw err;
-      }
-      const rows = Array.isArray(items) && items.length
-        ? items
-            .map(function (it) {
-              const name = it.name || 'cardminder-backup.enc';
-              const when = it.modifiedTime ? formatDateTimeMsk(it.modifiedTime) + ' МСК' : '';
-              const size = formatBackupSize(it.size);
-              return (
-                '<button type="button" class="btn btn-ghost" style="justify-content:flex-start;text-align:left" data-modal-action="google-restore-file" data-file-id="' +
-                esc(it.id || '') +
-                '">📦 <b>' +
-                esc(name) +
-                '</b>' +
-                (when ? ' · ' + esc(when) : '') +
-                (size ? ' · ' + esc(size) : '') +
-                '</button>'
-              );
-            })
-            .join('')
-        : '<div class="field-hint">Резервных копий в appDataFolder пока нет — можно восстановить основной файл cardminder-vault.enc.</div>';
-      const html =
-        '<div class="modal-header"><div class="modal-title">🗂 Восстановить из Google Диска</div>' +
-        '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
-        '<div class="error-box">Восстановление заменит локальные данные выбранной версией из Google Диска. Файл в облаке не изменится; перед следующей загрузкой будет создана резервная копия.</div>' +
-        '<div class="field-hint">Если копия создана с другой парольной фразой, приложение запросит её.</div>' +
-        '<button type="button" class="btn btn-primary" data-modal-action="google-restore-main">⬇️ Восстановить основной сейф (cardminder-vault.enc)</button>' +
-        rows +
-        '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Закрыть</button></div>';
-      openModal(html);
-    } catch (err) {
-      haptic('error');
-      if (err && err.code === 'REAUTH') {
-        toast(
-          '⚠️ Требуется повторная авторизация Google Диска — нажмите «Подключить снова»',
-          'error',
-        );
-      } else {
-        toast('⚠️ ' + (err && err.message ? err.message : 'Не удалось получить список бэкапов'), 'error');
-      }
-    } finally {
-      state.googleBusy = false;
-      if (state.tab === 'backup' && !state.vaultGate) render();
-    }
-  }
-
-  async function runGoogleRestore(fileId, passphrase) {
-    if (!hasGoogleDriveSupport() || state.busy) return;
-    state.busy = true;
-    state.googleBusy = true;
-    if (state.tab === 'backup' && !state.vaultGate) render();
-    const hadDevice = Boolean(state.deviceUnlock && state.deviceUnlock.enabled);
-    try {
-      const input = Object.assign({}, googleDriveOptions());
-      if (fileId) input.fileId = fileId;
-      if (passphrase) input.passphrase = passphrase;
-      const res = await window.CardMinderBackend.googleDrive.restore(input);
-      if (res && res.key_changed) {
-        await refreshDeviceUnlockState();
-        if (hadDevice) await ensureDeviceUnlockEnabled();
-      }
-      await syncLocalNotifications();
-      haptic('success');
-      toast('☁️ Сейф восстановлен из Google Диска');
-      await refreshGoogleDriveState();
-      await refresh();
-    } catch (err) {
-      if (err && err.code === 'PASSPHRASE_REQUIRED') {
-        state.pendingSyncInput = { __googleFileId: fileId || '' };
-        openSyncPassphraseModal();
-        return;
-      }
-      haptic('error');
-      if (err && err.code === 'REAUTH') {
-        toast(
-          '⚠️ Требуется повторная авторизация Google Диска — нажмите «Подключить снова»',
-          'error',
-        );
-        await refreshGoogleDriveState();
-      } else {
-        toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
-      }
-    } finally {
-      state.busy = false;
-      state.googleBusy = false;
-      if (state.tab === 'backup' && !state.vaultGate) render();
-    }
-  }
-
-  async function clearGoogleDriveFromUi(btn) {
-    if (state.busy) return;
-    if (
-      !window.confirm(
-        'Отключить Google Диск? Токен и данные подключения будут удалены с этого устройства; локальный сейф и файлы в Google Диске останутся.',
-      )
-    ) {
-      return;
-    }
-    state.busy = true;
-    if (btn) btn.disabled = true;
-    try {
-      await window.CardMinderBackend.googleDrive.clearToken();
-      state.googleDrive = null;
-      haptic('success');
-      toast('🚪 Google Диск отключён');
-      await refreshGoogleDriveState();
-      if (state.tab === 'backup' && !state.vaultGate) render();
-    } catch (err) {
-      haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : 'Не удалось отключить Google Диск'), 'error');
-    } finally {
-      state.busy = false;
-      if (btn) btn.disabled = false;
-    }
   }
 
   function maybeOpenDeepLink() {
@@ -6042,7 +5332,6 @@ import {
       '</div>' +
       renderTelegramSyncHtml() +
       renderYandexSyncHtml() +
-      renderGoogleDriveHtml() +
       renderReceiptIntegrationHtml() +
       '<div class="section-card">' +
       '<div class="section-title">📦 Резервная копия и перенос</div>' +
@@ -6107,7 +5396,7 @@ import {
       '</div>' +
       '<div class="field-hint">Круглик 2.5 — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (APP_MODE === 'local'
-        ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве; синхронизация с Яндекс/Google Диском или iCloud Drive доступна в «Настройках».'
+        ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве; синхронизация с Яндекс Диском или локальный экспорт/импорт доступны в «Настройках».'
         : ' ☁️ Telegram Mini App: бот @kruglikapp, владелец ' +
           esc(d.owner_id) +
           '. Данные шифруются локально (AES-256-GCM), в облако передаются только зашифрованные файлы.') +
@@ -6673,7 +5962,7 @@ import {
       '<div class="modal-header"><div class="modal-title">⚙️ Настройки</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
       privateModeBannerHtml() +
-      '<div class="field-hint">Сейф пока не разблокирован — полные настройки синхронизации и резервных копий откроются после входа. В локальном режиме для переноса между устройствами подключите свой Яндекс или Google Диск в настройках после разблокировки.</div>' +
+      '<div class="field-hint">Сейф пока не разблокирован — полные настройки синхронизации и резервных копий откроются после входа. В локальном режиме для переноса между устройствами подключите свой Яндекс Диск или используйте локальный файл в настройках после разблокировки.</div>' +
       '<div class="section-card">' +
       '<div class="section-title">☁️ Облако владельца</div>' +
       '<div class="field-hint">Облачный профиль tgcloud доступен только владельцу бота. Кнопка ниже сбрасывает локальный режим для вашего Telegram-аккаунта и проверяет доступ к облаку.</div>' +
@@ -6698,9 +5987,9 @@ import {
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
       (APP_MODE === 'local' ? privateModeBannerHtml() : '') +
       '<div class="field-hint"><b>Приватный локальный режим.</b> Данные шифруются на устройстве (AES-256-GCM, ключ из вашей парольной фразы) и не отправляются на сервер. Он включается автоматически для участников сообщества, у которых нет доступа к облаку владельца.</div>' +
-      '<div class="field-hint"><b>Перенос между устройствами.</b> В локальном режиме подключите свой Яндекс Диск или Google Диск: «☰» → «Настройки» → «Яндекс Диск» / «Google Диск» (после разблокировки сейфа). Файл сейфа шифруется до загрузки.</div>' +
+      '<div class="field-hint"><b>Перенос между устройствами.</b> В локальном режиме подключите свой Яндекс Диск или используйте локальный файл: «☰» → «Настройки» → «Яндекс Диск» / «Резервная копия и перенос» (после разблокировки сейфа). Файл сейфа шифруется до загрузки.</div>' +
       '<div class="field-hint"><b>Облако Telegram.</b> Облачный профиль tgcloud доступен только владельцу бота. Если вы владелец и случайно включили локальный режим, нажмите «Проверить облачный доступ владельца» в настройках — локальный флаг сбросится, приложение попробует загрузить облако.</div>' +
-      '<div class="field-hint"><b>Сброс локальных данных.</b> Удаляет локальный сейф и сохранённые локальные токены на этом устройстве. Облачные файлы на Яндекс/Google Диске и данные владельца в tgcloud не удаляются.</div>' +
+      '<div class="field-hint"><b>Сброс локальных данных.</b> Удаляет локальный сейф и сохранённые локальные токены на этом устройстве. Облачные файлы на Яндекс Диске и данные владельца в tgcloud не удаляются.</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-primary" data-modal-action="close">Понятно</button></div>';
     openModal(html);
   }
@@ -6709,7 +5998,7 @@ import {
     const html =
       '<div class="modal-header"><div class="modal-title">🗑 Сброс локальных данных</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
-      '<div class="error-box">Это действие необратимо. На этом устройстве будут удалены зашифрованный локальный сейф, сохранённый быстрый вход, локальные токены Яндекс/Google Диска и кэш. Облачные данные владельца в tgcloud и файлы на вашем Яндекс/Google Диске не затрагиваются.</div>' +
+      '<div class="error-box">Это действие необратимо. На этом устройстве будут удалены зашифрованный локальный сейф, сохранённый быстрый вход, локальный токен Яндекс Диска и кэш. Облачные данные владельца в tgcloud и файлы на вашем Яндекс Диске не затрагиваются.</div>' +
       '<div class="field-hint">После сброса откроется экран создания новой парольной фразы. Старый JSON-бэкап при необходимости импортируется в «Настройки» → «Восстановить из JSON / .enc».</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
       '<button type="button" class="btn btn-danger" data-modal-action="local-reset-do">🗑 Да, удалить локальные данные</button></div>';
@@ -6740,7 +6029,6 @@ import {
       state.cachedAt = null;
       state.deviceUnlock = null;
       state.sync = null;
-      state.googleDrive = null;
       state.pendingImport = null;
       state.pendingSyncInput = null;
       state.onboardingChecked = false;
@@ -6831,7 +6119,6 @@ import {
       state.setup = false;
       state.deviceUnlock = null;
       state.sync = null;
-      state.googleDrive = null;
       state.deepLinkHandled = false;
       state.pendingImport = null;
       state.pendingSyncInput = null;
@@ -11076,16 +10363,6 @@ import {
       openYandexBackupsModal();
     } else if (action === 'yandex-logout') {
       logoutYandexFromUi(btn);
-    } else if (action === 'google-oauth') {
-      startGoogleOAuth();
-    } else if (action === 'google-manual-modal') {
-      openGoogleTokenModal('', '');
-    } else if (action === 'google-backup') {
-      runGoogleBackup(btn);
-    } else if (action === 'google-backups') {
-      openGoogleBackupsModal();
-    } else if (action === 'google-logout') {
-      clearGoogleDriveFromUi(btn);
     }
   }
 
@@ -11373,18 +10650,6 @@ import {
       clearYandexToken(el);
     } else if (action === 'copy-yandex-manual-token') {
       copyYandexManualToken(el);
-    } else if (action === 'google-oauth-submit-manual') {
-      submitManualGoogleOAuth(el);
-    } else if (action === 'google-oauth-reopen') {
-      closeModal();
-      startGoogleOAuth();
-    } else if (action === 'google-restore-file') {
-      const fileId = el.dataset.fileId || '';
-      closeModal();
-      runGoogleRestore(fileId);
-    } else if (action === 'google-restore-main') {
-      closeModal();
-      runGoogleRestore('');
     } else if (action === 'new-device-oauth') {
       try {
         sessionStorage.setItem(NEW_DEVICE_OAUTH_FLAG, '1');
@@ -11675,8 +10940,6 @@ import {
     modalRoot.addEventListener('input', handleModalInput);
     modalRoot.addEventListener('change', handleModalChange);
     modalRoot.addEventListener('submit', handleModalSubmit);
-    window.addEventListener('message', handleGoogleOAuthMessage);
-    window.addEventListener('storage', handleGoogleOAuthStorage);
     window.addEventListener('storage', handleThemeStorageChange);
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && e.target && e.target.id === 'receipt-qr-text') {
@@ -11851,7 +11114,7 @@ import {
       ],
       [
         '4. 🔐 Приватность и кроссплатформенность',
-        'Нативный Telegram Mini App, зашифрованный офлайн-сейф (AES-256-GCM) в PWA и Android, синхронизация с Яндекс/Google Диском или iCloud Drive (подключение — в разделе «Настройки»).',
+        'Нативный Telegram Mini App, зашифрованный офлайн-сейф (AES-256-GCM) в PWA и Android, синхронизация с Яндекс Диском или локальный экспорт/импорт (подключение — в разделе «Настройки»).',
       ],
     ];
     const featuresHtml = features

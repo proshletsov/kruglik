@@ -85,18 +85,7 @@ try {
     eq(typeof mod.default, 'function', `${name}: default export — функция`);
     kv._reset();
     const before = JSON.stringify(kv._dump());
-    if (name === 'googleOAuth') {
-      await rejectsCode(
-        () => mod.default({}, null),
-        'UNAUTHORIZED',
-        `${name}: без ctx.initData доступ запрещён`,
-      );
-      await rejectsCode(
-        () => mod.default({}, {}),
-        'UNAUTHORIZED',
-        `${name}: без initData.user доступ запрещён`,
-      );
-    } else if (name === 'reminders') {
+    if (name === 'reminders') {
       await rejectsCode(
         () => mod.default({}, null),
         'UNAUTHORIZED',
@@ -438,6 +427,27 @@ try {
   const ybBackup = await cardsLib.buildBackup();
   eq(ybBackup.settings.yandex_backup_token, undefined, 'buildBackup: токен Яндекса исключён');
   ok(!JSON.stringify(ybBackup).includes(YB_TOKEN), 'buildBackup: JSON без токена Яндекса');
+
+  // Удалённая интеграция Google Диска: старые ключи в KV не ломают загрузку/сохранение.
+  await kv.set('cardminder:settings', {
+    ...(await store.getSettings()),
+    google_drive_token: 'legacy-drive-token',
+    google_refresh_token: 'legacy-refresh-token',
+    googleDrive: { id: 'legacy' },
+  });
+  const legacyState = await cardsLib.buildState();
+  ok(Boolean(legacyState && legacyState.settings), 'legacy Google-ключи в KV: buildState работает');
+  eq(legacyState.settings.google_drive_token, undefined, 'legacy Google-ключи: токен не возвращается');
+  eq(legacyState.settings.google_refresh_token, undefined, 'legacy Google-ключи: refresh не возвращается');
+  eq(legacyState.settings.googleDrive, undefined, 'legacy Google-ключи: объект не возвращается');
+  const legacySave = await cardsLib.updateSettings({ rate: 16.5 });
+  ok(Boolean(legacySave && legacySave.settings), 'legacy Google-ключи: updateSettings не падает');
+  const legacyAfter = await store.getSettings();
+  eq(legacyAfter.google_drive_token, undefined, 'legacy Google-ключи: updateSettings удалил токен');
+  eq(legacyAfter.google_refresh_token, undefined, 'legacy Google-ключи: updateSettings удалил refresh');
+  eq(legacyAfter.googleDrive, undefined, 'legacy Google-ключи: updateSettings удалил объект');
+  const legacyBackupJson = JSON.stringify(await cardsLib.buildBackup());
+  ok(!legacyBackupJson.includes('legacy-drive-token'), 'buildBackup: без legacy Google-ключей');
   await cardsLib.updateSettings({ yandex_backup_token: 'local-yandex-token' });
   const ybRestore = await cardsLib.restoreBackup(ybBackup);
   ok(!JSON.stringify(ybRestore).includes('local-yandex-token'), 'restoreBackup: ответ без токена Яндекса');
@@ -1005,12 +1015,9 @@ try {
     /default-src 'self'/.test(finalizedCsp) && /object-src 'none'/.test(finalizedCsp),
     'CSP: default-src self и object-src none',
   );
-  const oauthHtml = read('webapp/oauth-google.html');
   ok(
-    oauthHtml.includes('Content-Security-Policy') &&
-      !oauthHtml.includes("postMessage(payload, '*')") &&
-      oauthHtml.includes('postMessage(payload, window.location.origin)'),
-    'oauth-google.html: CSP и postMessage только на свой origin',
+    !/googleapis\.com|accounts\.google\.com|oauth-google/i.test(finalizedCsp),
+    'CSP: удалены домены Google Диска/OAuth',
   );
 
   const mainActivity = read('android/java/com/cardminder/app/MainActivity.java');
@@ -1392,10 +1399,9 @@ try {
       !/script-src[^;]*'unsafe-eval'/.test(auditIndexHtml),
     'index.html: CSP с object-src none и без unsafe-eval',
   );
-  const auditOauthHtml = read('webapp/oauth-google.html');
   ok(
-    /<meta\s+name="referrer"\s+content="no-referrer"/i.test(auditOauthHtml),
-    'oauth-google.html: meta referrer=no-referrer',
+    !fs.existsSync(path.join(ROOT, 'webapp/oauth-google.html')),
+    'oauth-google.html: удалённая страница отсутствует',
   );
   const auditConstants = await import('../webapp/src/constants.js');
   eq(
