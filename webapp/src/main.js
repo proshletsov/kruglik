@@ -2,6 +2,7 @@
  * Собирается esbuild'ом из webapp/src/*.js в webapp/app.js (scripts/build-app.mjs). */
 
 import {
+  APP_VERSION,
   YANDEX_OAUTH_CLIENT_ID_DEFAULT,
   YANDEX_OAUTH_REDIRECT_FALLBACK,
   DONATE_URL,
@@ -5534,7 +5535,8 @@ import {
       '<div class="section-title">' +
       (APP_MODE === 'local' ? 'ℹ️ О приложении' : 'ℹ️ О боте') +
       '</div>' +
-      '<div class="field-hint">Круглик 2.5 — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
+      // Версия приложения: 2.5.1 (отображается из APP_VERSION).
+      '<div class="field-hint">Круглик ' + esc(APP_VERSION) + ' — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (APP_MODE === 'local'
         ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'
         : ' ☁️ Telegram Mini App: бот @kruglikapp, владелец ' +
@@ -11310,7 +11312,7 @@ import {
       })
       .join('');
     const html =
-      '<div class="modal-header"><div class="modal-title">👋 Добро пожаловать в Круглик 2.5</div>' +
+      '<div class="modal-header"><div class="modal-title">👋 Добро пожаловать в Круглик ' + esc(APP_VERSION) + '</div>' +
       '<button type="button" class="modal-close" data-modal-action="close-onboarding" aria-label="Закрыть">✕</button></div>' +
       '<div class="field-hint">Ключевые возможности:</div>' +
       '<div class="rules-list">' +

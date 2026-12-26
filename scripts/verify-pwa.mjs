@@ -205,6 +205,22 @@ check('Иконки PNG (размеры и apple-touch-icon)', () => {
   return '180/192/512/512 OK';
 });
 
+check('Версия релиза 2.5.1 согласована', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert(pkg.version === '2.5.1', 'package.json version должна быть 2.5.1');
+  const lock = JSON.parse(read('package-lock.json'));
+  assert(lock.version === '2.5.1' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.1', 'package-lock.json version должна быть 2.5.1');
+  const manifest = read('android/AndroidManifest.xml');
+  assert(manifest.includes('android:versionCode="20501"') && manifest.includes('android:versionName="2.5.1"'), 'AndroidManifest.xml не обновлён до 2.5.1/20501');
+  const constants = read('webapp/src/constants.js');
+  assert(constants.includes("APP_VERSION = '2.5.1'"), 'constants.js: APP_VERSION должен быть 2.5.1');
+  const main = read('webapp/src/main.js');
+  assert(main.includes('APP_VERSION') && main.includes('Круглик'), 'main.js: экран «О приложении» должен использовать APP_VERSION');
+  const entry = read('standalone/local-backend-entry.js');
+  assert(entry.includes("version: '2.5.1'"), 'local-backend-entry.js: version должен быть 2.5.1');
+  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.1 / 20501';
+});
+
 check('SW-шаблон и PWA-регистрация', () => {
   const sw = read('webapp/sw.template.js');
   assert(sw.includes('__CACHE_VERSION__') && sw.includes('__PRECACHE__'), 'нет плейсхолдеров сборки');

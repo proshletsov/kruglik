@@ -1355,6 +1355,7 @@ test('Долг/Уведомления/Настройки: статистика �
     'Ежедневная проверка идёт в выбранное время МСК',
   );
   await expect(page.locator('body')).toContainText('О приложении');
+  await expect(page.locator('body')).toContainText('Круглик 2.5.1 —');
   await expect(page.locator('[data-action="screen-diagnostics"]')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Диагностика экрана');
   // Тап по логотипу больше не открывает скрытую диагностику.
@@ -1363,7 +1364,7 @@ test('Долг/Уведомления/Настройки: статистика �
   // Онбординг ссылается на «Настройки», а не на «Бэкап».
   await page.click('[data-action="show-onboarding"]');
   const onboarding = page.locator('#modal-root .modal');
-  await expect(onboarding).toContainText('Круглик 2.5');
+  await expect(onboarding).toContainText('Круглик 2.5.1');
   await expect(onboarding).toContainText('Умный выбор карты и кредитная карусель');
   await expect(onboarding).toContainText('Единый учёт счетов, операций и подписок');
   await expect(onboarding).toContainText('Сканер QR-чеков и архив');
