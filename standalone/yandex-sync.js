@@ -62,36 +62,90 @@ function sanitizeHostForError(host) {
   return out.trim();
 }
 
-function invalidHrefError(host) {
+const YANDEX_URL_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)[\s\S]*$/;
+function hasUnsafeUrlChars(value) {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return true;
+  }
+  return /\s/.test(value);
+}
+
+function extractHostFromAuthority(authority) {
+  let value = String(authority || '');
+  const at = value.lastIndexOf('@');
+  if (at !== -1) value = value.slice(at + 1);
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']');
+    return (end !== -1 ? value.slice(0, end + 1) : value).toLowerCase();
+  }
+  const colon = value.indexOf(':');
+  if (colon !== -1) value = value.slice(0, colon);
+  return value.toLowerCase();
+}
+
+function invalidHrefError(host, reason) {
   const safeHost = sanitizeHostForError(host);
-  return new SyncError(
-    'Яндекс Диск вернул некорректную ссылку' + (safeHost ? ' (хост: ' + safeHost + ')' : ''),
-    'INVALID_URL',
-  );
+  const safeReason = sanitizeHostForError(reason);
+  let message = 'Яндекс Диск вернул некорректную ссылку';
+  if (safeHost) message += ' (хост: ' + safeHost + ')';
+  if (safeReason) message += ': ' + safeReason;
+  return new SyncError(message, 'INVALID_URL');
 }
 
 function assertYandexHttpsUrl(href) {
   const raw = String(href == null ? '' : href).trim();
-  let url;
-  try {
-    url = new URL(raw);
-  } catch (err) {
-    throw new SyncError('Яндекс Диск вернул некорректную ссылку', 'INVALID_URL');
+  if (!raw) throw invalidHrefError('', 'пустая ссылка');
+  if (raw.length > 2048) {
+    throw invalidHrefError('', 'ссылка слишком длинная (' + raw.length + ' символов)');
   }
-  const host = url.hostname.toLowerCase();
-  if (url.protocol !== 'https:') {
-    throw invalidHrefError(host);
+  if (hasUnsafeUrlChars(raw)) {
+    throw invalidHrefError('', 'ссылка содержит пробелы или управляющие символы');
   }
-  if (url.username || url.password) {
-    throw invalidHrefError(host);
+  if (raw.includes('\\')) {
+    throw invalidHrefError('', 'ссылка содержит обратный слэш');
   }
-  if (url.port && url.port !== '443') {
-    throw invalidHrefError(host);
+  const match = YANDEX_URL_RE.exec(raw);
+  if (!match) throw invalidHrefError('', 'некорректный формат URL');
+  const scheme = match[1].toLowerCase();
+  const authority = match[2];
+  const authorityHost = extractHostFromAuthority(authority);
+  if (scheme !== 'https') {
+    throw invalidHrefError(authorityHost, 'протокол не https');
+  }
+  if (!authority) throw invalidHrefError('', 'пустой хост');
+  if (authority.includes('@')) {
+    throw invalidHrefError(authorityHost, 'ссылка содержит логин или пароль');
+  }
+  let host = authority;
+  let port = '';
+  const colon = authority.indexOf(':');
+  if (colon !== -1) {
+    if (authority.indexOf(':', colon + 1) !== -1) {
+      throw invalidHrefError(authorityHost, 'некорректный хост или порт');
+    }
+    host = authority.slice(0, colon);
+    port = authority.slice(colon + 1);
+    if (!/^\d{1,5}$/.test(port)) {
+      throw invalidHrefError(host, 'некорректный порт');
+    }
+    if (port !== '443') {
+      throw invalidHrefError(host, 'недопустимый порт: ' + port);
+    }
+  }
+  host = host.toLowerCase();
+  if (!host) throw invalidHrefError('', 'пустой хост');
+  if (isIpAddressHost(host)) {
+    throw invalidHrefError(host, 'IP-адрес не разрешён');
+  }
+  if (host.endsWith('.') || !YANDEX_HOST_LABEL_RE.test(host)) {
+    throw invalidHrefError(host, 'некорректный hostname');
   }
   if (!isAllowedYandexHost(host)) {
-    throw invalidHrefError(host);
+    throw invalidHrefError(host, 'хост не входит в allowlist Яндекса');
   }
-  return url.href;
+  // Возвращаем исходную проверенную ссылку без пересборки.
+  return raw;
 }
 
 function sleep(ms) {
@@ -206,7 +260,12 @@ async function downloadResourceInternal(token, path, fetchFn, binary, options) {
   const url = YANDEX_API_BASE + '/resources/download?path=' + encodeURIComponent(path);
   const r = await request(f, url, { method: 'GET', headers: authHeaders(token) }, token);
   const info = r.text ? JSON.parse(r.text) : {};
-  if (!info || !info.href) throw new SyncError('Яндекс Диск не вернул ссылку на скачивание', 'API');
+  if (!info || !info.href) {
+    throw new SyncError(
+      'Яндекс Диск не вернул ссылку на скачивание (статус ' + r.status + ')',
+      'API',
+    );
+  }
   const href = assertYandexHttpsUrl(info.href);
   const maxBytes = Number(options && options.maxBytes) > 0 ? Number(options.maxBytes) : 0;
   let res;
@@ -255,7 +314,12 @@ export async function uploadResource(token, path, content, fetchFn) {
     '&overwrite=true';
   const r = await request(f, url, { method: 'GET', headers: authHeaders(token) }, token);
   const info = r.text ? JSON.parse(r.text) : {};
-  if (!info || !info.href) throw new SyncError('Яндекс Диск не вернул ссылку на загрузку', 'API');
+  if (!info || !info.href) {
+    throw new SyncError(
+      'Яндекс Диск не вернул ссылку на загрузку (статус ' + r.status + ')',
+      'API',
+    );
+  }
   const href = assertYandexHttpsUrl(info.href);
   let res;
   try {

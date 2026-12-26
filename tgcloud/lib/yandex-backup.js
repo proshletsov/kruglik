@@ -118,43 +118,95 @@ function isAllowedYandexHost(host) {
   );
 }
 
-function invalidHrefError(host) {
-  const safeHost = sanitizeTextFragment(String(host || '').toLowerCase(), 120);
-  return bad(
-    'Яндекс Диск вернул некорректную ссылку' +
-      (safeHost ? ' (хост: ' + safeHost + ')' : ''),
-    'INVALID_URL',
-  );
+const YANDEX_URL_RE = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)[\s\S]*$/;
+function hasUnsafeUrlChars(value) {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return true;
+  }
+  return /\s/.test(value);
 }
 
-/** Тот же проверенный набор HTTPS-хостов Яндекса, что в standalone/yandex-sync.js. */
+function extractHostFromAuthority(authority) {
+  let value = String(authority || '');
+  const at = value.lastIndexOf('@');
+  if (at !== -1) value = value.slice(at + 1);
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']');
+    return (end !== -1 ? value.slice(0, end + 1) : value).toLowerCase();
+  }
+  const colon = value.indexOf(':');
+  if (colon !== -1) value = value.slice(0, colon);
+  return value.toLowerCase();
+}
+
+function invalidHrefError(host, reason) {
+  const safeHost = sanitizeTextFragment(String(host || '').toLowerCase(), 120);
+  const safeReason = sanitizeTextFragment(String(reason || ''), 120);
+  let message = 'Яндекс Диск вернул некорректную ссылку';
+  if (safeHost) message += ' (хост: ' + safeHost + ')';
+  if (safeReason) message += ': ' + safeReason;
+  return bad(message, 'INVALID_URL');
+}
+
+/**
+ * Тот же проверенный набор HTTPS-хостов Яндекса, что в standalone/yandex-sync.js.
+ * В рантайме tgcloud нет глобального URL/URLSearchParams, поэтому разбираем
+ * ссылку вручную и проверяем authority по строгому allowlist.
+ */
 export function assertYandexHttpsUrl(href) {
   const raw = typeof href === 'string' ? href.trim() : '';
-  if (!raw || raw.length > MAX_YANDEX_HREF_LENGTH) {
-    throw bad('Яндекс Диск вернул некорректную ссылку', 'INVALID_URL');
+  if (!raw) throw invalidHrefError('', 'пустая ссылка');
+  if (raw.length > MAX_YANDEX_HREF_LENGTH) {
+    throw invalidHrefError('', 'ссылка слишком длинная (' + raw.length + ' символов)');
   }
-  let url;
-  try {
-    url = new URL(raw);
-  } catch (err) {
-    throw bad('Яндекс Диск вернул некорректную ссылку', 'INVALID_URL');
+  if (hasUnsafeUrlChars(raw)) {
+    throw invalidHrefError('', 'ссылка содержит пробелы или управляющие символы');
   }
-  const host = url.hostname.toLowerCase();
-  if (url.protocol !== 'https:') {
-    throw invalidHrefError(host);
+  if (raw.includes('\\')) {
+    throw invalidHrefError('', 'ссылка содержит обратный слэш');
   }
-  if (url.username || url.password) {
-    throw invalidHrefError(host);
+  const match = YANDEX_URL_RE.exec(raw);
+  if (!match) throw invalidHrefError('', 'некорректный формат URL');
+  const scheme = match[1].toLowerCase();
+  const authority = match[2];
+  const authorityHost = extractHostFromAuthority(authority);
+  if (scheme !== 'https') {
+    throw invalidHrefError(authorityHost, 'протокол не https');
   }
-  // new URL обычно нормализует :443 для https, но платформенный URL может
-  // сохранить порт явно — разрешаем пустой порт и 443, остальные запрещаем.
-  if (url.port && url.port !== '443') {
-    throw invalidHrefError(host);
+  if (!authority) throw invalidHrefError('', 'пустой хост');
+  if (authority.includes('@')) {
+    throw invalidHrefError(authorityHost, 'ссылка содержит логин или пароль');
+  }
+  let host = authority;
+  let port = '';
+  const colon = authority.indexOf(':');
+  if (colon !== -1) {
+    if (authority.indexOf(':', colon + 1) !== -1) {
+      throw invalidHrefError(authorityHost, 'некорректный хост или порт');
+    }
+    host = authority.slice(0, colon);
+    port = authority.slice(colon + 1);
+    if (!/^\d{1,5}$/.test(port)) {
+      throw invalidHrefError(host, 'некорректный порт');
+    }
+    if (port !== '443') {
+      throw invalidHrefError(host, 'недопустимый порт: ' + port);
+    }
+  }
+  host = host.toLowerCase();
+  if (!host) throw invalidHrefError('', 'пустой хост');
+  if (isIpAddressHost(host)) {
+    throw invalidHrefError(host, 'IP-адрес не разрешён');
+  }
+  if (host.endsWith('.') || !YANDEX_HOST_LABEL_RE.test(host)) {
+    throw invalidHrefError(host, 'некорректный hostname');
   }
   if (!isAllowedYandexHost(host)) {
-    throw invalidHrefError(host);
+    throw invalidHrefError(host, 'хост не входит в allowlist Яндекса');
   }
-  return url.href;
+  // Возвращаем исходную проверенную ссылку без пересборки.
+  return raw;
 }
 
 function validateToken(token) {
@@ -259,14 +311,34 @@ export async function uploadBackupToYandex(token, jsonText, fetchFn) {
     method: 'GET',
     headers: { Authorization: 'OAuth ' + trimmed, Accept: 'application/json' },
   });
+  let metaText = '';
+  try {
+    metaText = (await metaRes.text()) || '';
+  } catch (err) {
+    metaText = '';
+  }
   let meta = null;
   try {
-    meta = JSON.parse((await metaRes.text()) || '{}');
+    meta = JSON.parse(metaText || '{}');
   } catch (err) {
     meta = null;
   }
-  if (!meta || typeof meta.href !== 'string' || !meta.href) {
-    throw bad('Яндекс Диск не вернул ссылку на загрузку', 'YANDEX_API_BAD_RESPONSE');
+  const metaStatus = Number(metaRes && metaRes.status) || 0;
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
+    throw bad(
+      'Яндекс Диск вернул некорректный ответ на запрос загрузки' +
+        (metaStatus ? ' (статус ' + metaStatus + ')' : '') +
+        ': не удалось разобрать JSON',
+      'YANDEX_API_BAD_RESPONSE',
+    );
+  }
+  if (typeof meta.href !== 'string' || !meta.href) {
+    throw bad(
+      'Яндекс Диск не вернул ссылку на загрузку' +
+        (metaStatus ? ' (статус ' + metaStatus + ')' : '') +
+        ' — проверьте права приложения cloud_api:disk.app_folder',
+      'YANDEX_API_BAD_RESPONSE',
+    );
   }
   const href = assertYandexHttpsUrl(meta.href);
   const method = String(meta.method || 'PUT').toUpperCase() === 'POST' ? 'POST' : 'PUT';

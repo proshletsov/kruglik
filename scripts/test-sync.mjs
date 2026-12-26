@@ -858,6 +858,34 @@ async function main() {
   ok(!hostErrText.includes('/upload-target') && !hostErrText.includes('secret-path'), 'href: ошибка без пути и query');
   ok(!hostErrText.includes('upload_token') && !hostErrText.includes('secret-token-123'), 'href: ошибка без upload_token и секрета');
 
+  // Рантайм tgcloud не предоставляет глобальный URL: валидация не должна от него зависеть.
+  const savedGlobalUrl = globalThis.URL;
+  const runtimeHref = 'https://uploader732ogdcei.disk.yandex.net:443/upload-target/abc?sign=1';
+  try {
+    globalThis.URL = undefined;
+    eq(
+      yandexBackup.assertYandexHttpsUrl(runtimeHref),
+      runtimeHref,
+      'href: реальная ссылка uploader*.disk.yandex.net:443 проходит без global URL (рантайм tgcloud)',
+    );
+  } finally {
+    globalThis.URL = savedGlobalUrl;
+  }
+  const longHrefErr = await Promise.resolve()
+    .then(() =>
+      yandexBackup.assertYandexHttpsUrl(
+        'https://uploader1.disk.yandex.net/' + 'a'.repeat(3000),
+      ),
+    )
+    .then(() => null, (err) => err);
+  eq(errCode(longHrefErr), 'INVALID_URL', 'href: слишком длинная ссылка отклонена');
+  ok(
+    String((longHrefErr && (longHrefErr.description || longHrefErr.message)) || '').includes(
+      'слишком длинная',
+    ),
+    'href: ошибка длинной ссылки содержит причину',
+  );
+
   // 409 Conflict при создании app:/backups игнорируется, реальный href :443 принимается.
   const realHref = 'https://uploader15g.disk.yandex.net:443/upload-target/real?sign=xyz';
   const folderRaceCalls = [];
@@ -892,6 +920,51 @@ async function main() {
     folderRaceCalls[2].host,
     'uploader15g.disk.yandex.net',
     'upload: принят динамический шард uploader15g.disk.yandex.net с :443',
+  );
+
+  const noHrefErr = await yandexBackup
+    .uploadBackupToYandex(SERVER_TOKEN, '{"cards":[]}', async (url, options = {}) => {
+      const method = String(options.method || 'GET').toUpperCase();
+      if (String(url).includes('/v1/disk/resources?') && method === 'PUT') {
+        return response(201, {});
+      }
+      if (String(url).includes('/v1/disk/resources/upload?') && method === 'GET') {
+        return response(200, { method: 'PUT' });
+      }
+      return response(404, {});
+    })
+    .then(() => null, (err) => err);
+  eq(
+    errCode(noHrefErr),
+    'YANDEX_API_BAD_RESPONSE',
+    'upload: ответ Яндекса без href даёт YANDEX_API_BAD_RESPONSE',
+  );
+  const noHrefText = String((noHrefErr && (noHrefErr.description || noHrefErr.message)) || '');
+  ok(
+    noHrefText.includes('не вернул ссылку') && noHrefText.includes('200'),
+    'upload: ошибка без href содержит статус ответа',
+  );
+  const badJsonErr = await yandexBackup
+    .uploadBackupToYandex(SERVER_TOKEN, '{"cards":[]}', async (url, options = {}) => {
+      const method = String(options.method || 'GET').toUpperCase();
+      if (String(url).includes('/v1/disk/resources?') && method === 'PUT') {
+        return response(201, {});
+      }
+      if (String(url).includes('/v1/disk/resources/upload?') && method === 'GET') {
+        return response(200, 'not-a-json');
+      }
+      return response(404, {});
+    })
+    .then(() => null, (err) => err);
+  eq(
+    errCode(badJsonErr),
+    'YANDEX_API_BAD_RESPONSE',
+    'upload: некорректный JSON ответа Яндекса даёт YANDEX_API_BAD_RESPONSE',
+  );
+  const badJsonText = String((badJsonErr && (badJsonErr.description || badJsonErr.message)) || '');
+  ok(
+    badJsonText.includes('не удалось разобрать JSON') && badJsonText.includes('200'),
+    'upload: ошибка некорректного JSON содержит статус и причину',
   );
 
   async function uploadErrorForStatus(status) {
