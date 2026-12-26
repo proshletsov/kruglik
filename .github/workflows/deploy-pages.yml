@@ -1,4 +1,4 @@
-name: Deploy CardMinder PWA to GitHub Pages
+name: Deploy Круглик PWA to GitHub Pages
 
 on:
   push:

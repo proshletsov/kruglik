@@ -1,4 +1,4 @@
-// Слой хранения CardMinder в Telegram Serverless KV.
+// Слой хранения Круглик в Telegram Serverless KV.
 // Карты: cardminder:cards
 // Настройки: cardminder:settings
 // Счета: cardminder:accounts

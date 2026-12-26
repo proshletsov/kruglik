@@ -1,4 +1,4 @@
-// Проверка сборки PWA CardMinder: относительные пути, подпапка Pages,
+// Проверка сборки PWA Круглик: относительные пути, подпапка Pages,
 // версия кэша SW на каждую сборку, precache, иконки, offline-бандл.
 // Запуск: node scripts/test-pwa.mjs
 
@@ -141,13 +141,13 @@ try {
   ok(appJs.includes("APP_MODE = 'local'") && appJs.includes('ensureLocalBackend'), 'app.js не умеет включать локальный режим PWA (lazy backend)');
   ok(appJs.includes('CARDMINDER_PWA') && appJs.includes('CARDMINDER_BACKEND_URL'), 'app.js не определяет PWA-режим/URL backend');
   ok(appJs.includes('is-tg-miniapp') && appJs.includes('applyTelegramMiniAppUi') && appJs.includes('BackButton'), 'app.js: нет Telegram Mini App окружения');
-  ok(appJs.includes('text/plain') && appJs.includes('CardMinder: приближается плановая дата платежа'), 'app.js: нет обезличенной отправки уведомлений');
+  ok(appJs.includes('text/plain') && appJs.includes('Круглик: приближается плановая дата платежа'), 'app.js: нет обезличенной отправки уведомлений');
   ok(appJs.includes('navigator.share') && appJs.includes('navigator.canShare'), 'app.js не использует Web Share API');
   ok(appJs.includes('await deliverFile') && appJs.includes('openFileShareModal'), 'app.js не имеет fallback-доставки файлов');
   ok(
     appJs.includes('shareBackupFile') &&
       appJs.includes('new File([jsonString], filename, { type: \'application/json\' })') &&
-      appJs.includes("title: 'CardMinder Backup'"),
+      appJs.includes("title: 'Круглик Backup'"),
     'app.js: нет shareBackupFile для Файлы / iCloud',
   );
   ok(
@@ -257,8 +257,8 @@ try {
   ok(navBlock && !navBlock.includes('return Response.error'), 'sw.js: handleNavigate не должен возвращать Response.error()');
 
   /* 4b. Симуляция Service Worker: install → activate → офлайн-запуск */
-  const SW_URL = 'https://proshletsov.github.io/cardminder/sw.js';
-  const SCOPE = 'https://proshletsov.github.io/cardminder/';
+  const SW_URL = 'https://proshletsov.github.io/kruglik/sw.js';
+  const SCOPE = 'https://proshletsov.github.io/kruglik/';
   function resolveUrl(input) {
     if (input && typeof input === 'object' && input.url) return input.url;
     return new URL(String(input), SW_URL).href;
@@ -362,8 +362,8 @@ try {
       const u = new URL(req.url);
       if (u.origin !== 'https://proshletsov.github.io') throw new TypeError('Failed to fetch');
       let pathname = u.pathname;
-      if (pathname === '/cardminder/' || pathname === '/cardminder') pathname = '/cardminder/index.html';
-      const rel = pathname.startsWith('/cardminder/') ? pathname.slice('/cardminder/'.length) : '';
+      if (pathname === '/kruglik/' || pathname === '/kruglik') pathname = '/kruglik/index.html';
+      const rel = pathname.startsWith('/kruglik/') ? pathname.slice('/kruglik/'.length) : '';
       if (missing.includes(rel)) return new FakeResponse('not found', { status: 404 });
       const full = path.join(outA, rel);
       if (!rel || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
@@ -471,7 +471,7 @@ try {
   // Офлайн: cold-launch с экрана «Домой» и все ассеты из кэша.
   env.setOnline(false);
   const navRoot = await env.fetch(SCOPE, { mode: 'navigate', destination: 'document' });
-  ok(navRoot && navRoot.status === 200 && navRoot.body.includes('CARDMINDER_PWA'), 'SW офлайн: /cardminder/ не открывается из кэша');
+  ok(navRoot && navRoot.status === 200 && navRoot.body.includes('CARDMINDER_PWA'), 'SW офлайн: /kruglik/ не открывается из кэша');
   const navIndex = await env.fetch(SCOPE + 'index.html', { mode: 'navigate', destination: 'document' });
   ok(navIndex && navIndex.status === 200 && navIndex.body.includes('CARDMINDER_PWA'), 'SW офлайн: /index.html не открывается из кэша');
   const navQuery = await env.fetch(SCOPE + '?source=pwa', { mode: 'navigate', destination: 'document' });
@@ -498,7 +498,7 @@ try {
         ? new FakeResponse('<html>redirect</html>', {
             status: 200,
             redirected: true,
-            url: 'https://proshletsov.github.io/cardminder/login',
+            url: 'https://proshletsov.github.io/kruglik/login',
           })
         : undefined,
   });
@@ -599,7 +599,7 @@ try {
   ok(appJs.includes('yandex-logout') && appJs.includes('logoutYandexFromUi') && appJs.includes('Выйти из аккаунта Яндекса'), 'app.js: нет кнопки выхода из аккаунта Яндекса');
   ok(appJs.includes('await syncLocalNotifications();'), 'app.js не пересчитывает уведомления после синхронизации');
   ok(appJs.includes('vault-forgot') && appJs.includes('showVaultRecoveryScreen') && appJs.includes('vault-reset-do'), 'app.js: нет сброса сейфа с экрана блокировки');
-  ok(appJs.includes('logout-cardminder') && appJs.includes('openLogoutCardMinderModal') && appJs.includes('performLogoutCardMinder'), 'app.js: нет выхода из CardMinder для смены пользователя');
+  ok(appJs.includes('logout-cardminder') && appJs.includes('openLogoutKruglikModal') && appJs.includes('performLogoutKruglik'), 'app.js: нет выхода из Круглика для смены пользователя');
   ok(appJs.includes('changePassphraseWithCurrentKey') && appJs.includes('vault-set-new-submit'), 'app.js: нет смены фразы без старой');
   ok(
     appJs.includes('renderPaymentsViewSwitch') &&
@@ -687,7 +687,7 @@ try {
     'app.js: нет openDonateLink/ссылки поддержки или fallback-веток',
   );
   ok(
-    appJs.includes('Поддержать развитие CardMinder') &&
+    appJs.includes('Поддержать развитие Круглика') &&
       appJs.includes('Приложение полностью бесплатное. Добровольный донат помогает развивать проект.') &&
       appJs.includes('data-action="open-donate"') &&
       appJs.includes('>Поддержать</button>'),

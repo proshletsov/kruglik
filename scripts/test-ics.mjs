@@ -1,4 +1,4 @@
-// Тесты генерации .ics CardMinder: события, напоминания VALARM (iOS Календарь),
+// Тесты генерации .ics Круглик: события, напоминания VALARM (iOS Календарь),
 // время МСК → UTC, экранирование и перенос строк.
 // Запуск: node scripts/test-ics.mjs
 
@@ -61,7 +61,7 @@ const ics = buildIcs(events, '2026-12-23');
 
 ok(ics.startsWith('BEGIN:VCALENDAR\r\n'), 'VCALENDAR начинается с CRLF');
 ok(ics.endsWith('END:VCALENDAR\r\n'), 'VCALENDAR завершается CRLF');
-ok(ics.includes('PRODID:-//CardMinder//CardMinder//RU'), 'PRODID CardMinder');
+ok(ics.includes('PRODID:-//Круглик//Круглик//RU'), 'PRODID Круглик');
 ok(ics.includes('X-WR-TIMEZONE:Europe/Moscow'), 'таймзона Europe/Moscow');
 eq((ics.match(/BEGIN:VEVENT/g) || []).length, events.length, 'число VEVENT');
 eq((ics.match(/END:VEVENT/g) || []).length, events.length, 'закрытые VEVENT');
@@ -136,12 +136,12 @@ ok(
 eq(filterIcsEvents(mixed, 'all').length, 4, 'filterIcsEvents: всё вместе');
 eq(filterIcsEvents(mixed, 'all') !== mixed, true, 'filterIcsEvents: новый массив');
 const cardsIcs = buildIcs(cardsOnly, '2026-12-23', icsCalendarName('cards'));
-ok(cardsIcs.includes('X-WR-CALNAME:CardMinder — карты'), 'ICS cards: имя календаря');
+ok(cardsIcs.includes('X-WR-CALNAME:Круглик — карты'), 'ICS cards: имя календаря');
 ok(cardsIcs.includes('Альфа') && !cardsIcs.includes('Яндекс Плюс'), 'ICS cards: без подписок');
 const subsIcs = buildIcs(subsOnly, '2026-12-23', icsCalendarName('subscriptions'));
-ok(subsIcs.includes('X-WR-CALNAME:CardMinder — подписки'), 'ICS subscriptions: имя календаря');
+ok(subsIcs.includes('X-WR-CALNAME:Круглик — подписки'), 'ICS subscriptions: имя календаря');
 ok(subsIcs.includes('Яндекс Плюс') && subsIcs.includes('Пробный сервис'), 'ICS subscriptions: подписки на месте');
 ok(!subsIcs.includes('Т-Банк') && !subsIcs.includes('Альфа'), 'ICS subscriptions: без карт');
-eq(icsCalendarName('all'), 'CardMinder — уведомления', 'ICS all: имя календаря');
+eq(icsCalendarName('all'), 'Круглик — уведомления', 'ICS all: имя календаря');
 
 console.log(`ALL ICS TESTS PASSED (${checks} assertions)`);

@@ -102,7 +102,7 @@ export async function sendCronErrorAlert(taskName, err) {
     await api.sendMessage({
       chat_id: OWNER_ID,
       text: [
-        `⚠️ <b>CardMinder: ошибка задачи ${escapeHtml(taskName)}</b>`,
+        `⚠️ <b>Круглик: ошибка задачи ${escapeHtml(taskName)}</b>`,
         `<code>${escapeHtml(msg)}</code>`,
         `Время: ${formatMskDateTime(at)}`,
       ].join('\n'),
@@ -228,7 +228,7 @@ export function buildMinPaymentText(card) {
 export function buildMonthlyReportText(state) {
   const s = state.savings;
   const lines = [
-    '📊 <b>Ежемесячный отчёт CardMinder</b>',
+    '📊 <b>Ежемесячный отчёт Круглик</b>',
     `Дата: ${formatDateRu(state.today)}`,
     '',
     `Общий долг в работе: <b>${formatMoney(state.totals.total)}</b>`,
@@ -424,7 +424,7 @@ export async function runDailyNotifications() {
   for (let ci = 0; ci < chunks.length; ci++) {
     const chunk = chunks[ci];
     const header =
-      `🔔 <b>CardMinder — уведомления на ${formatDateRu(today)}</b>` +
+      `🔔 <b>Круглик — уведомления на ${formatDateRu(today)}</b>` +
       (chunks.length > 1 ? ` (${ci + 1}/${chunks.length})` : '');
     const body = chunk.map((ev) => ev.text).join('\n\n———\n\n');
     const text = `${header}\n\n${body}`;

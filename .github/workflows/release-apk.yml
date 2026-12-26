@@ -1,4 +1,4 @@
-name: Build and publish CardMinder APK
+name: Build and publish Круглик APK
 
 on:
   push:
@@ -102,8 +102,8 @@ jobs:
 
       - name: Verify APK version
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging dist/CardMinder.apk | grep -E '^package:'
-          sha256sum dist/CardMinder.apk > dist/CardMinder.apk.sha256
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging dist/Kruglik.apk | grep -E '^package:'
+          sha256sum dist/Kruglik.apk > dist/Kruglik.apk.sha256
 
       - name: Publish GitHub Release asset
         env:
@@ -112,7 +112,7 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "CardMinder $VERSION_NAME" --generate-notes
+            gh release create "$TAG" --title "Круглик $VERSION_NAME" --generate-notes
           fi
-          gh release upload "$TAG" dist/CardMinder.apk dist/CardMinder.apk.sha256 --clobber
+          gh release upload "$TAG" dist/Kruglik.apk dist/Kruglik.apk.sha256 --clobber
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) — \(.size) байт"'

@@ -79,7 +79,7 @@ public class LocalNotificationScheduler {
             if (id == 0 || at <= now + 1000L) continue;
             Intent intent = new Intent(context, LocalNotificationReceiver.class).setAction(ACTION_LOCAL);
             intent.putExtra("id", id);
-            intent.putExtra("title", item.optString("title", "CardMinder"));
+            intent.putExtra("title", item.optString("title", "Круглик"));
             intent.putExtra("body", item.optString("body", ""));
             PendingIntent pi = PendingIntent.getBroadcast(
                     context,
@@ -124,7 +124,7 @@ public class LocalNotificationScheduler {
             return;
         }
         PollScheduler.ensureChannel(context);
-        String safeTitle = title == null || title.trim().isEmpty() ? "CardMinder" : title.trim();
+        String safeTitle = title == null || title.trim().isEmpty() ? "Круглик" : title.trim();
         String safeBody = body == null ? "" : body.trim();
         String shortText = safeBody.length() > 160 ? safeBody.substring(0, 160) + "…" : safeBody;
 
@@ -157,6 +157,6 @@ public class LocalNotificationScheduler {
         int id = prefs.getInt(KEY_NEXT_ID, 900000) + 1;
         if (id > 999999) id = 900001;
         prefs.edit().putInt(KEY_NEXT_ID, id).apply();
-        showNotification(app, id, "CardMinder", text);
+        showNotification(app, id, "Круглик", text);
     }
 }

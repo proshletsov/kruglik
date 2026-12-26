@@ -14,7 +14,7 @@ import { GoogleOAuthError, handleGoogleOAuthAction } from '../lib/google-oauth.j
 
 const ALLOWED_REDIRECT_URIS = [
   GOOGLE_OAUTH_REDIRECT_URI,
-  'https://proshletsov.github.io/cardminder/',
+  'https://proshletsov.github.io/kruglik/',
 ].filter(Boolean);
 
 export async function handleGoogleOAuthRequest(rawInput, options = {}) {

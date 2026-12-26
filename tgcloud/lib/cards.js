@@ -1,4 +1,4 @@
-// Бизнес-логика CardMinder: 6 типов правил, расчёт дедлайнов, погашения,
+// Бизнес-логика Круглик: 6 типов правил, расчёт дедлайнов, погашения,
 // итоги по долгам и доходности, экспорт/импорт.
 
 import { api, InputFile, EndpointError } from 'sdk';
@@ -3549,7 +3549,7 @@ export async function sendBackupToChat(chatId = OWNER_ID) {
     msg = await api.sendDocument({
       chat_id: chatId,
       document: new InputFile(utf8Encode(json), filename, { type: 'application/json' }),
-      caption: `💾 Бэкап CardMinder: карт — ${backup.cards.length}, счетов — ${backup.accounts.length}, операций — ${backup.transactions.length}, история — ${backup.history.length}, месяцев доходности — ${backup.savings_history.length}`,
+      caption: `💾 Бэкап Круглик: карт — ${backup.cards.length}, счетов — ${backup.accounts.length}, операций — ${backup.transactions.length}, история — ${backup.history.length}, месяцев доходности — ${backup.savings_history.length}`,
     });
   } catch (err) {
     await mutateSettings((current) => ({
@@ -3877,7 +3877,7 @@ export async function sendTestNotification() {
   const state = await buildState();
   const nearest = state.cards.filter((c) => c.active && c.due_date_effective).slice(0, 3);
   const lines = [
-    '🔔 <b>Тестовое уведомление CardMinder</b>',
+    '🔔 <b>Тестовое уведомление Круглик</b>',
     '',
     `Общий долг: <b>${formatMoney(state.totals.total)}</b>`,
   ];

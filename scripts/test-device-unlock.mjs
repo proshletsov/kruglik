@@ -1,4 +1,4 @@
-// Тесты быстрой разблокировки сейфа CardMinder на устройстве:
+// Тесты быстрой разблокировки сейфа Круглик на устройстве:
 // IndexedDB fallback (неизвлекаемый ключ), WebAuthn PRF (mock) и Android Keystore (mock моста).
 // Запуск: node scripts/test-device-unlock.mjs
 

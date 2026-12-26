@@ -1,4 +1,4 @@
-// Быстрая разблокировка сейфа CardMinder на устройстве.
+// Быстрая разблокировка сейфа Круглик на устройстве.
 // Android: обёртка мастер-ключа в Android Keystore (через нативный мост).
 // iPhone PWA: WebAuthn PRF (Face ID / Touch ID) с fallback на неизвлекаемый
 // CryptoKey в IndexedDB. Если ничего не доступно — работает ввод парольной фразы.
@@ -327,11 +327,11 @@ async function enableWebAuthn(rawKey) {
     const cred = await navigator.credentials.create({
       publicKey: {
         challenge: randomBytes(32),
-        rp: { name: 'CardMinder', id: String(location.hostname) },
+        rp: { name: 'Круглик', id: String(location.hostname) },
         user: {
           id: userId,
           name: 'cardminder-' + bytesToBase64(userId).slice(0, 8),
-          displayName: 'CardMinder',
+          displayName: 'Круглик',
         },
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },

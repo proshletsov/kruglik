@@ -1,4 +1,4 @@
-// Серверная автовыгрузка JSON-бэкапа CardMinder на Яндекс Диск.
+// Серверная автовыгрузка JSON-бэкапа Круглик на Яндекс Диск.
 // Файл: app:/backups/cardminder-tg-sync.json (виден в Приложения/CardMinder/backups/).
 // Токен берётся из настроек владельца (KV), передаётся только в заголовке
 // Authorization: OAuth <token> к cloud-api.yandex.net, не логируется и не

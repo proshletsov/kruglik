@@ -20,7 +20,7 @@ function errCode(err) {
 
 const FAKE_ID = 'test-client-id.apps.googleusercontent.com';
 const FAKE_SECRET = 'GOC' + 'SPX-TEST-FAKE-SECRET-FOR-UNIT-TESTS';
-const REDIRECT = 'https://proshletsov.github.io/cardminder/oauth-google.html';
+const REDIRECT = 'https://proshletsov.github.io/kruglik/oauth-google.html';
 
 function jsonResponse(status, payload) {
   const text = typeof payload === 'string' ? payload : JSON.stringify(payload);

@@ -1,6 +1,6 @@
 ---
 name: 🐞 Сообщение об ошибке
-about: Расскажите о проблеме в CardMinder (PWA, Telegram Mini App или Android APK)
+about: Расскажите о проблеме в Круглике (PWA, Telegram Mini App или Android APK)
 title: "[Bug] "
 labels: bug
 assignees: ''

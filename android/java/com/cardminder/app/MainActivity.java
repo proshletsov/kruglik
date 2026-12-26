@@ -220,7 +220,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 Intent intent = km.createConfirmDeviceCredentialIntent(
-                        "CardMinder", "Подтвердите личность для быстрого входа");
+                        "Круглик", "Подтвердите личность для быстрого входа");
                 if (intent == null) {
                     deliverVaultKeyAuth(id, "");
                     return;

@@ -1,4 +1,4 @@
-// Тесты шифрования CardMinder: формат cardminder-vault-v1, WebCrypto,
+// Тесты шифрования Круглик: формат cardminder-vault-v1, WebCrypto,
 // интеграция с офлайн-бэкендом, миграция legacy и смена парольной фразы.
 // Запуск: node scripts/test-vault.mjs
 

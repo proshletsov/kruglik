@@ -1,4 +1,4 @@
-// Service Worker CardMinder PWA.
+// Service Worker Круглик PWA.
 // Шаблон: scripts/build-pwa.mjs подставляет версию сборки и список precache.
 // Все URL относительные, чтобы работать в подпапке GitHub Pages /<repo>/.
 // Офлайн-запуск на iPhone: navigation и статика отдаются cache-first из полного precache.
@@ -112,7 +112,7 @@ async function handleNavigate(req) {
   if (networkResponse && !networkResponse.redirected) return networkResponse;
   // Крайний случай (кэш пуст): отдаём безопасную HTML-заглушку вместо сетевой ошибки.
   return new Response(
-    '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CardMinder</title></head><body><p>CardMinder: нет сети и сохранённой копии. Откройте приложение один раз с интернетом.</p></body></html>',
+    '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Круглик</title></head><body><p>Круглик: нет сети и сохранённой копии. Откройте приложение один раз с интернетом.</p></body></html>',
     { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   );
 }

@@ -1,6 +1,6 @@
 ---
 name: ✨ Предложение функции
-about: Предложите улучшение или новую возможность для CardMinder
+about: Предложите улучшение или новую возможность для Круглика
 title: "[Feature] "
 labels: enhancement
 assignees: ''

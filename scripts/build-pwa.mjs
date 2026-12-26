@@ -1,4 +1,4 @@
-// Сборка статической PWA CardMinder для GitHub Pages (подпапка /<repo>/).
+// Сборка статической PWA Круглик для GitHub Pages (подпапка /<repo>/).
 // Запуск: node scripts/build-pwa.mjs [--out dist-pwa] [--version <id>]
 // Всё использует относительные пути ./ — manifest, иконки, SW, скрипты.
 // При каждой сборке версия кэша SW уникальна (commit/timestamp или --version).
@@ -127,7 +127,7 @@ function transformIndexHtml(html, assets) {
       '    <meta name="apple-mobile-web-app-capable" content="yes" />',
       '    <meta name="mobile-web-app-capable" content="yes" />',
       '    <meta name="apple-mobile-web-app-status-bar-style" content="black" />',
-      '    <meta name="apple-mobile-web-app-title" content="CardMinder" />',
+      '    <meta name="apple-mobile-web-app-title" content="Круглик" />',
       '    <meta name="cardminder-version" content="' + version + '" />',
     ].join('\n');
     out = out.replace(/\s*<\/head>/, `\n${pwaHead}\n  </head>`);

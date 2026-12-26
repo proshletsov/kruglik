@@ -1,4 +1,4 @@
-# Участие в разработке CardMinder
+# Участие в разработке Круглик
 
 Спасибо за интерес к проекту! Мы рады исправлениям ошибок, улучшениям интерфейса, документации и новым идеям. Перед началом работы ознакомьтесь с [Кодексом поведения](CODE_OF_CONDUCT.md) и [Политикой безопасности](SECURITY.md).
 
@@ -22,7 +22,7 @@
 5. Запустите проверки из раздела ниже и приложите результаты в Pull Request.
 6. Заполните [шаблон Pull Request](.github/PULL_REQUEST_TEMPLATE.md) и опишите, что и зачем изменено.
 
-Для ошибок и идей используйте [шаблоны Issue](.github/ISSUE_TEMPLATE/). Об уязвимостях сообщайте приватно через [GitHub Security Advisories](https://github.com/proshletsov/cardminder/security/advisories/new), подробности — в [SECURITY.md](SECURITY.md).
+Для ошибок и идей используйте [шаблоны Issue](.github/ISSUE_TEMPLATE/). Об уязвимостях сообщайте приватно через [GitHub Security Advisories](https://github.com/proshletsov/kruglik/security/advisories/new), подробности — в [SECURITY.md](SECURITY.md).
 
 ## Обязательные проверки перед отправкой
 
@@ -41,7 +41,7 @@ npm run test:e2e   # E2E Playwright (сам пересобирает dist-pwa)
 npm run build:app       # пересборка webapp/app.js и webapp/style.min.css
 npm run build:bundle    # офлайн-бандл backend.bundle.js
 npm run build:pwa       # сборка dist-pwa/
-npm run apk             # сборка dist/CardMinder.apk
+npm run apk             # сборка dist/Kruglik.apk
 node scripts/test-money.mjs     # точечный unit-тест бухгалтерии
 node scripts/test-security.mjs  # проверки ИБ и экранирования
 ```

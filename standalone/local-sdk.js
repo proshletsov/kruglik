@@ -1942,7 +1942,7 @@ export const api = {
     const b = bridge();
     if (b && typeof b.notifyNow === 'function') {
       try {
-        b.notifyNow(plain || 'CardMinder');
+        b.notifyNow(plain || 'Круглик');
       } catch (err) {
         /* noop */
       }

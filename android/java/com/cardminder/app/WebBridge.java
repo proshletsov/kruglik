@@ -204,7 +204,7 @@ public class WebBridge {
             ContentValues values = new ContentValues();
             values.put(MediaStore.Downloads.DISPLAY_NAME, safe);
             values.put(MediaStore.Downloads.MIME_TYPE, type);
-            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/CardMinder");
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Круглик");
 
             Uri uri = activity.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (uri == null) {
@@ -218,7 +218,7 @@ public class WebBridge {
                 os.flush();
             }
 
-            final String message = "Сохранено в Загрузки/CardMinder/" + safe;
+            final String message = "Сохранено в Загрузки/Круглик/" + safe;
             toast(message);
             if (type.equals("text/calendar")) {
                 new Handler(Looper.getMainLooper()).post(() -> {

@@ -1,11 +1,11 @@
-# CardMinder
+# Круглик (ранее CardMinder)
 
-CardMinder — учёт беспроцентных периодов кредитных карт и «кредитной карусели», накопительных счетов (Кубышек), рассрочек, регулярных подписок и QR-чеков, а также финансовый трекер: счета, операции и переводы, доходы/расходы по категориям, аналитика и помесячная история. Доступен как Telegram Mini App, офлайн PWA и Android APK.
+Круглик (ранее CardMinder) — учёт беспроцентных периодов кредитных карт и «кредитной карусели», накопительных счетов (Кубышек), рассрочек, регулярных подписок и QR-чеков, а также финансовый трекер: счета, операции и переводы, доходы/расходы по категориям, аналитика и помесячная история. Доступен как Telegram Mini App, офлайн PWA и Android APK.
 
 Приложение работает **без собственного сервера**: данные хранятся на устройстве в зашифрованном сейфе. Облачный `tgcloud` используется для Telegram Mini App — проверки `initData`, облачного профиля в KV, нейтральных напоминаний, stateless-прокси Google OAuth и опциональной серверной выгрузки JSON-бэкапа на Яндекс Диск; зашифрованный сейф PWA/APK через него не проходит.
 
-- **Android APK** — WebView + общее JS-ядро и офлайн-бэкенд (`backend.bundle.js`), локальные уведомления через `AlarmManager`. Актуальный APK публикуется в [GitHub Releases](https://github.com/proshletsov/cardminder/releases/latest) (последний релиз — `v2.5`).
-- **PWA для iPhone** — та же статическая сборка `webapp/`, публикуется на GitHub Pages: `https://proshletsov.github.io/cardminder/`.
+- **Android APK** — WebView + общее JS-ядро и офлайн-бэкенд (`backend.bundle.js`), локальные уведомления через `AlarmManager`. Актуальный APK публикуется в [GitHub Releases](https://github.com/proshletsov/kruglik/releases/latest) (последний релиз — `v2.5`).
+- **PWA для iPhone** — та же статическая сборка `webapp/`, публикуется на GitHub Pages: `https://proshletsov.github.io/kruglik/`.
 - **Telegram Mini App** — открывается из бота, проверяет подпись `initData`; напоминания приходят в Telegram без токенов и Chat ID на устройстве.
 - **Хранение и синхронизация** — локальный зашифрованный сейф (`cardminder-vault-v1`), синхронизация с Яндекс Диском и Google Диском (скрытая папка `appDataFolder`). В Telegram Mini App в «Настройки → Синхронизация и бэкапы» выбирается режим: «Облако Telegram + бэкапы в чат» (по умолчанию) или «Облако Telegram + автовыгрузка на Яндекс Диск» — серверная выгрузка JSON-бэкапа в `app:/backups/cardminder-tg-sync.json` по кнопке и в задачах `runDaily`/`autoBackup`.
 - **Владельцы карт** — редактируемый список категорий внутри сейфа (добавление, переименование, удаление с переносом карт).
@@ -42,21 +42,21 @@ CardMinder — учёт беспроцентных периодов кредит
 - Ежедневный дайджест в выбранное время МСК: платежи за 3/2/1 день и в день платежа, Сплит — 2/1/0, Кубышка — 1/0, просрочка — ежедневно, лимиты Т-Банка, минимальный платёж и отчёт по доходности за 2 дня до конца месяца.
 - Android APK: локальные уведомления через `AlarmManager` на 90 дней с пересчётом после синхронизации.
 - Telegram Mini App: список `{ id, at }` и `initData` уходят в `/api/reminders`; сервер сам подставляет нейтральный текст, названия карт и суммы не передаются.
-- Экспорт `.ics` с `VALARM`: на iPhone открывается через диалог «Добавить в Календарь», на Android сохраняется в «Загрузки/CardMinder».
+- Экспорт `.ics` с `VALARM`: на iPhone открывается через диалог «Добавить в Календарь», на Android сохраняется в «Загрузки/Круглик».
 
 ## Быстрый старт
 
 ### Android (APK)
 
-1. Скачайте `CardMinder.apk` из [GitHub Releases](https://github.com/proshletsov/cardminder/releases/latest) (Android 10+, `minSdk 29`) или соберите локально: `npm run apk`.
+1. Скачайте `Kruglik.apk` из [GitHub Releases](https://github.com/proshletsov/kruglik/releases/latest) (Android 10+, `minSdk 29`) или соберите локально: `npm run apk`.
 2. Установите APK и задайте парольную фразу локального сейфа.
 3. Быстрый вход — Android Keystore (WebView работает на HTTPS-origin `https://appassets.androidplatform.net`).
 4. Импортируйте JSON-бэкап или подключите Яндекс/Google Диск в «Настройки» → «Бэкап».
-5. Проверьте локальные уведомления и экспорт `.ics` в «Загрузки/CardMinder».
+5. Проверьте локальные уведомления и экспорт `.ics` в «Загрузки/Круглик».
 
 ### iPhone (PWA)
 
-1. Откройте PWA в Safari: `https://proshletsov.github.io/cardminder/`.
+1. Откройте PWA в Safari: `https://proshletsov.github.io/kruglik/`.
 2. «Поделиться» → «На экран „Домой“».
 3. При первом запуске задайте парольную фразу сейфа и сохраните её в менеджере паролей. Восстановить забытую фразу невозможно.
 4. Быстрый вход: Face ID / отпечаток через WebAuthn PRF (при поддержке) или неизвлекаемый ключ в IndexedDB; парольная фраза остаётся запасным входом.
@@ -144,7 +144,7 @@ Workflow `.github/workflows/deploy-pages.yml` на каждый push в `main`:
 
 1. устанавливает зависимости и запускает `npm run check:pwa`;
 2. собирает `dist-pwa/` (`node scripts/build-pwa.mjs`);
-3. публикует на GitHub Pages: `https://proshletsov.github.io/cardminder/`.
+3. публикует на GitHub Pages: `https://proshletsov.github.io/kruglik/`.
 
 Сборка использует относительные пути `./`, поэтому корректно работает в подпапке `https://<user>.github.io/<repo>/`. Версия кэша Service Worker меняется при каждой сборке, старые кэши удаляются при активации нового SW.
 
@@ -157,9 +157,9 @@ Workflow `.github/workflows/release-apk.yml` запускается на `git pu
 1. Запускает `npm run check:pwa`, ставит JDK 21 и Android SDK 35.
 2. Поднимает версию APK из тега: `v2.5` → `versionName=2.5`, `versionCode=20500` (`major * 10000 + minor * 100 + patch`), передаёт в `scripts/build-apk.sh` через `APK_VERSION_NAME` / `APK_VERSION_CODE` (`aapt2 --replace-version`).
 3. Подписывает APK ключом из секретов репозитория `ANDROID_KEYSTORE_BASE64` и `ANDROID_KEYSTORE_PASS` (чтобы обновление устанавливалось поверх прежней версии). Если секреты не заданы — собирает с новым ключом и предупреждает в логе.
-4. Создаёт/обновляет GitHub Release для тега и прикрепляет `CardMinder.apk` (~220 KB) + `CardMinder.apk.sha256`.
+4. Создаёт/обновляет GitHub Release для тега и прикрепляет `Kruglik.apk` (~220 KB) + `Kruglik.apk.sha256`.
 
-Последний опубликованный релиз: [`v2.5` — CardMinder 2.5](https://github.com/proshletsov/cardminder/releases/tag/v2.5).
+Последний опубликованный релиз: [`v2.5` — Круглик 2.5](https://github.com/proshletsov/kruglik/releases/tag/v2.5).
 
 Локальная сборка с явной версией:
 
@@ -173,7 +173,7 @@ CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 
 - `/start` отвечает любому пользователю Telegram приветствием и кнопкой `web_app` на публичную PWA; данные владельца не раскрываются. Каждый пользователь создаёт свой локальный зашифрованный сейф (Zero-Knowledge).
 - Клиент отправляет в `/api/reminders` только `initData` и список `{ id, at }` (JSON в теле с `Content-Type: text/plain`, simple request без CORS-preflight). Названия банков, карт, суммы и остатки не передаются; сервер сам подставляет нейтральный текст.
-- Сервер проверяет подпись `initData` (HMAC-SHA256 по спецификации Telegram Web Apps, `auth_date` ≤ 24 ч), хранит напоминания по ключу пользователя (`replace-all`) и cron `*/15 * * * *` рассылает наступившие с кнопкой «Открыть CardMinder».
+- Сервер проверяет подпись `initData` (HMAC-SHA256 по спецификации Telegram Web Apps, `auth_date` ≤ 24 ч), хранит напоминания по ключу пользователя (`replace-all`) и cron `*/15 * * * *` рассылает наступившие с кнопкой «Открыть Круглик».
 - Секреты Telegram/Google (`BOT_TOKEN`, опциональный `NOTIFY_TOKEN`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`) задаются в env или приватном `tgcloud/lib/config.js` и не коммитятся. Публичный `GOOGLE_OAUTH_CLIENT_ID` передаётся в PWA/APK при сборке через env/`vars.GOOGLE_OAUTH_CLIENT_ID`; `client_secret` в браузер и APK не попадает. URL эндпоинта уведомлений для GitHub Pages передаётся при сборке через `REMINDER_ENDPOINT_URL` (в Actions — переменная репозитория `vars.REMINDER_ENDPOINT_URL`).
 - Если включён Telegram-контекст (`tgWebAppData`), `telegram-web-app.js` грузится асинхронно; в обычной PWA с экрана «Домой» и в APK офлайн-запрос к `telegram.org` не выполняется.
 
@@ -203,6 +203,21 @@ CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 - **Android APK:** установка, миграция старых данных, быстрый вход Keystore, локальные уведомления (включая пересчёт после синхронизации), экспорт `.ics`/JSON, Google Диск через внешний браузер + ручной код/токен, разрешение CAMERA для сканера QR, отсутствие секретов в APK.
 - **Безопасность:** CSP в `webapp/index.html` с sha256-хэшами inline-скриптов и `connect-src` только для нужных API; токен проверки чеков и токен автовыгрузки на Яндекс Диск не возвращаются в `getState`/`saveSettings` (только флаги `receipt_api_token_set`/`yandex_backup_token_set`) и не попадают в JSON-бэкап; эндпоинт `syncBackupToYandex` — только для владельца, с allowlist хостов Яндекса; лимиты на размер чеков/записей KV; Android WebView без file/cleartext/mixed-content, с проверкой origin для камеры, блокировкой внешней навигации и подтверждением Keyguard перед выдачей ключа сейфа.
 - **Шаблоны и расчёты:** чипы/фильтры шаблонов, WB Кэш и Сбер · Фикс (дедлайн в последний день месяца, лимиты 100 000 / 50 000 / 100 000 ₽/мес), чипы Т-Банка Pro/Premium, подсказка платного продления грейса, пикер карты, подписки и уведомления.
+
+## Переименование CardMinder → Круглик
+
+Проект переименован в «Круглик» (kruglik). Для совместимости с уже установленными приложениями и существующими данными сохранены прежние внутренние идентификаторы:
+
+- ключи localStorage/IndexedDB: `cardminder_theme`, `cardminder_owner_filter`, `cardminder_payments_view`, `cardminder_onboarding_seen_v1`, `cardminder_tg_local_mode_*`, `cardminder_state_cache*`, `cardminder_local_kv_v1`, `cardminder-pwa`, `cardminder-device`, а также ключи OAuth/токенов `cardminder_yandex_*` и `cardminder_google_*`;
+- формат и файлы сейфа: `cardminder-vault-v1`, `cardminder-vault.enc`, `cardminder-backup-*`, `cardminder-backup.json`, `cardminder-backup.enc`;
+- облачные ключи KV в `tgcloud`: `cardminder:*` и `cardminder:lock:*`; путь серверного бэкапа на Яндекс Диске: `app:/backups/cardminder-tg-sync.json` (папка `Приложения/CardMinder/backups`);
+- Android: `applicationId`/package `com.cardminder.app`, имя файла локального хранилища `cardminder-local-kv.json`, канал уведомлений `cardminder`, JS-мост `CardMinderAndroid`;
+- мост и ядро: `CardMinderBackend`, `CardMinderDecodeQr`, `CardMinderHandleBack`, `CardMinderDeviceUnlockCallback`, флаги сборки `CARDMINDER_*`;
+- Service Worker: префикс кэша `cardminder-` (старые кэши обновляются штатно);
+- `.ics`: UID событий `@cardminder` (чтобы повторный импорт не создавал дубликаты);
+- окружение и подпись APK: `CARDMINDER_KEY_DIR`, `/root/.config/cardminder/`, alias ключа `cardminder`.
+
+Новые названия: интерфейс, манифест, README и документация, ссылки `https://github.com/proshletsov/kruglik` и `https://proshletsov.github.io/kruglik/`, APK-файл `Kruglik.apk`, `.ics`-файлы `kruglik-*.ics`, Android `app_name` «Круглик».
 
 ## Лицензия / License
 

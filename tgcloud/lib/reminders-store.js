@@ -7,7 +7,7 @@ import { mutateKey } from './store.js';
 
 export const REMINDER_PREFIX = 'cardminder:reminders:';
 export const REMINDER_INDEX_KEY = 'cardminder:reminders_index';
-export const NEUTRAL_REMINDER_TEXT = 'CardMinder: приближается плановая дата платежа';
+export const NEUTRAL_REMINDER_TEXT = 'Круглик: приближается плановая дата платежа';
 export const MAX_REMINDERS_PER_USER = 100;
 export const REMINDER_HORIZON_MS = 400 * 24 * 60 * 60 * 1000;
 

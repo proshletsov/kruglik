@@ -1,4 +1,4 @@
-// Генерация iCalendar (.ics) для уведомлений CardMinder (все события — на дату).
+// Генерация iCalendar (.ics) для уведомлений Круглик (все события — на дату).
 
 import { addDays, formatDateRu } from './dates.js';
 import { formatCurrencyAmount } from './format.js';
@@ -46,9 +46,9 @@ export function icsScopeCounts(events) {
 
 export function icsCalendarName(scope) {
   const normalized = normalizeIcsScope(scope);
-  if (normalized === 'cards') return 'CardMinder — карты';
-  if (normalized === 'subscriptions') return 'CardMinder — подписки';
-  return 'CardMinder — уведомления';
+  if (normalized === 'cards') return 'Круглик — карты';
+  if (normalized === 'subscriptions') return 'Круглик — подписки';
+  return 'Круглик — уведомления';
 }
 
 function escapeIcsText(value) {
@@ -108,11 +108,11 @@ function compactUtcTrigger(dateStr, timeMsk) {
   );
 }
 
-export function buildIcs(events, today, calendarName = 'CardMinder — уведомления') {
+export function buildIcs(events, today, calendarName = 'Круглик — уведомления') {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//CardMinder//CardMinder//RU',
+    'PRODID:-//Круглик//Круглик//RU',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
@@ -154,7 +154,7 @@ export function buildIcs(events, today, calendarName = 'CardMinder — увед�
     if (trigger) {
       lines.push('BEGIN:VALARM');
       lines.push('ACTION:DISPLAY');
-      lines.push(`DESCRIPTION:${escapeIcsText('CardMinder: ' + summary)}`);
+      lines.push(`DESCRIPTION:${escapeIcsText('Круглик: ' + summary)}`);
       lines.push(`TRIGGER;VALUE=DATE-TIME:${trigger}`);
       lines.push('END:VALARM');
     }

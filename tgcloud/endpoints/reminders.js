@@ -74,7 +74,7 @@ export function resolveReminderUserId(payload, ctx) {
 export function reminderKeyboard() {
   if (!MINI_APP_URL) return { inline_keyboard: [] };
   return {
-    inline_keyboard: [[{ text: '📱 Открыть CardMinder', web_app: { url: MINI_APP_URL } }]],
+    inline_keyboard: [[{ text: '📱 Открыть Круглик', web_app: { url: MINI_APP_URL } }]],
   };
 }
 

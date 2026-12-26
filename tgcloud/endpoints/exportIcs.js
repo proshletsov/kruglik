@@ -20,13 +20,13 @@ export default async function (input, ctx) {
   const ics = buildIcs(timeline, state.today, icsCalendarName(scope));
   const filePrefix =
     scope === 'cards' ? 'cards' : scope === 'subscriptions' ? 'subscriptions' : 'notifications';
-  const filename = `cardminder-${filePrefix}-${horizon}d-${state.today}.ics`;
+  const filename = `kruglik-${filePrefix}-${horizon}d-${state.today}.ics`;
   const scopeLabel =
     scope === 'cards' ? 'карты' : scope === 'subscriptions' ? 'подписки' : 'все уведомления';
   const msg = await api.sendDocument({
     chat_id: OWNER_ID,
     document: new InputFile(utf8Encode(ics), filename, { type: 'text/calendar' }),
-    caption: `📅 CardMinder: ${scopeLabel} на ${horizon} дн. — ${timeline.length} событий. Откройте файл в календаре iPhone и добавьте события.`,
+    caption: `📅 Круглик: ${scopeLabel} на ${horizon} дн. — ${timeline.length} событий. Откройте файл в календаре iPhone и добавьте события.`,
   });
   return {
     sent: true,

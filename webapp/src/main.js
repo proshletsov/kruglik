@@ -1,4 +1,4 @@
-/* CardMinder Mini App — ядро UI.
+/* Круглик Mini App — ядро UI.
  * Собирается esbuild'ом из webapp/src/*.js в webapp/app.js (scripts/build-app.mjs). */
 
 import {
@@ -709,7 +709,7 @@ import {
     if (state.busy) return;
     const initData = getInitData(tg);
     if (!initData) {
-      toast('⚠️ Откройте CardMinder внутри Telegram', 'error');
+      toast('⚠️ Откройте Круглик внутри Telegram', 'error');
       return;
     }
     state.busy = true;
@@ -848,7 +848,7 @@ import {
     }
     if (canShare) {
       try {
-        await navigator.share({ files: [file], title: 'CardMinder Backup' });
+        await navigator.share({ files: [file], title: 'Круглик Backup' });
         return {
           shared: true,
           cancelled: false,
@@ -1352,7 +1352,7 @@ import {
     setAppModeUi();
     const title = isLegacy ? 'Защитите данные' : 'Создайте сейф';
     const isolatedHint = isTelegramWebViewWithoutInitData()
-      ? '<div class="field-hint">⚠️ CardMinder открыт во встроенном браузере Telegram без привязки к аккаунту — локальный сейф здесь может не сохраняться между запусками. Для надёжного хранения установите CardMinder на экран «Домой» (PWA) или откройте Mini App из меню бота.</div>'
+      ? '<div class="field-hint">⚠️ Круглик открыт во встроенном браузере Telegram без привязки к аккаунту — локальный сейф здесь может не сохраняться между запусками. Для надёжного хранения установите Круглик на экран «Домой» (PWA) или откройте Mini App из меню бота.</div>'
       : '';
     const subtitle = isLegacy
       ? 'Найдены локальные данные в старом формате. Задайте парольную фразу — они будут зашифрованы на этом устройстве.'
@@ -1879,9 +1879,9 @@ import {
     }
   }
 
-  function openLogoutCardMinderModal() {
+  function openLogoutKruglikModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">🚪 Выйти из CardMinder</div>' +
+      '<div class="modal-header"><div class="modal-title">🚪 Выйти из Круглика</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
       '<div class="error-box">Локальный сейф на этом устройстве, быстрый вход и локальный токен Яндекс Диска будут удалены. Облачный файл <b>app:/vault.enc</b> не удаляется, но открыть его можно только со старой парольной фразой.</div>' +
       '<div class="field-hint">После выхода откроется экран создания нового сейфа — можно задать фразу другого пользователя и подключить свой Яндекс Диск. Старый JSON-бэкап при необходимости импортируется в «Настройки» → «Восстановить из JSON / .enc». Отозвать доступ приложения к Яндекс Диску можно также в Яндекс ID → «Доступы к данным».</div>' +
@@ -1890,7 +1890,7 @@ import {
     openModal(html);
   }
 
-  async function performLogoutCardMinder(btn) {
+  async function performLogoutKruglik(btn) {
     if (state.busy) return;
     state.busy = true;
     if (btn) {
@@ -1917,11 +1917,11 @@ import {
         localStorage.removeItem('cardminder_onboarding_seen_v1');
         localStorage.removeItem('cardminder_state_cache_local_v2');
       } catch (err) {
-        debugLog('performLogoutCardMinder', err);
+        debugLog('performLogoutKruglik', err);
       }
       haptic('success');
       await openVaultGate();
-      toast('🚪 Вы вышли из CardMinder — создайте сейф для нового пользователя');
+      toast('🚪 Вы вышли из Круглика — создайте сейф для нового пользователя');
     } catch (err) {
       haptic('error');
       toast('⚠️ ' + (err && err.message ? err.message : 'Не удалось выйти'), 'error');
@@ -2378,7 +2378,7 @@ import {
       '<div class="field-hint">Токен хранится только на этом устройстве в зашифрованном виде и не попадает в репозиторий. Синхронизация идёт с вашим файлом <b>app:/vault.enc</b>.</div>' +
       '<div class="field"><label for="yandex-client-id">Client ID приложения Яндекс OAuth</label><input id="yandex-client-id" type="text" autocomplete="off" spellcheck="false" value="' +
       esc(yandexClientId()) +
-      '"><div class="field-hint">По умолчанию встроен Client ID CardMinder; можно указать свой.</div></div>' +
+      '"><div class="field-hint">По умолчанию встроен Client ID Круглика; можно указать свой.</div></div>' +
       '<div class="field"><label for="yandex-token">OAuth-токен Яндекс Диска</label><textarea id="yandex-token" rows="3" autocomplete="off" spellcheck="false" placeholder="Вставьте токен, полученный для вашего приложения"></textarea></div>' +
       '<div class="setup-error" id="yandex-error"></div>' +
       '<div class="modal-actions">' +
@@ -5588,7 +5588,7 @@ import {
     return (
       '<div class="section-card">' +
       '<div class="section-title">📨 Уведомления в Telegram</div>' +
-      '<div class="field-hint">Обезличенные напоминания в чат с ботом: только «CardMinder: приближается плановая дата платежа». Названия банков, карт, суммы и остатки не передаются.</div>' +
+      '<div class="field-hint">Обезличенные напоминания в чат с ботом: только «Круглик: приближается плановая дата платежа». Названия банков, карт, суммы и остатки не передаются.</div>' +
       '<div class="checkbox-row"><input type="checkbox" id="tg-notify-toggle"' +
       (enabled ? ' checked' : '') +
       '><label for="tg-notify-toggle">Уведомления в Telegram</label></div>' +
@@ -5758,7 +5758,7 @@ import {
             : '<button type="button" class="btn btn-ghost" data-action="enable-device-unlock">🔓 Включить быстрый вход</button>') +
           '<button type="button" class="btn btn-ghost" data-action="change-passphrase">🔑 Сменить парольную фразу</button>' +
           '<button type="button" class="btn btn-ghost" data-action="lock-vault">🔒 Заблокировать сейчас</button>' +
-          '<button type="button" class="btn btn-ghost danger" data-action="logout-cardminder">🚪 Выйти из CardMinder (сменить пользователя)</button>' +
+          '<button type="button" class="btn btn-ghost danger" data-action="logout-cardminder">🚪 Выйти из Круглика (сменить пользователя)</button>' +
           '</div>'
         : '') +
       '<div class="section-card" id="owner-cloud-access-card">' +
@@ -5776,7 +5776,7 @@ import {
       '<div class="section-title">' +
       (APP_MODE === 'local' ? 'ℹ️ О приложении' : 'ℹ️ О боте') +
       '</div>' +
-      '<div class="field-hint">CardMinder 2.5 — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
+      '<div class="field-hint">Круглик 2.5 — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (APP_MODE === 'local'
         ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве; синхронизация с Яндекс/Google Диском или iCloud Drive доступна в «Настройках».'
         : ' ☁️ Telegram Mini App: бот @cardminderbot, владелец ' +
@@ -5788,7 +5788,7 @@ import {
       '<button type="button" class="btn btn-ghost" data-action="show-onboarding">❓ Как это работает</button>' +
       '</div>' +
       '<div class="section-card donate-card" id="donate-card">' +
-      '<div class="section-title">💛 Поддержать развитие CardMinder</div>' +
+      '<div class="section-title">💛 Поддержать развитие Круглика</div>' +
       '<div class="field-hint">Приложение полностью бесплатное. Добровольный донат помогает развивать проект.</div>' +
       '<button type="button" class="btn btn-ghost donate-btn" data-action="open-donate">Поддержать</button>' +
       '</div>'
@@ -6199,7 +6199,7 @@ import {
       (primary ? esc(primary.name) : 'не выбран') +
       '</b></div>' +
       '</div>' +
-      '<div class="money-hint">Дебетовые карты, наличные и накопительные счета. Основной накопительный счёт используется в расчёте кассового разрыва CardMinder.</div>' +
+      '<div class="money-hint">Дебетовые карты, наличные и накопительные счета. Основной накопительный счёт используется в расчёте кассового разрыва Круглик.</div>' +
       (accounts.length
         ? '<div class="accounts-list">' + items + '</div>'
         : '<div class="section-card"><div class="section-subtitle" style="margin:0">Счетов пока нет. Добавьте дебетовую карту, наличные или накопительный счёт.</div></div>')
@@ -6322,7 +6322,7 @@ import {
       ? 'Доступ к облаку владельца, справка, сброс локальных данных'
       : 'Резервная копия и перенос, сейф, синхронизация, владельцы';
     openModal(
-      '<div class="modal-header"><div class="modal-title">Разделы CardMinder</div>' +
+      '<div class="modal-header"><div class="modal-title">Разделы Круглика</div>' +
         '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
         (locked
           ? '<div class="field-hint">Сейф пока не разблокирован. Настройки, справка и сброс локальных данных доступны сразу.</div>'
@@ -6365,7 +6365,7 @@ import {
 
   function openHelpModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">❓ Справка CardMinder</div>' +
+      '<div class="modal-header"><div class="modal-title">❓ Справка Круглика</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
       (APP_MODE === 'local' ? privateModeBannerHtml() : '') +
       '<div class="field-hint"><b>Приватный локальный режим.</b> Данные шифруются на устройстве (AES-256-GCM, ключ из вашей парольной фразы) и не отправляются на сервер. Он включается автоматически для участников сообщества, у которых нет доступа к облаку владельца.</div>' +
@@ -9857,7 +9857,7 @@ import {
       if (APP_MODE === 'local') {
         const res = await callEndpoint('exportIcsFile', payload);
         const defaultFilename =
-          'cardminder-' +
+          'kruglik-' +
           (scope === 'all' ? 'notifications' : scope) +
           '-' +
           state.timelineHorizon +
@@ -10111,7 +10111,7 @@ import {
     } else if (action === 'lock-vault') {
       lockVaultNow();
     } else if (action === 'logout-cardminder') {
-      openLogoutCardMinderModal();
+      openLogoutKruglikModal();
     } else if (action === 'open-owners-editor') {
       openOwnersEditorModal();
     } else if (action === 'yandex-oauth') {
@@ -10448,7 +10448,7 @@ import {
     } else if (action === 'sync-passphrase-submit') {
       submitSyncPassphrase(el);
     } else if (action === 'logout-cardminder-confirm') {
-      performLogoutCardMinder(el);
+      performLogoutKruglik(el);
     } else if (action === 'sync-restore-backup') {
       const path = el.dataset.path || '';
       closeModal();
@@ -10762,7 +10762,7 @@ import {
           return;
         }
         if (!parsed || typeof parsed !== 'object') {
-          toast('Файл не похож на бэкап CardMinder', 'error');
+          toast('Файл не похож на бэкап Круглика', 'error');
           return;
         }
         if (parsed.format === 'cardminder-vault-v1') {
@@ -10847,7 +10847,7 @@ import {
       })
       .join('');
     const html =
-      '<div class="modal-header"><div class="modal-title">👋 Добро пожаловать в CardMinder 2.5</div>' +
+      '<div class="modal-header"><div class="modal-title">👋 Добро пожаловать в Круглик 2.5</div>' +
       '<button type="button" class="modal-close" data-modal-action="close-onboarding" aria-label="Закрыть">✕</button></div>' +
       '<div class="field-hint">Ключевые возможности:</div>' +
       '<div class="rules-list">' +
@@ -10860,7 +10860,7 @@ import {
   function openImportPreviewModal(parsed, filename) {
     const data = parsed && parsed.backup && !Array.isArray(parsed.cards) ? parsed.backup : parsed;
     if (!data || !Array.isArray(data.cards)) {
-      toast('В файле нет массива cards — это не бэкап CardMinder', 'error');
+      toast('В файле нет массива cards — это не бэкап Круглика', 'error');
       return;
     }
     const cardsCount = Array.isArray(data && data.cards) ? data.cards.length : 0;

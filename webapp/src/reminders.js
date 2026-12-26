@@ -5,7 +5,7 @@
 import { getInitData } from './telegram.js';
 
 export const TG_NOTIFY_KEY = 'cardminder_tg_notify';
-export const REMINDER_TEXT = 'CardMinder: приближается плановая дата платежа';
+export const REMINDER_TEXT = 'Круглик: приближается плановая дата платежа';
 export const REMINDER_ENDPOINT_FALLBACK = './api/reminders';
 
 export function getNotifyPref() {
@@ -178,7 +178,7 @@ export async function sendTelegramReminders(options) {
 
 export async function sendTestReminder(options) {
   const initData = options && options.initData != null ? options.initData : '';
-  if (!initData) throw new Error('Откройте CardMinder внутри Telegram');
+  if (!initData) throw new Error('Откройте Круглик внутри Telegram');
   return postReminders({ initData, test: true }, options);
 }
 

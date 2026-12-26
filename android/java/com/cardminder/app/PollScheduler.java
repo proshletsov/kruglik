@@ -4,7 +4,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
 
-/** Канал локальных уведомлений CardMinder (без сетевого сервера). */
+/** Канал локальных уведомлений Круглик (без сетевого сервера). */
 public class PollScheduler {
     public static final String CHANNEL_ID = "cardminder";
 

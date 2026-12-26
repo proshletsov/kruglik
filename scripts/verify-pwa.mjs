@@ -1,4 +1,4 @@
-// Публичная проверка исходников CardMinder (PWA + Android + общее ядро).
+// Публичная проверка исходников Круглик (PWA + Android + общее ядро).
 // Запуск: node scripts/verify-pwa.mjs (входит в npm run check:pwa).
 
 import fs from 'node:fs';
@@ -445,7 +445,7 @@ check('Telegram Mini App окружение и уведомления', () => {
   const reminders = read('webapp/src/reminders.js');
   assert(
     reminders.includes('text/plain') &&
-      reminders.includes('CardMinder: приближается плановая дата платежа') &&
+      reminders.includes('Круглик: приближается плановая дата платежа') &&
       reminders.includes('buildNeutralReminders') &&
       reminders.includes('initData'),
     'reminders.js: нет обезличенного текста/simple-request text/plain/initData',
@@ -895,7 +895,7 @@ check('Скрипты сборки и публичные тесты', () => {
     'share-backup-json',
     'shareBackupFile',
     'new File([jsonString], filename, { type: \'application/json\' })',
-    "title: 'CardMinder Backup'",
+    "title: 'Круглик Backup'",
     'Сохранить в Файлы / iCloud',
     'downloadEncryptedBackup',
     'JSON-файл содержит все карты, суммы и историю',
@@ -963,9 +963,9 @@ check('Скрипты сборки и публичные тесты', () => {
     'icsScopeCounts',
     'applyStandaloneViewportHeight',
     'logout-cardminder',
-    'openLogoutCardMinderModal',
-    'performLogoutCardMinder',
-    'Выйти из CardMinder',
+    'openLogoutKruglikModal',
+    'performLogoutKruglik',
+    'Выйти из Круглика',
     'changePassphraseWithCurrentKey',
     'vault-set-new-submit',
     'Забыли парольную фразу?',
@@ -1092,7 +1092,7 @@ check('GitHub Actions: автосборка APK по тегу', () => {
   assert(wf.includes('npm run check:pwa') && wf.includes('bash scripts/build-apk.sh'), 'workflow не проверяет и не собирает APK');
   assert(wf.includes('APK_VERSION_NAME') && wf.includes('APK_VERSION_CODE'), 'workflow не передаёт версию из тега');
   assert(wf.includes('secrets.ANDROID_KEYSTORE_BASE64') && wf.includes('secrets.ANDROID_KEYSTORE_PASS'), 'не подписывает APK ключом из секретов');
-  assert(wf.includes('gh release upload') && wf.includes('dist/CardMinder.apk'), 'APK не прикрепляется к GitHub Release');
+  assert(wf.includes('gh release upload') && wf.includes('dist/Kruglik.apk'), 'APK не прикрепляется к GitHub Release');
   const build = read('scripts/build-apk.sh');
   assert(
     build.includes('APK_VERSION_NAME') &&

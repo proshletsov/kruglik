@@ -37,7 +37,7 @@ export async function exportIcsFile(input) {
     horizon,
     scope,
     events: timeline.length,
-    filename: `cardminder-${filePrefix}-${horizon}d-${state.today}.ics`,
+    filename: `kruglik-${filePrefix}-${horizon}d-${state.today}.ics`,
     mime: 'text/calendar',
     content: ics,
   };

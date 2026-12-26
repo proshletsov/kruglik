@@ -1,4 +1,4 @@
-// Лёгкий E2E smoke-тест CardMinder PWA (Chromium, мобильный вьюпорт 390x844).
+// Лёгкий E2E smoke-тест Круглик PWA (Chromium, мобильный вьюпорт 390x844).
 // Проверяет: загрузку без ошибок, создание сейфа, добавление карты,
 // регистрацию Service Worker и перезагрузку в offline.
 // Запуск: npm run test:e2e (собирает dist-pwa и поднимает локальный сервер).
@@ -386,7 +386,7 @@ test('Google Диск: блок в «Бэкап» и статическая ст
   // Ручной ввод/разбор кода на странице возврата.
   await page.fill(
     '#manual-input',
-    'https://proshletsov.github.io/cardminder/oauth-google.html?code=4/E2E-CODE&state=st-code',
+    'https://proshletsov.github.io/kruglik/oauth-google.html?code=4/E2E-CODE&state=st-code',
   );
   await page.click('#manual-parse');
   await expect(page.locator('#result-value')).toHaveValue('4/E2E-CODE');
@@ -1171,7 +1171,7 @@ test('Долг/Уведомления/Настройки: статистика �
   // Онбординг ссылается на «Настройки», а не на «Бэкап».
   await page.click('[data-action="show-onboarding"]');
   const onboarding = page.locator('#modal-root .modal');
-  await expect(onboarding).toContainText('CardMinder 2.5');
+  await expect(onboarding).toContainText('Круглик 2.5');
   await expect(onboarding).toContainText('Умный выбор карты и кредитная карусель');
   await expect(onboarding).toContainText('Единый учёт счетов, операций и подписок');
   await expect(onboarding).toContainText('Сканер QR-чеков и архив');
@@ -1676,7 +1676,7 @@ test('Бэкап: «Сохранить в Файлы / iCloud» — JSON и .enc
   const jsonShare = await page.evaluate(function () {
     return window.__shareCalls[0];
   });
-  expect(jsonShare.title).toBe('CardMinder Backup');
+  expect(jsonShare.title).toBe('Круглик Backup');
   expect(jsonShare.files).toHaveLength(1);
   expect(jsonShare.files[0].name).toMatch(/^cardminder-backup-.*\.json$/);
   expect(jsonShare.files[0].type).toBe('application/json');
@@ -1696,7 +1696,7 @@ test('Бэкап: «Сохранить в Файлы / iCloud» — JSON и .enc
   const encShare = await page.evaluate(function () {
     return window.__shareCalls[1];
   });
-  expect(encShare.title).toBe('CardMinder Backup');
+  expect(encShare.title).toBe('Круглик Backup');
   expect(encShare.files).toHaveLength(1);
   expect(encShare.files[0].name).toMatch(/^cardminder-vault-.*\.enc$/);
   expect(encShare.texts[0]).toContain('cardminder-vault-v1');
@@ -2824,7 +2824,7 @@ test('Telegram Mini App: не-владелец → приватный локал
 
   await page.click('#menu-btn');
   await page.click('[data-modal-action="menu-help"]');
-  await expect(page.locator('#modal-root')).toContainText('Справка CardMinder');
+  await expect(page.locator('#modal-root')).toContainText('Справка Круглик');
   await page.locator('#modal-root .modal-close[data-modal-action="close"]').click();
 
   await page.click('#menu-btn');
@@ -2933,7 +2933,7 @@ test('Поддержка проекта: PWA — window.open, офлайн-то�
   });
   await openLocalDonateSettings(page, context);
   const card = page.locator('#donate-card');
-  await expect(card).toContainText('Поддержать развитие CardMinder');
+  await expect(card).toContainText('Поддержать развитие Круглика');
   await expect(card).toContainText(
     'Приложение полностью бесплатное. Добровольный донат помогает развивать проект.',
   );
@@ -3292,7 +3292,7 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   expect(openLinks[0]).toContain('https://oauth.yandex.ru/authorize?response_type=token&client_id=');
   expect(openLinks[0]).toContain('client_id=fc908c9a6cb54b8bb14514c71d6025a4');
   expect(openLinks[0]).toContain('redirect_uri=' + encodeURIComponent('https://yandex.ru'));
-  expect(openLinks[0]).not.toContain(encodeURIComponent('https://proshletsov.github.io/cardminder/'));
+  expect(openLinks[0]).not.toContain(encodeURIComponent('https://proshletsov.github.io/kruglik/'));
 
   // Сохранение токена (маскированное поле, токен не отображается в UI).
   await tokenInput.fill('yandex-e2e-token-123');

@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "CardMinder — кредитные карты, счета и операции",
-  "short_name": "CardMinder",
+  "name": "Круглик — финансы и циклы",
+  "short_name": "Круглик",
   "description": "Учёт кредитных карт и «кредитной карусели», счетов, операций, подписок и QR-чеков: офлайн-сейф, Telegram Mini App, PWA и Android APK.",
   "lang": "ru",
   "dir": "ltr",

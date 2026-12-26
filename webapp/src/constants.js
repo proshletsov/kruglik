@@ -1,8 +1,8 @@
-// Карточные шаблоны, категории владельцев и константы CardMinder.
+// Карточные шаблоны, категории владельцев и константы Круглик.
 // Чистые данные без состояния — импортируются UI-ядром (src/main.js).
 
 export const YANDEX_OAUTH_CLIENT_ID_DEFAULT = 'fc908c9a6cb54b8bb14514c71d6025a4';
-export const YANDEX_OAUTH_REDIRECT_FALLBACK = 'https://proshletsov.github.io/cardminder/';
+export const YANDEX_OAUTH_REDIRECT_FALLBACK = 'https://proshletsov.github.io/kruglik/';
 export const YANDEX_OAUTH_TOKEN_REDIRECT_URI = 'https://yandex.ru';
 export const YANDEX_CLIENT_ID_STORAGE = 'cardminder_yandex_client_id';
 export const YANDEX_OAUTH_STATE_KEY = 'cardminder_yandex_oauth_state';
@@ -52,7 +52,7 @@ export function parseYandexOAuthHash(hash) {
 }
 
 export const GOOGLE_OAUTH_REDIRECT_URI =
-  'https://proshletsov.github.io/cardminder/oauth-google.html';
+  'https://proshletsov.github.io/kruglik/oauth-google.html';
 export const GOOGLE_CLIENT_ID_STORAGE = 'cardminder_google_client_id';
 export const GOOGLE_OAUTH_STATE_KEY = 'cardminder_google_oauth_state_v1';
 export const GOOGLE_OAUTH_CALLBACK_KEY = 'cardminder_google_oauth_callback_v1';

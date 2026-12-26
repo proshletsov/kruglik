@@ -1,4 +1,4 @@
-// Тесты синхронизации CardMinder с Яндекс Диском (mock REST API):
+// Тесты синхронизации Круглик с Яндекс Диском (mock REST API):
 // OAuth-токен (шифрованное локальное хранение), первый upload, up_to_date,
 // второй девайс с другой солью (PASSPHRASE_REQUIRED + download),
 // конфликт, бэкап предыдущей версии app:/backups/ и ротация.
@@ -441,7 +441,7 @@ async function main() {
   ok(remoteReceipt && remoteReceipt.bytes, 'uploadReceiptPhoto: файл загружен');
   eq(remoteReceipt.bytes.length, jpegBytes.length, 'uploadReceiptPhoto: размер JPEG');
   eq(Buffer.from(remoteReceipt.bytes).toString('base64'), jpegBase64, 'uploadReceiptPhoto: байты JPEG совпадают');
-  ok(!yandex.getFile('disk:/CardMinder/receipts/2026-12/tx-test-1.jpg'), 'uploadReceiptPhoto: не используется disk:/CardMinder');
+  ok(!yandex.getFile('disk:/Круглик/receipts/2026-12/tx-test-1.jpg'), 'uploadReceiptPhoto: не используется disk:/Круглик');
 
   const downloadedReceipt = await A.sync.downloadReceiptPhoto({
     yadisk_path: 'app:/receipts/2026-12/tx-test-1.jpg',
@@ -737,8 +737,8 @@ async function main() {
     'buildYandexTokenAuthUrl: redirect_uri=https://yandex.ru',
   );
   ok(
-    !yandexAuthUrl.includes(encodeURIComponent('https://proshletsov.github.io/cardminder/')),
-    'buildYandexTokenAuthUrl: не редиректит в веб-версию CardMinder',
+    !yandexAuthUrl.includes(encodeURIComponent('https://proshletsov.github.io/kruglik/')),
+    'buildYandexTokenAuthUrl: не редиректит в веб-версию Круглик',
   );
   const parsedYandexHash = constants.parseYandexOAuthHash(
     '#access_token=manual-token-777&expires_in=3600&state=st-1',

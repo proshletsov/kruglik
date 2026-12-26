@@ -27,7 +27,7 @@ export function debugEnabled() {
 export function debugLog(context, err) {
   if (!enabled) return;
   try {
-    console.debug('[CardMinder]', context, err === undefined ? '' : err);
+    console.debug('[Круглик]', context, err === undefined ? '' : err);
   } catch (e) {
     /* console может отсутствовать */
   }

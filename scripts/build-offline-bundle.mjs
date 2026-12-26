@@ -1,4 +1,4 @@
-// Сборка офлайн-бэкенда CardMinder (backend.bundle.js) для Android WebView.
+// Сборка офлайн-бэкенда Круглик (backend.bundle.js) для Android WebView.
 // Использование: node scripts/build-offline-bundle.mjs --out /path/to/backend.bundle.js
 // Без --out пишет в android/build/assets/www/backend.bundle.js.
 

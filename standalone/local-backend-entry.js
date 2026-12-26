@@ -108,9 +108,9 @@ async function buildNotificationSchedule(horizonDays = 90) {
       }
       return line;
     });
-    const body = `CardMinder — уведомления на ${formatDateRuShort(dateStr)}\n\n${lines.join('\n')}`;
+    const body = `Круглик — уведомления на ${formatDateRuShort(dateStr)}\n\n${lines.join('\n')}`;
     const id = Number(dateStr.replace(/-/g, ''));
-    items.push({ id: Number.isSafeInteger(id) && id > 0 ? id : Math.abs(at | 0), at, title: 'CardMinder', body });
+    items.push({ id: Number.isSafeInteger(id) && id > 0 ? id : Math.abs(at | 0), at, title: 'Круглик', body });
   }
   items.sort((a, b) => a.at - b.at);
   return items;

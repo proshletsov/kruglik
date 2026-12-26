@@ -1,4 +1,4 @@
-// Аудит ИБ CardMinder: авторизация всех endpoint'ов, path traversal,
+// Аудит ИБ Круглик: авторизация всех endpoint'ов, path traversal,
 // лимиты KV, XSS-экранирование, отсутствие утечки токена чека и hardening
 // Android/CSP/криптосейфа. Запуск: node scripts/test-security.mjs
 

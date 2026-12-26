@@ -1,4 +1,4 @@
-// Playwright E2E-конфиг CardMinder (smoke-тест собранной PWA).
+// Playwright E2E-конфиг Круглик (smoke-тест собранной PWA).
 // Запуск: npm run test:e2e (сначала собирает dist-pwa, потом поднимает сервер).
 
 import { defineConfig, devices } from '@playwright/test';

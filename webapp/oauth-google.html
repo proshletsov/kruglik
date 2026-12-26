@@ -10,7 +10,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'"
     />
-    <title>CardMinder — Google Диск</title>
+    <title>Круглик — Google Диск</title>
     <style>
       :root {
         --bg: #0f1115;
@@ -181,7 +181,7 @@
       <div class="head">
         <div class="logo">☁️</div>
         <div>
-          <h1>CardMinder — Google Диск</h1>
+          <h1>Круглик — Google Диск</h1>
           <div class="sub">Возврат после авторизации Google OAuth</div>
         </div>
       </div>
@@ -193,11 +193,11 @@
           <textarea id="result-value" readonly spellcheck="false"></textarea>
           <div class="row" style="margin-top: 8px">
             <button type="button" id="copy-btn" class="primary">📋 Скопировать</button>
-            <a class="btn" href="./">Вернуться в CardMinder</a>
+            <a class="btn" href="./">Вернуться в Круглик</a>
           </div>
           <div class="hint" id="result-hint">
             Если приложение открыто в другом браузере (Telegram Mini App или Android APK),
-            скопируйте значение и вставьте его в CardMinder → «Бэкап» → «Google Диск».
+            скопируйте значение и вставьте его в приложении Круглик → «Бэкап» → «Google Диск».
           </div>
         </div>
       </div>
@@ -212,7 +212,7 @@
           id="manual-input"
           autocomplete="off"
           spellcheck="false"
-          placeholder="https://proshletsov.github.io/cardminder/oauth-google.html?state=...&code=... или ya29...."
+          placeholder="https://proshletsov.github.io/kruglik/oauth-google.html?state=...&code=... или ya29...."
         ></textarea>
         <button type="button" id="manual-parse">Разобрать и показать</button>
       </div>
@@ -352,7 +352,7 @@
           // Проверяем state, только если этот браузер уже сохранял state приложения.
           var stored = readStoredState();
           if (stored && stored.state && payload.state && stored.state !== payload.state) {
-            setStatus('Проверка state не пройдена — повторите вход из CardMinder', 'err');
+            setStatus('Проверка state не пройдена — повторите вход из приложения Круглик', 'err');
             resultBlock.classList.add('hidden');
             return;
           }
@@ -364,8 +364,8 @@
           resultBlock.classList.remove('hidden');
           resultHint.textContent =
             mode === 'token'
-              ? 'Скопируйте токен и вставьте его в CardMinder → «Бэкап» → «Google Диск» → «Ввести код / токен». Токен действует около часа.'
-              : 'Скопируйте код и вставьте его в CardMinder → «Бэкап» → «Google Диск» → «Ввести код / токен».';
+              ? 'Скопируйте токен и вставьте его в приложении Круглик → «Бэкап» → «Google Диск» → «Ввести код / токен». Токен действует около часа.'
+              : 'Скопируйте код и вставьте его в приложении Круглик → «Бэкап» → «Google Диск» → «Ввести код / токен».';
           setStatus('Готово — значение можно скопировать', 'ok');
           payload.type = 'cardminder-google-oauth';
           payload.at = Date.now();

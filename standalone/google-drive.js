@@ -1,4 +1,4 @@
-// Google Drive REST API v3 для облачного бэкапа сейфа CardMinder.
+// Google Drive REST API v3 для облачного бэкапа сейфа Круглик.
 // Работает только с appDataFolder (scope drive.appdata). На Google Диск
 // отправляется исключительно зашифрованный конверт cardminder-vault-v1.
 

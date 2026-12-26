@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Сборка единого Android APK CardMinder (локальный сейф, без собственного сервера).
+# Сборка единого Android APK Круглик (локальный сейф, без собственного сервера).
 # Чистый WebView + Java без Gradle; в APK нет зашитых URL/токена/реальных данных.
 # Требования: JDK 17/21, Android SDK cmdline-tools + platforms;android-35 + build-tools;35.0.0.
 set -euo pipefail
@@ -129,7 +129,7 @@ if [ ! -f "$KEYSTORE" ]; then
     -keyalg RSA \
     -keysize 2048 \
     -validity 10000 \
-    -dname "CN=CardMinder, O=Personal, C=RU" >/dev/null 2>&1
+    -dname "CN=Круглик, O=Personal, C=RU" >/dev/null 2>&1
   chmod 600 "$KEYSTORE"
 fi
 PASS="$(cat "$PASSFILE")"
@@ -139,8 +139,8 @@ PASS="$(cat "$PASSFILE")"
   --ks-key-alias cardminder \
   --ks-pass "pass:$PASS" \
   --key-pass "pass:$PASS" \
-  --out "$ROOT/dist/CardMinder.apk" \
+  --out "$ROOT/dist/Kruglik.apk" \
   "$BUILD/aligned.apk"
-"$TOOL/apksigner" verify --verbose "$ROOT/dist/CardMinder.apk"
+"$TOOL/apksigner" verify --verbose "$ROOT/dist/Kruglik.apk"
 echo "APK version: ${APK_VERSION_NAME:-из AndroidManifest.xml} (versionCode ${APK_VERSION_CODE:-из AndroidManifest.xml})"
-ls -lh "$ROOT/dist/CardMinder.apk"
+ls -lh "$ROOT/dist/Kruglik.apk"
