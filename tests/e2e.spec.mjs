@@ -953,6 +953,8 @@ test('Модалки поиска: visualViewport offsetTop не сдвигае�
     return {
       vvOffset: css.getPropertyValue('--vv-offset-top').trim(),
       vvHeight: css.getPropertyValue('--vv-height').trim(),
+      vvh: css.getPropertyValue('--vvh').trim(),
+      vvTop: css.getPropertyValue('--vv-top').trim(),
       appOffset: css.getPropertyValue('--app-offset-top').trim(),
       appHeight: css.getPropertyValue('--app-height').trim(),
       backdropTop: Math.round(br.top),
@@ -989,18 +991,20 @@ test('Модалки поиска: visualViewport offsetTop не сдвигае�
   let subs = await page.evaluate(readPickerState, ['#subscription-template-list', '#subscription-search']);
   expect(subs.vvOffset).toBe('0px');
   expect(subs.vvHeight).toBe('500px');
+  expect(subs.vvh).toBe('500px');
+  expect(subs.vvTop).toBe('300px');
   expect(subs.appOffset).toBe('0px');
   expect(subs.appHeight).toBe('500px');
-  expect(subs.backdropTop).toBe(0);
+  expect(subs.backdropTop).toBe(300);
   expect(subs.backdropHeight).toBe(500);
-  expect(subs.modalTop).toBeGreaterThanOrEqual(0);
-  expect(subs.modalBottom).toBeLessThanOrEqual(500);
+  expect(subs.modalTop).toBeGreaterThanOrEqual(300);
+  expect(subs.modalBottom).toBeLessThanOrEqual(800);
   expect(subs.modalOverflowY).toBe('hidden');
   expect(subs.modalScrollable).toBe(false);
   expect(subs.listScrollable).toBe(true);
   expect(subs.listOverscroll).toBe('contain');
-  expect(subs.searchTop).toBeGreaterThanOrEqual(0);
-  expect(subs.searchBottom).toBeLessThanOrEqual(500);
+  expect(subs.searchTop).toBeGreaterThanOrEqual(300);
+  expect(subs.searchBottom).toBeLessThanOrEqual(800);
 
   await page.evaluate(function () {
     const list = document.querySelector('#subscription-template-list');
@@ -1014,7 +1018,7 @@ test('Модалки поиска: visualViewport offsetTop не сдвигае�
   ]);
   expect(subsAfter.listScrollTop).toBeGreaterThan(0);
   expect(subsAfter.modalScrollTop).toBe(0);
-  expect(subsAfter.backdropTop).toBe(0);
+  expect(subsAfter.backdropTop).toBe(300);
   expect(subsAfter.searchTop).toBe(subs.searchTop);
   expect(subsAfter.searchBottom).toBe(subs.searchBottom);
   await page.click('.modal-close[data-modal-action="close"]');
@@ -1037,17 +1041,19 @@ test('Модалки поиска: visualViewport offsetTop не сдвигае�
   await page.waitForTimeout(300);
   const cards = await page.evaluate(readPickerState, ['#template-list', '#template-search']);
   expect(cards.vvOffset).toBe('0px');
+  expect(cards.vvh).toBe('500px');
+  expect(cards.vvTop).toBe('300px');
   expect(cards.appOffset).toBe('0px');
-  expect(cards.backdropTop).toBe(0);
+  expect(cards.backdropTop).toBe(300);
   expect(cards.backdropHeight).toBe(500);
-  expect(cards.modalTop).toBeGreaterThanOrEqual(0);
-  expect(cards.modalBottom).toBeLessThanOrEqual(500);
+  expect(cards.modalTop).toBeGreaterThanOrEqual(300);
+  expect(cards.modalBottom).toBeLessThanOrEqual(800);
   expect(cards.modalOverflowY).toBe('hidden');
   expect(cards.modalScrollable).toBe(false);
   expect(cards.listScrollable).toBe(true);
   expect(cards.listOverscroll).toBe('contain');
-  expect(cards.searchTop).toBeGreaterThanOrEqual(0);
-  expect(cards.searchBottom).toBeLessThanOrEqual(500);
+  expect(cards.searchTop).toBeGreaterThanOrEqual(300);
+  expect(cards.searchBottom).toBeLessThanOrEqual(800);
 
   await page.evaluate(function () {
     const list = document.querySelector('#template-list');
@@ -1058,9 +1064,174 @@ test('Модалки поиска: visualViewport offsetTop не сдвигае�
   const cardsAfter = await page.evaluate(readPickerState, ['#template-list', '#template-search']);
   expect(cardsAfter.listScrollTop).toBeGreaterThan(0);
   expect(cardsAfter.modalScrollTop).toBe(0);
-  expect(cardsAfter.backdropTop).toBe(0);
+  expect(cardsAfter.backdropTop).toBe(300);
   expect(cardsAfter.searchTop).toBe(cards.searchTop);
   expect(cardsAfter.searchBottom).toBe(cards.searchBottom);
+});
+
+test('iOS: visualViewport 450px, модалка «Новый счёт» и выбор без автофокуса (390×844)', async ({
+  page,
+}) => {
+  await page.addInitScript(function () {
+    var listeners = {};
+    var fake = {
+      width: 390,
+      height: 844,
+      offsetTop: 0,
+      offsetLeft: 0,
+      scale: 1,
+      addEventListener: function (type, fn) {
+        (listeners[type] = listeners[type] || []).push(fn);
+      },
+      removeEventListener: function () {},
+    };
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      get: function () {
+        return fake;
+      },
+    });
+    try {
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        get: function () {
+          return 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+        },
+      });
+    } catch (e) {}
+    window.__setFakeVV = function (height, offsetTop) {
+      fake.height = height;
+      fake.offsetTop = offsetTop;
+      (listeners.resize || []).forEach(function (fn) {
+        fn();
+      });
+      (listeners.scroll || []).forEach(function (fn) {
+        fn();
+      });
+    };
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+
+  const readModalGeom = function () {
+    function rect(sel) {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    }
+    const rootCss = getComputedStyle(document.documentElement);
+    const body = document.body;
+    return {
+      vh: window.innerHeight,
+      vw: window.innerWidth,
+      scrollY: window.scrollY,
+      vvh: rootCss.getPropertyValue('--vvh').trim(),
+      vvTop: rootCss.getPropertyValue('--vv-top').trim(),
+      bodyPosition: body.style.position,
+      bodyOverflow: body.style.overflow,
+      bodyWidth: body.style.width,
+      modal: rect('#modal-root .modal'),
+      header: rect('#modal-root .modal-header'),
+      close: rect('#modal-root .modal-header .modal-close'),
+      submit: rect('#modal-root form button[type="submit"]'),
+      activeId: document.activeElement ? document.activeElement.id : '',
+    };
+  };
+
+  // 1. Модалка «Новый счёт»: фокус в поля при клавиатуре (visualViewport 450px).
+  await page.click('[data-tab="accounts"]');
+  await page.click('[data-action="add-account"]');
+  await expect(page.locator('#account-form')).toBeVisible();
+  await page.waitForTimeout(260);
+  await page.locator('#account-name').focus();
+  await page.evaluate(function () {
+    window.__setFakeVV(450, 0);
+  });
+  await page.waitForTimeout(120);
+  let geom = await page.evaluate(readModalGeom);
+  expect(geom.vvh).toBe('450px');
+  expect(geom.vvTop).toBe('0px');
+  expect(geom.bodyPosition).toBe('fixed');
+  expect(geom.bodyOverflow).toBe('hidden');
+  expect(geom.bodyWidth).toBe('100%');
+  expect(geom.modal).toBeTruthy();
+  expect(geom.modal.top).toBeGreaterThanOrEqual(0);
+  expect(geom.modal.bottom).toBeLessThanOrEqual(450);
+  expect(geom.header.top).toBeGreaterThanOrEqual(0);
+  expect(geom.close.top).toBeGreaterThanOrEqual(0);
+  expect(geom.close.bottom).toBeLessThanOrEqual(450);
+  expect(geom.submit.top).toBeGreaterThanOrEqual(0);
+  expect(geom.submit.bottom).toBeLessThanOrEqual(450);
+
+  await page.locator('#account-balance').focus();
+  await page.evaluate(function () {
+    window.__setFakeVV(450, 0);
+  });
+  await page.waitForTimeout(120);
+  geom = await page.evaluate(readModalGeom);
+  expect(geom.activeId).toBe('account-balance');
+  expect(geom.modal.top).toBeGreaterThanOrEqual(0);
+  expect(geom.modal.bottom).toBeLessThanOrEqual(450);
+  expect(geom.header.top).toBeGreaterThanOrEqual(0);
+  expect(geom.close.bottom).toBeLessThanOrEqual(450);
+  expect(geom.submit.bottom).toBeLessThanOrEqual(450);
+  const balanceRect = await page.locator('#account-balance').boundingBox();
+  expect(balanceRect).toBeTruthy();
+  expect(balanceRect.y).toBeGreaterThanOrEqual(0);
+  expect(balanceRect.y + balanceRect.height).toBeLessThanOrEqual(450);
+
+  // Закрытие возвращает обычную прокрутку body.
+  await page.evaluate(function () {
+    window.__setFakeVV(844, 0);
+  });
+  await page.click('#account-form [data-modal-action="close"]');
+  await expect(page.locator('#account-form')).toHaveCount(0);
+  const afterClose = await page.evaluate(function () {
+    return {
+      position: document.body.style.position,
+      overflow: document.body.style.overflow,
+      modalOpenClass: document.documentElement.classList.contains('modal-open'),
+      vvh: getComputedStyle(document.documentElement).getPropertyValue('--vvh').trim(),
+    };
+  });
+  expect(afterClose.position).toBe('');
+  expect(afterClose.overflow).toBe('');
+  expect(afterClose.modalOpenClass).toBe(false);
+  expect(afterClose.vvh).toBe('844px');
+
+  // 2. Модалки выбора с главного экрана: поиск не в автофокусе, шапка не обрезана.
+  await page.click('[data-tab="cards"]');
+  await page.click('.payments-topbar [data-action="add-subscription"]');
+  await expect(page.locator('.modal.modal-picker')).toBeVisible();
+  await page.waitForTimeout(260);
+  let picker = await page.evaluate(readModalGeom);
+  expect(picker.activeId).not.toBe('subscription-search');
+  expect(picker.modal.top).toBeGreaterThanOrEqual(0);
+  expect(picker.header.top).toBeGreaterThanOrEqual(0);
+  expect(picker.close.top).toBeGreaterThanOrEqual(0);
+  expect(picker.close.bottom).toBeLessThanOrEqual(844);
+  await page.click('.modal-close[data-modal-action="close"]');
+  await expect(page.locator('.modal.modal-picker')).toHaveCount(0);
+
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await expect(page.locator('.modal.modal-picker')).toBeVisible();
+  await page.waitForTimeout(260);
+  picker = await page.evaluate(readModalGeom);
+  expect(picker.activeId).not.toBe('template-search');
+  expect(picker.modal.top).toBeGreaterThanOrEqual(0);
+  expect(picker.header.top).toBeGreaterThanOrEqual(0);
+  expect(picker.close.top).toBeGreaterThanOrEqual(0);
+  expect(picker.close.bottom).toBeLessThanOrEqual(844);
+  await page.click('.modal-close[data-modal-action="close"]');
+  await expect(page.locator('.modal.modal-picker')).toHaveCount(0);
 });
 
 test('Долг/Уведомления/Настройки: статистика подписок, раздельный .ics, без диагностики', async ({

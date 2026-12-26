@@ -1009,6 +1009,22 @@ check('Скрипты сборки и публичные тесты', () => {
     'main.js: нет фиксации шторок/visualViewport offsetTop',
   );
   assert(
+    app.includes("setProperty('--vvh'") &&
+      app.includes("setProperty('--vv-top'") &&
+      app.includes('viewportStableHeight') &&
+      app.includes('lockBodyScrollForModal') &&
+      app.includes('modal-body'),
+    'main.js: нет iOS visualViewport/body-lock/модального тела',
+  );
+  assert(
+    styleCss.includes('--vvh') &&
+      styleCss.includes('--vv-top') &&
+      styleCss.includes('.modal-body') &&
+      styleCss.includes('scroll-margin-bottom: 16px') &&
+      styleCss.includes('max-height: calc(var(--vvh, 100dvh) - 16px)'),
+    'style.css: нет iOS-верстки модалок (--vvh/--vv-top/modal-body)',
+  );
+  assert(
     !app.includes('openScreenDiagnosticsModal') && !app.includes('screen-diagnostics'),
     'main.js: диагностика экрана не удалена',
   );

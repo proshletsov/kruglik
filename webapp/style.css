@@ -57,6 +57,10 @@
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, sans-serif;
   --tap-size: 44px;
+  --vvh: 100dvh;
+  --vv-top: 0px;
+  --vv-height: 100dvh;
+  --vv-offset-top: 0px;
 }
 
 /* Светлая тема (явный выбор пользователя) */
@@ -1678,12 +1682,12 @@ button {
 
 .modal-backdrop {
   position: fixed;
-  top: var(--vv-offset-top, 0px);
+  top: var(--vv-top, 0px);
   left: 0;
   right: 0;
   width: 100%;
   max-width: 100%;
-  height: var(--vv-height, 100dvh);
+  height: var(--vvh, 100dvh);
   overflow-x: hidden;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -1708,12 +1712,10 @@ button {
   width: 100%;
   max-width: min(560px, 100%);
   min-width: 0;
-  max-height: min(92dvh, 92%);
-  overflow-x: hidden;
-  overflow-y: auto;
+  max-height: calc(var(--vvh, 100dvh) - 16px);
+  overflow: hidden;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  -webkit-overflow-scrolling: touch;
   background: var(--bg-elev);
   border: 1px solid var(--border-strong);
   border-bottom: none;
@@ -1724,6 +1726,54 @@ button {
   gap: 13px;
   animation: slideUp 0.2s ease;
   box-shadow: var(--shadow);
+}
+
+.modal-body,
+.modal-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+  min-height: 0;
+  flex: 0 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal > .modal-header,
+.modal > .modal-actions,
+.modal > .modal-info,
+.modal > .modal-body,
+.modal-form > .modal-actions {
+  flex-shrink: 0;
+}
+
+.modal > .modal-body,
+.modal-form > .modal-body {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.modal-body input,
+.modal-body select,
+.modal-body textarea,
+.modal-body button,
+.modal .field input,
+.modal .field select,
+.modal .field textarea {
+  scroll-margin-top: 16px;
+  scroll-margin-bottom: 16px;
+}
+
+html.modal-open,
+body.modal-open {
+  overscroll-behavior: none;
+}
+
+html.modal-open {
+  overflow: hidden;
 }
 
 @keyframes slideUp {
@@ -1744,7 +1794,9 @@ button {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  overflow-x: hidden;
+  min-height: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
 }
 
 /* Шторки выбора шаблонов: заголовок, поиск и кнопки закреплены,
@@ -1771,8 +1823,8 @@ button {
 /* Модалка «Ставка НС»: верх с полем ввода и нижние кнопки закреплены,
    прокручивается только тело с расчётом и разбивкой по картам. */
 .modal.modal-savings {
-  overflow-y: hidden;
-  max-height: min(92dvh, 92%);
+  overflow: hidden;
+  max-height: calc(var(--vvh, 100dvh) - 16px);
 }
 
 .modal-savings > .modal-header,
@@ -2505,7 +2557,7 @@ a:focus-visible {
     padding-bottom: max(6px, calc(env(safe-area-inset-bottom) - 8px));
   }
   .modal {
-    max-height: min(96dvh, 96%);
+    max-height: calc(var(--vvh, 100dvh) - 12px);
     padding-bottom: 10px;
   }
 }
@@ -2538,7 +2590,7 @@ a:focus-visible {
     border-radius: 22px;
     border-bottom: 1px solid var(--border-strong);
     max-width: min(620px, 100%);
-    max-height: 88dvh;
+    max-height: calc(var(--vvh, 100dvh) - 40px);
     padding-bottom: 10px;
   }
   .field-row {

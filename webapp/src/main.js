@@ -188,37 +188,77 @@ import {
     );
   }
 
+  function readTelegramViewportHeights() {
+    const result = { current: 0, stable: 0 };
+    const apps = [];
+    try {
+      if (tg && typeof tg === 'object') apps.push(tg);
+    } catch (err) {
+      debugLog('readTelegramViewportHeights.tg', err);
+    }
+    try {
+      const webApp = window.Telegram && window.Telegram.WebApp;
+      if (webApp && apps.indexOf(webApp) < 0) apps.push(webApp);
+    } catch (err) {
+      debugLog('readTelegramViewportHeights.window', err);
+    }
+    for (let i = 0; i < apps.length; i++) {
+      const app = apps[i];
+      const current = Number(app && app.viewportHeight);
+      const stable = Number(app && app.viewportStableHeight);
+      if (Number.isFinite(current) && current > 0) {
+        result.current = result.current > 0 ? Math.min(result.current, current) : current;
+      }
+      if (Number.isFinite(stable) && stable > 0) {
+        result.stable = result.stable > 0 ? Math.min(result.stable, stable) : stable;
+      }
+    }
+    return result;
+  }
+
   function applyStandaloneViewportHeight() {
     try {
       const standalone =
         (window.navigator && window.navigator.standalone === true) ||
         (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
       const vv = window.visualViewport;
-      const vh = vv && Number(vv.height) > 0 ? Number(vv.height) : Number(window.innerHeight) || 0;
-      const target = Math.round(vh);
-      // Видимая область с учётом клавиатуры — для модалок в любом режиме.
-      if (target > 0) {
-        document.documentElement.style.setProperty('--vv-height', target + 'px');
-      } else {
-        document.documentElement.style.removeProperty('--vv-height');
+      const vvHeightRaw = vv ? Number(vv.height) : 0;
+      const vvHeight =
+        Number.isFinite(vvHeightRaw) && vvHeightRaw > 0 ? vvHeightRaw : 0;
+      const tgViewport = readTelegramViewportHeights();
+      let vh = vvHeight;
+      if (tgViewport.current > 0) {
+        vh = vh > 0 ? Math.min(vh, tgViewport.current) : tgViewport.current;
       }
-      // На iOS fixed-слой привязан к visual viewport. При фокусе в поиске и
-      // скролле списка visualViewport.offsetTop становится большим, и подстановка
-      // его в top уводит оболочку/шторку вниз (пустота сверху). Держим top = 0.
-      document.documentElement.style.setProperty('--vv-offset-top', '0px');
+      if (!(vh > 0) && tgViewport.stable > 0) vh = tgViewport.stable;
+      if (!(vh > 0)) vh = Number(window.innerHeight) || 0;
+      const target = Math.round(vh);
+      const rawOffset = vv ? Number(vv.offsetTop) : 0;
+      const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.round(rawOffset) : 0;
+      const root = document.documentElement;
+      // Видимая область над клавиатурой и её смещение в layout viewport.
+      if (target > 0) {
+        root.style.setProperty('--vvh', target + 'px');
+        root.style.setProperty('--vv-height', target + 'px');
+      } else {
+        root.style.removeProperty('--vvh');
+        root.style.removeProperty('--vv-height');
+      }
+      root.style.setProperty('--vv-top', offset + 'px');
+      // Совместимость с оболочкой/старыми проверками: fixed-шелл не сдвигаем.
+      root.style.setProperty('--vv-offset-top', '0px');
       if (!standalone) {
-        document.documentElement.style.removeProperty('--app-height');
-        document.documentElement.style.removeProperty('--app-offset-top');
+        root.style.removeProperty('--app-height');
+        root.style.removeProperty('--app-offset-top');
         return;
       }
-      // Берём реальную видимую высоту WebView (visualViewport/innerHeight).
-      // В iOS standalone innerHeight иногда = screen.height - safe-area-top (например 812 вместо 874) —
+      // Берём реальную видимую высоту WebView (visualViewport/Telegram/innerHeight).
+      // В iOS standalone innerHeight иногда = screen.height - safe-area-top —
       // именно на эту высоту и должен приходиться низ .app, иначе tabbar уходит за экран.
       if (target > 0) {
-        document.documentElement.style.setProperty('--app-height', target + 'px');
+        root.style.setProperty('--app-height', target + 'px');
       }
-      // Оболочку не сдвигаем по offsetTop — иначе при клавиатуре/скролле она уезжает.
-      document.documentElement.style.setProperty('--app-offset-top', '0px');
+      root.style.setProperty('--app-offset-top', '0px');
     } catch (err) {
       debugLog('applyStandaloneViewportHeight', err);
     }
@@ -627,6 +667,7 @@ import {
     unregisterServiceWorkersForDesktop();
     tg = getTg();
     bindThemeMediaListener();
+    applyStandaloneViewportHeight();
     if (!tg) {
       applyStandaloneTheme();
       return;
@@ -635,7 +676,10 @@ import {
       tg.ready && tg.ready();
       tg.expand && tg.expand();
       applyTheme();
-      if (tg.onEvent) tg.onEvent('themeChanged', applyTelegramTheme);
+      if (tg.onEvent) {
+        tg.onEvent('themeChanged', applyTelegramTheme);
+        tg.onEvent('viewportChanged', applyStandaloneViewportHeight);
+      }
       tg.disableVerticalSwipes && tg.disableVerticalSwipes();
       if (isTelegramMiniApp(tg)) {
         applyTelegramMiniAppUi(tg, {
@@ -835,6 +879,17 @@ import {
       const nav = window.navigator || {};
       const ua = String(nav.userAgent || '');
       return /iPad|iPhone|iPod/.test(ua) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function shouldAutoFocusPickerInput() {
+    try {
+      if (isIosDevice()) return false;
+      if (window.matchMedia && window.matchMedia('(max-width: 767px)').matches) return false;
+      if (Number(window.innerWidth) > 0 && Number(window.innerWidth) < 768) return false;
+      return true;
     } catch (err) {
       return false;
     }
@@ -8854,6 +8909,109 @@ import {
 
   /* ---------------- Модалки ---------------- */
 
+  let modalBodyLock = null;
+
+  function lockBodyScrollForModal() {
+    if (modalBodyLock) return;
+    const body = document.body;
+    if (!body) return;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    modalBodyLock = {
+      scrollY: scrollY,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    };
+    body.style.position = 'fixed';
+    body.style.top = '-' + scrollY + 'px';
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+    document.documentElement.classList.add('modal-open');
+  }
+
+  function unlockBodyScrollForModal() {
+    if (!modalBodyLock) return;
+    const lock = modalBodyLock;
+    modalBodyLock = null;
+    const body = document.body;
+    if (body) {
+      body.style.position = lock.position || '';
+      body.style.top = lock.top || '';
+      body.style.left = lock.left || '';
+      body.style.right = lock.right || '';
+      body.style.width = lock.width || '';
+      body.style.overflow = lock.overflow || '';
+    }
+    document.documentElement.classList.remove('modal-open');
+    try {
+      window.scrollTo(0, lock.scrollY);
+    } catch (err) {
+      debugLog('unlockBodyScrollForModal', err);
+    }
+  }
+
+  function wrapModalContent(modalEl) {
+    if (!modalEl) return;
+    if (
+      modalEl.classList.contains('modal-picker') ||
+      modalEl.classList.contains('modal-savings')
+    ) {
+      return;
+    }
+    const forms = Array.prototype.slice.call(modalEl.children).filter(function (el) {
+      return el && el.tagName === 'FORM';
+    });
+    if (forms.length) {
+      forms.forEach(function (form) {
+        const nodes = Array.prototype.slice.call(form.childNodes);
+        const actions = nodes.filter(function (node) {
+          return (
+            node.nodeType === 1 &&
+            node.classList &&
+            node.classList.contains('modal-actions')
+          );
+        });
+        const bodyNodes = nodes.filter(function (node) {
+          return actions.indexOf(node) < 0;
+        });
+        if (!bodyNodes.length) return;
+        const body = document.createElement('div');
+        body.className = 'modal-body modal-form-body';
+        bodyNodes.forEach(function (node) {
+          body.appendChild(node);
+        });
+        if (actions.length && actions[0].parentNode === form) {
+          form.insertBefore(body, actions[0]);
+        } else {
+          form.appendChild(body);
+        }
+      });
+      return;
+    }
+    const bodyNodes = Array.prototype.slice.call(modalEl.childNodes).filter(function (node) {
+      if (node.nodeType !== 1) return true;
+      if (!node.classList) return true;
+      return (
+        !node.classList.contains('modal-header') &&
+        !node.classList.contains('modal-actions') &&
+        !node.classList.contains('modal-body')
+      );
+    });
+    if (!bodyNodes.length) return;
+    const body = document.createElement('div');
+    body.className = 'modal-body';
+    const first = bodyNodes[0];
+    modalEl.insertBefore(body, first);
+    bodyNodes.forEach(function (node) {
+      body.appendChild(node);
+    });
+  }
+
   function openModal(innerHtml, opts) {
     const modalClass =
       opts && opts.modalClass
@@ -8865,6 +9023,8 @@ import {
       '" role="dialog" aria-modal="true">' +
       innerHtml +
       '</div></div>';
+    wrapModalContent(modalRoot.querySelector('.modal'));
+    lockBodyScrollForModal();
     updateBackButton();
   }
 
@@ -8897,6 +9057,7 @@ import {
       }
     }
     modalRoot.innerHTML = '';
+    unlockBodyScrollForModal();
     state.editId = null;
     state.editOpts = null;
     if (pendingYandexManualToken) {
@@ -9260,7 +9421,7 @@ import {
       '<div id="picker-results" class="picker-results"></div>';
     openModal(html, { modalClass: 'payment-picker' });
     const input = modalRoot.querySelector('#picker-amount');
-    if (input) {
+    if (input && shouldAutoFocusPickerInput()) {
       try {
         input.focus();
       } catch (err) {
@@ -9984,10 +10145,13 @@ import {
     if (opts && opts.focusField) {
       const field = modalRoot.querySelector('[name="' + opts.focusField + '"]');
       if (field) {
-        field.focus();
+        try {
+          field.focus({ preventScroll: true });
+        } catch (err) {
+          field.focus();
+        }
         try {
           field.select && field.select();
-          field.scrollIntoView({ block: 'center', behavior: 'smooth' });
         } catch (err) {
           debugLog('openEditModal', err);
         }
