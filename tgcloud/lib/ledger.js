@@ -358,6 +358,7 @@ async function saveTransactionUnlocked(rawInput) {
         ok: true,
         transaction: added.transaction,
         month: added.month,
+        ...(added.meta ? { meta: added.meta } : {}),
       };
       if (applied.cards.length) {
         result.card = applied.cards[applied.cards.length - 1];
@@ -422,6 +423,7 @@ async function saveTransactionUnlocked(rawInput) {
       edited: true,
       transaction: saved && saved.transaction ? saved.transaction : newRecord,
       month: savedMonth || newMonth,
+      ...(saved && saved.meta ? { meta: saved.meta } : {}),
     };
     if (applied.cards.length) {
       result.card = applied.cards[applied.cards.length - 1];
@@ -559,7 +561,12 @@ export async function updateTransactionReceipt(rawInput) {
   };
   const res = await updateTransactionRecord(updated, found.month);
   if (!res) throw bad('Операция не найдена', 'NOT_FOUND');
-  return { ok: true, transaction: res.transaction, month: res.month };
+  return {
+    ok: true,
+    transaction: res.transaction,
+    month: res.month,
+    ...(res.meta ? { meta: res.meta } : {}),
+  };
 }
 
 export { applyAccountTransaction };

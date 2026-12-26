@@ -7773,6 +7773,12 @@ import {
       } else {
         haptic('success');
       }
+      const limitWarning = res && res.meta && res.meta.warning;
+      if (limitWarning && limitWarning.code === 'KV_NEAR_LIMIT') {
+        toastMessage +=
+          ' · ⚠️ ' +
+          (limitWarning.message || 'Месяц почти заполнен — скоро потребуется экспорт бэкапа');
+      }
       toast(toastMessage, toastKind);
       await refresh();
     } catch (err) {

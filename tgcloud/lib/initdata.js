@@ -127,6 +127,55 @@ export function timingSafeEqualHex(a, b) {
   return diff === 0;
 }
 
+// Собственный разбор query-строки без глобальных веб-конструкторов:
+// в V8-изоляте tgcloud их нет. Формат как у application/x-www-form-urlencoded:
+// &, первое =, + → пробел, %XX.
+function decodeQueryComponent(value) {
+  const replaced = String(value == null ? '' : value).replace(/\+/g, ' ');
+  try {
+    return decodeURIComponent(replaced);
+  } catch (err) {
+    return replaced;
+  }
+}
+
+function parseInitDataQuery(raw) {
+  const source = typeof raw === 'string' ? raw : '';
+  const entries = [];
+  const firstByKey = new Map();
+  if (source) {
+    const parts = source.split('&');
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (!part) continue;
+      const eq = part.indexOf('=');
+      const rawKey = eq >= 0 ? part.slice(0, eq) : part;
+      const rawValue = eq >= 0 ? part.slice(eq + 1) : '';
+      const key = decodeQueryComponent(rawKey);
+      if (!key) continue;
+      const value = decodeQueryComponent(rawValue);
+      entries.push([key, value]);
+      if (!firstByKey.has(key)) firstByKey.set(key, value);
+    }
+  }
+  return {
+    entries,
+    get(key) {
+      return firstByKey.has(key) ? firstByKey.get(key) : null;
+    },
+  };
+}
+
+function buildDataCheckString(entries) {
+  const pairs = [];
+  for (let i = 0; i < entries.length; i++) {
+    const pair = entries[i];
+    if (pair[0] !== 'hash') pairs.push(pair);
+  }
+  pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return pairs.map(([k, v]) => `${k}=${v}`).join('\n');
+}
+
 /**
  * Проверяет initData по спецификации Telegram Web Apps:
  * hash = HMAC_SHA256(HMAC_SHA256("WebAppData", bot_token), data_check_string).
@@ -143,19 +192,14 @@ export function verifyTelegramInitData(initData, botToken, options = {}) {
 
   let params;
   try {
-    params = new URLSearchParams(raw);
+    params = parseInitDataQuery(raw);
   } catch (err) {
     return { ok: false, reason: 'bad_init_data' };
   }
   const hash = params.get('hash') || '';
   if (!/^[0-9a-f]{64}$/i.test(hash)) return { ok: false, reason: 'bad_hash' };
 
-  const pairs = [];
-  params.forEach((value, key) => {
-    if (key !== 'hash') pairs.push([key, value]);
-  });
-  pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  const dataCheckString = pairs.map(([k, v]) => `${k}=${v}`).join('\n');
+  const dataCheckString = buildDataCheckString(params.entries);
 
   const secretKey = hmacSha256(utf8Encode('WebAppData'), utf8Encode(botToken));
   const expected = bytesToHex(hmacSha256(secretKey, utf8Encode(dataCheckString)));
@@ -191,13 +235,8 @@ export function verifyTelegramInitData(initData, botToken, options = {}) {
  * Проверка HMAC-подписи без проверки срока (для отладочных/учебных целей не используется в проде).
  */
 export function computeInitDataHash(initData, botToken) {
-  const params = new URLSearchParams(String(initData || ''));
-  const pairs = [];
-  params.forEach((value, key) => {
-    if (key !== 'hash') pairs.push([key, value]);
-  });
-  pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  const dataCheckString = pairs.map(([k, v]) => `${k}=${v}`).join('\n');
+  const params = parseInitDataQuery(String(initData || ''));
+  const dataCheckString = buildDataCheckString(params.entries);
   const secretKey = hmacSha256(utf8Encode('WebAppData'), utf8Encode(String(botToken || '')));
   return bytesToHex(hmacSha256(secretKey, utf8Encode(dataCheckString)));
 }

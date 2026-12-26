@@ -15,6 +15,10 @@ import { utf8Encode } from './format.js';
 
 // Запас под лимит значения KV (64 КБ): не даём одной записи переполнить ключ.
 export const MAX_KV_VALUE_BYTES = 60 * 1024;
+export const MAX_KV_VALUE_KB = Math.round(MAX_KV_VALUE_BYTES / 1024);
+export const KV_WARN_RATIO = 0.85;
+export const KV_WARN_THRESHOLD_BYTES = Math.floor(MAX_KV_VALUE_BYTES * KV_WARN_RATIO);
+export const CAS_MAX_ATTEMPTS = 20;
 
 const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
 
@@ -37,6 +41,59 @@ export const KEYS = {
 function clone(value) {
   if (value === undefined || value === null) return value;
   return JSON.parse(JSON.stringify(value));
+}
+
+function isCardRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const id = Number(value.id);
+  return Number.isInteger(id) && id > 0;
+}
+
+function casConflictError() {
+  const err = new EndpointError(
+    'Не удалось сохранить изменения: конфликт одновременных запросов. Повторите попытку.',
+    { code: 'CAS_CONFLICT', status: 409, http_status: 409 },
+  );
+  try {
+    err.status = 409;
+  } catch (e) {
+    /* свойство статуса может быть только для чтения */
+  }
+  return err;
+}
+
+// Небольшая случайная задержка с ростом по попыткам: разводит параллельные
+// запросы по времени, чтобы CAS-повторы не сталкивались в одном тике.
+async function casBackoff(attempt) {
+  const base = 5 + Math.floor(Math.random() * 31); // 5..35 мс
+  const grown = Math.round(base * (1 + Math.min(Math.max(attempt, 0), 10) * 0.15));
+  const delay = Math.min(300, Math.max(5, grown));
+  if (typeof setTimeout === 'function') {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    return;
+  }
+  // В изоляте без таймеров не зависаем: короткая ограниченная пауза.
+  const start = Date.now();
+  const budget = Math.min(delay, 50);
+  while (Date.now() - start < budget) {
+    /* busy wait */
+  }
+}
+
+export function kvWarningMeta(bytes) {
+  const size = Number(bytes);
+  if (!Number.isFinite(size) || size <= KV_WARN_THRESHOLD_BYTES) return null;
+  const percent = Math.min(100, Math.round((size / MAX_KV_VALUE_BYTES) * 100));
+  return {
+    warning: {
+      code: 'KV_NEAR_LIMIT',
+      message: `Месяц почти заполнен (${percent}% лимита ${MAX_KV_VALUE_KB} КБ). Экспортируйте бэкап или разбейте старые операции.`,
+      bytes: size,
+      limit: MAX_KV_VALUE_BYTES,
+      threshold: KV_WARN_THRESHOLD_BYTES,
+      ratio: Math.round((size / MAX_KV_VALUE_BYTES) * 1000) / 1000,
+    },
+  };
 }
 
 function historyBucketKey(month) {
@@ -128,14 +185,14 @@ async function migrateLegacyTransactions() {
  */
 export async function mutateKey(key, mutator, options) {
   let current = await kv.get(key);
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < CAS_MAX_ATTEMPTS; attempt++) {
     const { next, result } = await mutator(clone(current));
     if (next === undefined) return result;
     const nextJson = JSON.stringify(next);
     if (nextJson === JSON.stringify(current)) return result;
     if (utf8Encode(nextJson).length > MAX_KV_VALUE_BYTES) {
       throw new EndpointError(
-        'Слишком много данных для одного ключа хранилища (лимит 64 КБ). Уменьшите запись или разбейте её.',
+        `Слишком много данных для одного ключа хранилища (лимит ${MAX_KV_VALUE_KB} КБ). Уменьшите запись или разбейте её.`,
         { code: 'KV_LIMIT' },
       );
     }
@@ -144,8 +201,9 @@ export async function mutateKey(key, mutator, options) {
       : await kv.compareAndSwap(key, current, next);
     if (res.ok) return result;
     current = res.value === undefined ? null : res.value;
+    if (attempt < CAS_MAX_ATTEMPTS - 1) await casBackoff(attempt);
   }
-  throw new Error('Не удалось сохранить изменения: конфликт одновременных запросов');
+  throw casConflictError();
 }
 
 function lockKeyFor(name) {
@@ -216,23 +274,61 @@ export async function withKvLock(name, fn, options = {}) {
   }
 }
 
+async function ensureArrayKey(key, label, warnings) {
+  let raw = await kv.get(key);
+  if (Array.isArray(raw)) return raw;
+  const corrupted = raw !== null && raw !== undefined;
+  const res = await kv.compareAndSwap(key, corrupted ? raw : null, []);
+  if (corrupted) {
+    warnings.push({ code: 'KV_ARRAY_CORRUPTED', message: `Повреждённое хранилище ${label} восстановлено` });
+    console.warn(`ensureSeeded: повреждённое хранилище ${label} восстановлено`);
+  }
+  if (res.ok) return [];
+  return Array.isArray(res.value) ? res.value : [];
+}
+
 /** Заполняет пустое KV начальными данными. Вызывается перед любой операцией. */
 export async function ensureSeeded() {
-  let cards = await kv.get(KEYS.cards);
-  if (!Array.isArray(cards)) {
-    const res = await kv.compareAndSwap(KEYS.cards, null, SEED_CARDS);
+  const warnings = [];
+  let rawCards = await kv.get(KEYS.cards);
+  let cards = Array.isArray(rawCards) ? rawCards : null;
+  if (!cards) {
+    const corrupted = rawCards !== null && rawCards !== undefined;
+    const res = await kv.compareAndSwap(
+      KEYS.cards,
+      corrupted ? rawCards : null,
+      SEED_CARDS,
+    );
     if (res.ok) cards = SEED_CARDS;
     else cards = Array.isArray(res.value) ? res.value : SEED_CARDS;
+    if (corrupted) {
+      warnings.push({
+        code: 'CARDS_STORAGE_CORRUPTED',
+        message: 'Повреждённое хранилище карт восстановлено',
+      });
+      console.warn('ensureSeeded: повреждённое хранилище карт восстановлено');
+    }
   }
 
   let normalizedCards = null;
-  for (let attempt = 0; attempt < 6; attempt++) {
+  let skippedWarningAdded = false;
+  for (let attempt = 0; attempt < CAS_MAX_ATTEMPTS; attempt++) {
     if (!Array.isArray(cards)) cards = await kv.get(KEYS.cards);
-    const candidate = clone(cards);
+    const rawList = Array.isArray(cards) ? cards : [];
+    const candidate = clone(rawList);
     let cardsChanged = false;
-    // Миграция/гарантия: у каждой карты fixed_cycle есть напоминание в день выписки.
+    let skipped = 0;
+    const filtered = [];
+    // Отбрасываем повреждённые элементы массива (null/строки/без id) и
+    // гарантируем fixed_cycle напоминание в день выписки.
     for (const card of candidate) {
-      if (!card || card.type !== 'fixed_cycle') continue;
+      if (!isCardRecord(card)) {
+        skipped++;
+        cardsChanged = true;
+        continue;
+      }
+      filtered.push(card);
+      if (card.type !== 'fixed_cycle') continue;
       const statementDay = Number(card.statement_day) || 1;
       const list = Array.isArray(card.limit_reminders) ? card.limit_reminders.slice() : [];
       if (!list.some((r) => r && Number(r.day) === statementDay)) {
@@ -242,37 +338,39 @@ export async function ensureSeeded() {
         cardsChanged = true;
       }
     }
+    if (skipped > 0 && !skippedWarningAdded) {
+      skippedWarningAdded = true;
+      warnings.push({
+        code: 'CARDS_CORRUPTED_ENTRIES',
+        skipped,
+        message: 'Повреждённые записи карт пропущены',
+      });
+      console.warn('ensureSeeded: пропущены повреждённые записи карт', { skipped });
+    }
     if (!cardsChanged) {
-      normalizedCards = candidate;
+      normalizedCards = filtered;
       break;
     }
-    const res = await kv.compareAndSwap(KEYS.cards, cards, candidate);
+    const res = await kv.compareAndSwap(KEYS.cards, cards, filtered);
     if (res.ok) {
-      normalizedCards = candidate;
+      normalizedCards = filtered;
       break;
     }
-    cards = Array.isArray(res.value) ? res.value : await kv.get(KEYS.cards);
-    if (attempt === 5) normalizedCards = candidate;
+    cards = await kv.get(KEYS.cards);
+    if (attempt === CAS_MAX_ATTEMPTS - 1) {
+      normalizedCards = Array.isArray(cards) ? clone(cards).filter(isCardRecord) : [];
+    } else {
+      await casBackoff(attempt);
+    }
   }
-  if (!normalizedCards) normalizedCards = clone(cards);
+  if (!normalizedCards) normalizedCards = Array.isArray(cards) ? clone(cards).filter(isCardRecord) : [];
 
-  let subscriptions = await kv.get(KEYS.subscriptions);
-  if (!Array.isArray(subscriptions)) {
-    const res = await kv.compareAndSwap(KEYS.subscriptions, null, []);
-    if (res.ok) subscriptions = [];
-    else subscriptions = Array.isArray(res.value) ? res.value : [];
-  }
-
-  let accounts = await kv.get(KEYS.accounts);
-  if (!Array.isArray(accounts)) {
-    const res = await kv.compareAndSwap(KEYS.accounts, null, []);
-    if (res.ok) accounts = [];
-    else accounts = Array.isArray(res.value) ? res.value : [];
-  }
+  let subscriptions = await ensureArrayKey(KEYS.subscriptions, 'subscriptions', warnings);
+  let accounts = await ensureArrayKey(KEYS.accounts, 'accounts', warnings);
 
   let txMonths = await kv.get(KEYS.tx_months);
   if (!Array.isArray(txMonths)) {
-    const res = await kv.compareAndSwap(KEYS.tx_months, null, []);
+    const res = await kv.compareAndSwap(KEYS.tx_months, txMonths === undefined ? null : txMonths, []);
     if (res.ok) txMonths = [];
     else txMonths = normalizeTxMonths(res.value);
   } else {
@@ -283,17 +381,16 @@ export async function ensureSeeded() {
 
   let settings = await kv.get(KEYS.settings);
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
-    const res = await kv.compareAndSwap(KEYS.settings, null, DEFAULT_SETTINGS);
+    const res = await kv.compareAndSwap(
+      KEYS.settings,
+      settings === undefined ? null : settings,
+      DEFAULT_SETTINGS,
+    );
     if (res.ok) settings = DEFAULT_SETTINGS;
     else settings = res.value && typeof res.value === 'object' ? res.value : DEFAULT_SETTINGS;
   }
 
-  let savingsHistory = await kv.get(KEYS.savings_history);
-  if (!Array.isArray(savingsHistory)) {
-    const res = await kv.compareAndSwap(KEYS.savings_history, null, []);
-    if (res.ok) savingsHistory = [];
-    else savingsHistory = Array.isArray(res.value) ? res.value : [];
-  }
+  let savingsHistory = await ensureArrayKey(KEYS.savings_history, 'savings_history', warnings);
 
   const ownersRaw = await kv.get(KEYS.owners);
   let owners = normalizeOwners(ownersRaw);
@@ -314,6 +411,7 @@ export async function ensureSeeded() {
     settings: mergeSettingsWithDefaults(settings),
     savings_history: clone(savingsHistory),
     owners: clone(owners),
+    warnings,
   };
 }
 
@@ -370,8 +468,8 @@ export async function mutateCards(mutator) {
   await ensureSeeded();
   return mutateKey(KEYS.cards, async (current) => {
     if (!Array.isArray(current)) current = await kv.get(KEYS.cards);
-    if (!Array.isArray(current)) throw new Error('Хранилище карт недоступно');
-    const { nextCards, result } = await mutator(clone(current));
+    const safeCurrent = Array.isArray(current) ? current.filter(isCardRecord) : [];
+    const { nextCards, result } = await mutator(clone(safeCurrent));
     if (nextCards === undefined) return { result };
     return { next: nextCards, result };
   });
@@ -837,12 +935,15 @@ export async function addTransactionRecord(record) {
   await ensureSeeded();
   const month = txMonthOf(record);
   const key = txShardKey(month);
+  let writtenBytes = 0;
   await mutateKey(key, (current) => {
     const existing = Array.isArray(current) ? current : [];
     if (existing.some((e) => e && String(e.id) === String(record.id))) {
       throw new Error('Операция с таким id уже существует');
     }
-    return { next: sortTransactionsDesc([record, ...existing]), result: null };
+    const next = sortTransactionsDesc([record, ...existing]);
+    writtenBytes = utf8Encode(JSON.stringify(next)).length;
+    return { next, result: null };
   });
   const months = await getTransactionMonths();
   if (!months.includes(month)) {
@@ -864,7 +965,10 @@ export async function addTransactionRecord(record) {
       throw err;
     }
   }
-  return { transaction: clone(record), month };
+  const out = { transaction: clone(record), month };
+  const meta = kvWarningMeta(writtenBytes);
+  if (meta) out.meta = meta;
+  return out;
 }
 
 export async function removeTransactionRecord(id, month) {
@@ -909,16 +1013,22 @@ export async function updateTransactionRecord(record, month) {
   const found = await getTransactionById(targetId, normalizeTransactionMonth(month) || txMonthOf(record));
   if (!found) return null;
   const key = txShardKey(found.month);
+  let writtenBytes = 0;
   const updated = await mutateKey(key, (current) => {
     const list = Array.isArray(current) ? current : [];
     const idx = list.findIndex((e) => e && String(e.id) === targetId);
     if (idx < 0) return { result: null };
     const next = list.slice();
     next[idx] = record;
-    return { next: sortTransactionsDesc(next), result: record };
+    const sorted = sortTransactionsDesc(next);
+    writtenBytes = utf8Encode(JSON.stringify(sorted)).length;
+    return { next: sorted, result: record };
   });
   if (!updated) return null;
-  return { transaction: clone(updated), month: found.month };
+  const out = { transaction: clone(updated), month: found.month };
+  const meta = kvWarningMeta(writtenBytes);
+  if (meta) out.meta = meta;
+  return out;
 }
 
 /** Полная замена всех операций (импорт/откат): пересобирает шарды и индекс. */

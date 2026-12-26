@@ -1702,6 +1702,106 @@ try {
   );
   Date.now = () => NOW;
 
+  /* Регрессии аудита 2026-12-26: H-1, M-1, M-3, H-3 */
+  ok(store.CAS_MAX_ATTEMPTS >= 20, 'H-1: лимит CAS-повторов увеличен до 20');
+  await resetEmptyCards();
+  await kv.set('cardminder:test:parallel-bucket', { count: 0 });
+  const parResults = await Promise.allSettled(
+    Array.from({ length: 20 }, () =>
+      store.mutateKey('cardminder:test:parallel-bucket', (current) => ({
+        next: { count: (Number(current && current.count) || 0) + 1 },
+        result: null,
+      })),
+    ),
+  );
+  eq(
+    parResults.filter((r) => r.status === 'fulfilled').length,
+    20,
+    'H-1: 20 параллельных mutateKey на один бакет сохранены без потерь',
+  );
+  eq(
+    (await kv.get('cardminder:test:parallel-bucket')).count,
+    20,
+    'H-1: итоговый счётчик бакета равен 20',
+  );
+
+  await resetEmptyCards();
+  const m1State = await cardsLib.buildState();
+  const m1RawCards = await kv.get('cardminder:cards');
+  await kv.set('cardminder:cards', [...m1RawCards, null, 'bad-entry']);
+  const m1BrokenState = await cardsLib.buildState();
+  eq(
+    m1BrokenState.cards.length,
+    m1State.cards.length,
+    'M-1: битая карта пропущена, валидные карты на месте',
+  );
+  ok(
+    m1BrokenState.warnings.some((w) => w.code === 'CARDS_CORRUPTED_ENTRIES'),
+    'M-1: buildState сообщает warning о битой карте',
+  );
+
+  await resetEmptyCards();
+  await cardsLib.buildState();
+  const m3Backup = await cardsLib.buildBackup();
+  await rejectsCode(
+    () =>
+      cardsLib.restoreBackup({
+        ...m3Backup,
+        history: [
+          {
+            id: 'bad-before',
+            created_at: '2026-12-25T10:00:00.000Z',
+            msk_date: '2026-12-25',
+            card_id: 1,
+            amount: 100,
+            before: { id: 999, type: 'floating_grace', owner: 'me', name: 'X', debt: 1 },
+          },
+        ],
+      }),
+    'INVALID_BACKUP',
+    'M-3: restoreBackup отклоняет history с чужим before.id',
+  );
+
+  kv._reset();
+  const h3Acc = (await ledger.saveAccount({ name: 'H3', type: 'debit', balance: 100000 })).account;
+  const h3Small = await ledger.saveTransaction({
+    type: 'expense',
+    amount: 5,
+    category: 'Прочее',
+    date: '2026-12-25',
+    account_id: h3Acc.id,
+  });
+  ok(!h3Small.meta || !h3Small.meta.warning, 'H-3: обычная операция не содержит warning');
+  let h3Warning = null;
+  for (let i = 0; i < 10 && !h3Warning; i++) {
+    const res = await ledger.saveTransaction({
+      type: 'expense',
+      amount: 10,
+      category: 'Прочее',
+      date: '2026-12-25',
+      account_id: h3Acc.id,
+      receipt_json: {
+        merchant: 'Магазин',
+        items: Array.from({ length: 26 }, (_, k) => ({
+          name: ('я'.repeat(100) + `-${i}-${k}`).slice(0, 120),
+          price: 10,
+          quantity: 1,
+          sum: 10,
+        })),
+      },
+    });
+    if (res.meta && res.meta.warning) h3Warning = res.meta.warning;
+  }
+  ok(h3Warning, 'H-3: при заполнении месяца >85% возвращается meta.warning');
+  eq(h3Warning && h3Warning.code, 'KV_NEAR_LIMIT', 'H-3: код предупреждения KV_NEAR_LIMIT');
+  ok(
+    h3Warning &&
+      h3Warning.limit === store.MAX_KV_VALUE_BYTES &&
+      h3Warning.bytes > store.KV_WARN_THRESHOLD_BYTES &&
+      h3Warning.bytes <= store.MAX_KV_VALUE_BYTES,
+    'H-3: предупреждение содержит корректные байты/порог/лимит',
+  );
+
   console.log(`ALL MONEY TESTS PASSED (${checks} assertions)`);
 } finally {
   Date.now = REAL_NOW;

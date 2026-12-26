@@ -10,6 +10,8 @@ export const MAX_RECEIPT_API_RESPONSE_BYTES = 512 * 1024;
 export const MAX_RECEIPT_ITEMS = 120;
 export const MAX_RECEIPT_ITEM_NAME_LENGTH = 120;
 export const MAX_RECEIPT_SERIALIZED_CHARS = 32 * 1024;
+// Байтовый предел для UTF-8 (кириллица занимает 2 байта на символ).
+export const MAX_RECEIPT_SERIALIZED_BYTES = 48 * 1024;
 
 const CATEGORY_KEYWORDS = [
   [

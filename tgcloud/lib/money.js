@@ -3,12 +3,13 @@
 
 import { EndpointError } from 'sdk';
 import { mskDateString, isValidDateOnly } from './dates.js';
-import { round2, sanitizeText } from './format.js';
+import { round2, sanitizeText, utf8Encode } from './format.js';
 import { parseReceiptQr } from './receipt-qr.js';
 import {
   normalizeReceiptItems,
   MAX_RECEIPT_QR_LENGTH,
   MAX_RECEIPT_SERIALIZED_CHARS,
+  MAX_RECEIPT_SERIALIZED_BYTES,
 } from './receipts.js';
 
 export const ACCOUNT_TYPES = ['debit', 'cash', 'savings'];
@@ -226,7 +227,11 @@ function normalizeReceipt(raw) {
     items,
     yadisk_path: yadiskPath,
   };
-  if (JSON.stringify(normalized).length > MAX_RECEIPT_SERIALIZED_CHARS) {
+  const serialized = JSON.stringify(normalized);
+  if (
+    serialized.length > MAX_RECEIPT_SERIALIZED_CHARS ||
+    utf8Encode(serialized).length > MAX_RECEIPT_SERIALIZED_BYTES
+  ) {
     throw bad('Чек слишком большой для хранения (лимит 32 КБ)', 'RECEIPT_TOO_LARGE');
   }
   return normalized;

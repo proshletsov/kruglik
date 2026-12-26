@@ -7,14 +7,14 @@ import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { webcrypto } from 'node:crypto';
+import { createHmac, webcrypto } from 'node:crypto';
 import { register } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 register('./mock-loader.mjs', import.meta.url);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { kv, setMockFetch } = await import('./mock-sdk.mjs');
+const { kv, setMockFetch, sentMessages, sentDocuments } = await import('./mock-sdk.mjs');
 const { OWNER_ID } = await import('./mock-config.mjs');
 const OWNER_CTX = { initData: { user: { id: OWNER_ID } } };
 const TEST_QR =
@@ -2380,6 +2380,303 @@ try {
     jsonAfterWeird = '';
   }
   ok(jsonAfterWeird.length > 0, 'билдбэкап после необычных строк сериализуется в JSON');
+
+  /* Регрессии аудита 2026-12-26: C-1, H-1, H-2, M-1, M-3, H-3 */
+
+  // C-1: проверка initData и HMAC без глобальных URL/URLSearchParams.
+  const initdata = await import('../tgcloud/lib/initdata.js');
+  const initNowSec = Math.floor(NOW / 1000);
+  const initFields = {
+    auth_date: String(initNowSec - 60),
+    query_id: 'AAH-query-1',
+    user: JSON.stringify({ id: 424242, first_name: 'Test User', username: 'audit' }),
+  };
+  const sortedInitPairs = Object.keys(initFields)
+    .sort()
+    .map((key) => [key, initFields[key]]);
+  const initCheckString = sortedInitPairs.map(([k, v]) => `${k}=${v}`).join('\n');
+  const initSecret = createHmac('sha256', 'WebAppData').update('bot-token-audit').digest();
+  const initHash = createHmac('sha256', initSecret).update(initCheckString).digest('hex');
+  const initEncoded = sortedInitPairs
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .concat(`hash=${initHash}`)
+    .join('&')
+    .replace(/%20/g, '+');
+  const savedURLSearchParams = globalThis.URLSearchParams;
+  const savedURL = globalThis.URL;
+  let noGlobalsVerify = null;
+  let noGlobalsHash = null;
+  let noGlobalsError = null;
+  try {
+    globalThis.URLSearchParams = undefined;
+    globalThis.URL = undefined;
+    noGlobalsVerify = initdata.verifyTelegramInitData(initEncoded, 'bot-token-audit', {
+      nowMs: NOW,
+    });
+    noGlobalsHash = initdata.computeInitDataHash(initEncoded, 'bot-token-audit');
+  } catch (err) {
+    noGlobalsError = err;
+  } finally {
+    globalThis.URLSearchParams = savedURLSearchParams;
+    globalThis.URL = savedURL;
+  }
+  ok(!noGlobalsError, 'C-1: initdata не бросает TypeError без URL/URLSearchParams');
+  ok(noGlobalsVerify && noGlobalsVerify.ok === true, 'C-1: валидный initData принят без URL/URLSearchParams');
+  eq(noGlobalsVerify && noGlobalsVerify.userId, 424242, 'C-1: userId извлечён без URLSearchParams');
+  eq(noGlobalsHash, initHash, 'C-1: computeInitDataHash совпал с HMAC без URLSearchParams');
+
+  // H-2: owner-команды с финансовыми данными только в private-чате.
+  const chatPolicy = await import('../tgcloud/lib/chat-policy.js');
+  ok(chatPolicy.isOwnerPrivateCommand('export'), 'H-2: export — приватная owner-команда');
+  ok(chatPolicy.isOwnerPrivateCommand('debt'), 'H-2: debt — приватная owner-команда');
+  ok(chatPolicy.isOwnerPrivateCommand('status'), 'H-2: status — приватная owner-команда');
+  ok(!chatPolicy.isOwnerPrivateCommand('start'), 'H-2: start не ограничен private-чатом');
+  ok(chatPolicy.isPrivateChat({ id: 1, type: 'private' }), 'H-2: private-чат распознан');
+  ok(!chatPolicy.isPrivateChat({ id: -1001, type: 'supergroup' }), 'H-2: supergroup не private');
+  const messageHandlerPath = path.join(ROOT, 'tgcloud/handlers/message.js');
+  if (fs.existsSync(messageHandlerPath)) {
+    const messageHandler = (await import('../tgcloud/handlers/message.js')).default;
+    kv._reset();
+    await cardsLib.buildState();
+    for (const [cmd, text] of [
+      ['export', '/export'],
+      ['debt', '/debt'],
+      ['status', '/status'],
+    ]) {
+      sentMessages.length = 0;
+      sentDocuments.length = 0;
+      await messageHandler({
+        chat: { id: -100777, type: 'supergroup' },
+        from: { id: OWNER_ID },
+        text,
+      });
+      eq(sentDocuments.length, 0, `H-2: /${cmd} в группе не отправляет документы`);
+      eq(sentMessages.length, 1, `H-2: /${cmd} в группе получает один нейтральный ответ`);
+      eq(
+        sentMessages[0] && sentMessages[0].text,
+        chatPolicy.PRIVATE_ONLY_REPLY,
+        `H-2: /${cmd} в группе отклонён нейтральным сообщением`,
+      );
+      eq(sentMessages[0] && sentMessages[0].chat_id, -100777, `H-2: /${cmd} ответ в чат группы без данных`);
+    }
+    sentMessages.length = 0;
+    await messageHandler({
+      chat: { id: OWNER_ID, type: 'private' },
+      from: { id: OWNER_ID },
+      text: '/debt',
+    });
+    ok(
+      sentMessages.some((m) => m.text && m.text.includes('Общий долг')),
+      'H-2: /debt в личном чате по-прежнему возвращает сводку',
+    );
+  }
+
+  // H-1: 20 параллельных операций на один счёт/бакет — все сохраняются.
+  kv._reset();
+  const parAcc = (
+    await ledger.saveAccount({ name: 'Параллельный счёт', type: 'debit', balance: 100000 })
+  ).account;
+  const parSettled = await Promise.allSettled(
+    Array.from({ length: 20 }, (_, i) =>
+      ledger.saveTransaction({
+        type: 'expense',
+        amount: 100,
+        category: 'Прочее',
+        date: '2026-12-25',
+        account_id: parAcc.id,
+        note: `parallel-${i}`,
+      }),
+    ),
+  );
+  const parOk = parSettled.filter((r) => r.status === 'fulfilled');
+  const parErr = parSettled
+    .filter((r) => r.status === 'rejected')
+    .map((r) => `${errCode(r.reason)}:${r.reason && r.reason.description}`);
+  eq(parOk.length, 20, `H-1: все 20 параллельных операций сохранены (${parErr.join('; ')})`);
+  const parState = await cardsLib.buildState();
+  eq(
+    parState.accounts.find((a) => a.id === parAcc.id).balance,
+    98000,
+    'H-1: итоговый баланс после 20 параллельных операций верен',
+  );
+  const parMonth = await ledger.getTransactionsMonth({ month: '2026-12' });
+  eq(parMonth.transactions.length, 20, 'H-1: в месячном бакете ровно 20 операций');
+  const parSum = parMonth.transactions.reduce((sum, t) => sum + Number(t.amount), 0);
+  eq(Math.round(parSum * 100) / 100, 2000, 'H-1: сумма 20 операций не потерялась');
+  const originalCAS = kv.compareAndSwap;
+  let casConflictErr = null;
+  try {
+    kv.compareAndSwap = async () => ({ ok: false, value: { blocker: true } });
+    casConflictErr = await store
+      .mutateKey('test:cas-conflict', () => ({ next: { v: 1 }, result: null }))
+      .then(() => null, (e) => e);
+  } finally {
+    kv.compareAndSwap = originalCAS;
+  }
+  eq(errCode(casConflictErr), 'CAS_CONFLICT', 'H-1: исчерпание CAS даёт код CAS_CONFLICT');
+  eq(
+    casConflictErr && casConflictErr.parameters && casConflictErr.parameters.status,
+    409,
+    'H-1: CAS_CONFLICT несёт HTTP-статус 409',
+  );
+
+  // M-1: битая карта в KV не ломает buildState и помечается warning.
+  kv._reset();
+  await cardsLib.buildState();
+  const rawCardsForCorrupt = await kv.get('cardminder:cards');
+  await kv.set('cardminder:cards', [...rawCardsForCorrupt, null, 'junk-card']);
+  let corruptCardsState = null;
+  let corruptCardsErr = null;
+  try {
+    corruptCardsState = await cardsLib.buildState();
+  } catch (err) {
+    corruptCardsErr = err;
+  }
+  ok(!corruptCardsErr, 'M-1: buildState не падает из-за null/junk в массиве карт');
+  eq(
+    corruptCardsState && corruptCardsState.cards.length,
+    rawCardsForCorrupt.length,
+    'M-1: валидные карты сохранены, битые пропущены',
+  );
+  ok(
+    corruptCardsState &&
+      Array.isArray(corruptCardsState.warnings) &&
+      corruptCardsState.warnings.some((w) => w.code === 'CARDS_CORRUPTED_ENTRIES'),
+    'M-1: buildState возвращает флаг предупреждения о битых картах',
+  );
+  await kv.set('cardminder:cards', 'corrupted-json-string');
+  let corruptKeyState = null;
+  let corruptKeyErr = null;
+  try {
+    corruptKeyState = await cardsLib.buildState();
+  } catch (err) {
+    corruptKeyErr = err;
+  }
+  ok(!corruptKeyErr, 'M-1: buildState не падает при повреждённом ключе карт');
+  ok(
+    corruptKeyState &&
+      Array.isArray(corruptKeyState.cards) &&
+      corruptKeyState.warnings.some((w) => w.code === 'CARDS_STORAGE_CORRUPTED'),
+    'M-1: повреждённый ключ карт восстановлен с предупреждением',
+  );
+
+  // M-3: restoreBackup отклоняет невалидный history, undoPayment не доверяет before.
+  kv._reset();
+  await cardsLib.buildState();
+  const validBackupForHistory = await cardsLib.buildBackup();
+  const beforeRestoreHistory = JSON.stringify({
+    cards: await store.getCards(),
+    history: await store.getAllHistory(),
+  });
+  const badHistoryVariants = [
+    'not-an-array',
+    [
+      {
+        id: 'evil-1',
+        created_at: new Date(NOW).toISOString(),
+        msk_date: '2026-12-25',
+        card_id: 1,
+        type: 'floating_grace',
+        amount: 100,
+        before: { id: 999, type: 'floating_grace', owner: 'me', name: 'Evil', debt: -1 },
+      },
+    ],
+    [
+      {
+        id: 'evil-2',
+        created_at: new Date(NOW).toISOString(),
+        msk_date: '2099-99-99',
+        card_id: 1,
+        amount: '100',
+      },
+    ],
+    [
+      {
+        id: 'evil-3',
+        created_at: new Date(NOW).toISOString(),
+        msk_date: '2026-12-25',
+        card_id: 1,
+        amount: 100,
+        before: { id: 1, type: 'floating_grace', owner: 'me', name: 'X', debt: -5 },
+      },
+    ],
+  ];
+  for (let i = 0; i < badHistoryVariants.length; i++) {
+    await rejectsCode(
+      () =>
+        cardsLib.restoreBackup({
+          ...validBackupForHistory,
+          history: badHistoryVariants[i],
+        }),
+      'INVALID_BACKUP',
+      `M-3: restoreBackup отклоняет невалидный history #${i + 1}`,
+    );
+  }
+  eq(
+    JSON.stringify({
+      cards: await store.getCards(),
+      history: await store.getAllHistory(),
+    }),
+    beforeRestoreHistory,
+    'M-3: отклонённый history не меняет данные',
+  );
+  const evilHistoryEntry = {
+    id: 'evil-undo',
+    created_at: new Date(NOW).toISOString(),
+    msk_date: '2026-12-25',
+    card_id: 1,
+    type: 'floating_grace',
+    amount: 100,
+    before: { id: 999, type: 'floating_grace', owner: 'me', name: 'Evil', debt: 0 },
+  };
+  await store.replaceHistory([evilHistoryEntry]);
+  await rejectsCode(
+    () => cardsLib.undoPayment({ history_id: 'evil-undo' }),
+    'INVALID_HISTORY',
+    'M-3: undoPayment отклоняет подменённый before/id',
+  );
+  const cardAfterEvilUndo = (await store.getCards()).find((c) => c.id === 1);
+  ok(cardAfterEvilUndo && cardAfterEvilUndo.id === 1, 'M-3: карта после отклонённой отмены не подменена');
+
+  // H-3: предупреждение в meta.warning при заполнении месячного бакета >85%.
+  kv._reset();
+  const warnAcc = (
+    await ledger.saveAccount({ name: 'Счёт лимита', type: 'debit', balance: 100000 })
+  ).account;
+  let warningMeta = null;
+  let lastShardBytes = 0;
+  for (let i = 0; i < 10 && !warningMeta; i++) {
+    const items = Array.from({ length: 26 }, (_, k) => ({
+      name: ('я'.repeat(100) + `-${i}-${k}`).slice(0, 120),
+      price: 10,
+      quantity: 1,
+      sum: 10,
+    }));
+    const warnRes = await ledger.saveTransaction({
+      type: 'expense',
+      amount: 10,
+      category: 'Прочее',
+      date: '2026-12-25',
+      account_id: warnAcc.id,
+      receipt_json: { merchant: 'Магазин', items },
+    });
+    const shardNow = await kv.get('cardminder:tx:2026-12');
+    lastShardBytes = Buffer.byteLength(JSON.stringify(shardNow || []), 'utf8');
+    if (warnRes.meta && warnRes.meta.warning) warningMeta = warnRes.meta.warning;
+  }
+  ok(
+    lastShardBytes > store.KV_WARN_THRESHOLD_BYTES && lastShardBytes <= store.MAX_KV_VALUE_BYTES,
+    'H-3: тестовый месячный бакет между 85% и 100% лимита',
+  );
+  eq(warningMeta && warningMeta.code, 'KV_NEAR_LIMIT', 'H-3: meta.warning.code = KV_NEAR_LIMIT');
+  ok(
+    warningMeta &&
+      warningMeta.limit === store.MAX_KV_VALUE_BYTES &&
+      warningMeta.bytes > store.KV_WARN_THRESHOLD_BYTES &&
+      typeof warningMeta.message === 'string' &&
+      warningMeta.message.includes('Месяц почти заполнен'),
+    'H-3: предупреждение содержит порог, лимит и понятный текст',
+  );
 
   console.log(`ALL SECURITY TESTS PASSED (${checks} assertions)`);
 } finally {

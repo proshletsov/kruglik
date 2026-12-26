@@ -9,8 +9,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { webcrypto } from 'node:crypto';
+import { createHash, createHmac, webcrypto } from 'node:crypto';
 import { register } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -1054,6 +1053,141 @@ async function main() {
       `webapp/src/main.js: есть обработчик OAuth-токена (${marker})`,
     );
   }
+
+  /* 9. Регрессии аудита 2026-12-26 (C-1, H-1, H-2, M-1, M-3, H-3) */
+  const initdata = await import('../tgcloud/lib/initdata.js');
+  const initNowMs = Date.now();
+  const initNowSec = Math.floor(initNowMs / 1000);
+  const initFields = {
+    auth_date: String(initNowSec - 60),
+    query_id: 'sync-q',
+    user: JSON.stringify({ id: 515151, first_name: 'Sync User' }),
+  };
+  const initPairs = Object.keys(initFields)
+    .sort()
+    .map((key) => [key, initFields[key]]);
+  const initDataCheck = initPairs.map(([k, v]) => `${k}=${v}`).join('\n');
+  const initSecret = createHmac('sha256', 'WebAppData').update('sync-bot-token').digest();
+  const initHash = createHmac('sha256', initSecret).update(initDataCheck).digest('hex');
+  const initRaw = initPairs
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .concat(`hash=${initHash}`)
+    .join('&')
+    .replace(/%20/g, '+');
+  const savedUSP = globalThis.URLSearchParams;
+  const savedURL = globalThis.URL;
+  let syncVerify = null;
+  let syncVerifyErr = null;
+  try {
+    globalThis.URLSearchParams = undefined;
+    globalThis.URL = undefined;
+    syncVerify = initdata.verifyTelegramInitData(initRaw, 'sync-bot-token', {
+      nowMs: initNowMs,
+    });
+  } catch (err) {
+    syncVerifyErr = err;
+  } finally {
+    globalThis.URLSearchParams = savedUSP;
+    globalThis.URL = savedURL;
+  }
+  ok(!syncVerifyErr, 'C-1: initData проверяется без глобальных URL/URLSearchParams');
+  ok(syncVerify && syncVerify.ok && syncVerify.userId === 515151, 'C-1: подпись initData принята');
+  eq(
+    initdata.computeInitDataHash(initRaw, 'sync-bot-token'),
+    initHash,
+    'C-1: computeInitDataHash совпадает с HMAC',
+  );
+
+  const chatPolicy = await import('../tgcloud/lib/chat-policy.js');
+  ok(
+    chatPolicy.isOwnerPrivateCommand('export') &&
+      chatPolicy.isOwnerPrivateCommand('debt') &&
+      chatPolicy.isOwnerPrivateCommand('status'),
+    'H-2: финансовые owner-команды помечены как private-only',
+  );
+  ok(
+    !chatPolicy.isPrivateChat({ id: -1002, type: 'group' }) &&
+      chatPolicy.PRIVATE_ONLY_REPLY.includes('только в личных сообщениях'),
+    'H-2: групповая команда получает нейтральный отказ',
+  );
+
+  kv._reset();
+  await cardsLib.buildState();
+  await kv.set('cardminder:test:sync-parallel', { count: 0 });
+  await Promise.all(
+    Array.from({ length: 20 }, () =>
+      store.mutateKey('cardminder:test:sync-parallel', (current) => ({
+        next: { count: (Number(current && current.count) || 0) + 1 },
+        result: null,
+      })),
+    ),
+  );
+  eq(
+    (await kv.get('cardminder:test:sync-parallel')).count,
+    20,
+    'H-1: 20 параллельных CAS-инкрементов на один бакет не потеряны',
+  );
+
+  kv._reset();
+  const syncBaseState = await cardsLib.buildState();
+  const syncCardsRaw = await kv.get('cardminder:cards');
+  await kv.set('cardminder:cards', [...syncCardsRaw, null, 'bad']);
+  const syncBrokenState = await cardsLib.buildState();
+  eq(
+    syncBrokenState.cards.length,
+    syncBaseState.cards.length,
+    'M-1: битая карта пропущена',
+  );
+  ok(
+    syncBrokenState.warnings.some((w) => w.code === 'CARDS_CORRUPTED_ENTRIES'),
+    'M-1: buildState выставил warning',
+  );
+
+  kv._reset();
+  await cardsLib.buildState();
+  const syncBackup = await cardsLib.buildBackup();
+  let invalidHistoryErr = null;
+  try {
+    await cardsLib.restoreBackup({
+      ...syncBackup,
+      history: [
+        {
+          id: 'sync-evil',
+          created_at: new Date().toISOString(),
+          msk_date: '2026-12-25',
+          card_id: 1,
+          amount: 100,
+          before: { id: 999, type: 'floating_grace', owner: 'me', name: 'Evil', debt: 1 },
+        },
+      ],
+    });
+  } catch (err) {
+    invalidHistoryErr = err;
+  }
+  eq(
+    errCode(invalidHistoryErr),
+    'INVALID_BACKUP',
+    'M-3: restoreBackup отклоняет невалидный history',
+  );
+
+  kv._reset();
+  const h3Add = await store.addTransactionRecord({
+    id: 'h3-big-record',
+    date: '2026-12-25',
+    type: 'expense',
+    amount: 10,
+    receipt_json: { data: 'x'.repeat(54000) },
+  });
+  ok(
+    h3Add.meta && h3Add.meta.warning && h3Add.meta.warning.code === 'KV_NEAR_LIMIT',
+    'H-3: addTransactionRecord возвращает meta.warning при >85% лимита',
+  );
+  ok(
+    h3Add.meta &&
+      h3Add.meta.warning.bytes > store.KV_WARN_THRESHOLD_BYTES &&
+      h3Add.meta.warning.limit === store.MAX_KV_VALUE_BYTES,
+    'H-3: meta.warning содержит байты и лимит KV',
+  );
 
   console.log(`ALL SYNC TESTS PASSED (${checks} assertions)`);
 }

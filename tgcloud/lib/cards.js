@@ -1576,10 +1576,12 @@ export function buildNotificationTimeline(cards, today, horizonDays = 90, settin
 /* ---------------- Состояние для Mini App ---------------- */
 
 export async function buildState() {
+  // ensureSeeded первым: он же чинит повреждённые записи и отдаёт warnings.
+  const seeded = await ensureSeeded();
+  const warnings = Array.isArray(seeded.warnings) ? seeded.warnings.slice() : [];
   const owners = await loadOwners();
   const today = mskDateString();
   const synced = await syncFixedCycleStatements(today);
-  const seeded = await ensureSeeded();
   const {
     settings,
     savings_history: savingsHistory,
@@ -1594,11 +1596,42 @@ export async function buildState() {
   const savingsSettings = primarySavings
     ? { ...settings, savings_override: round2(primarySavings.balance) }
     : settings;
-  const cards = synced && Array.isArray(synced.cards) ? synced.cards : await ensureSeeded().then((s) => s.cards);
+  const cards = synced && Array.isArray(synced.cards) ? synced.cards : seeded.cards;
   const history = await getRecentHistory(60);
   const recentTransactions = await getRecentTransactions(today);
   const transactionMonths = await getTransactionMonths();
-  const enriched = sortCardsForUi(cards.map((c) => enrichCard(c, today)));
+  // Каждая карта обрабатывается изолированно: одна повреждённая запись в KV
+  // не должна ронять весь buildState. Битые элементы пропускаем с warning.
+  const safeCards = [];
+  const enrichedCards = [];
+  for (const card of Array.isArray(cards) ? cards : []) {
+    try {
+      if (!card || typeof card !== 'object' || Array.isArray(card)) {
+        throw new Error('CARD_INVALID');
+      }
+      const enrichedCard = enrichCard(card, today);
+      if (!enrichedCard || typeof enrichedCard !== 'object') {
+        throw new Error('CARD_ENRICH_FAILED');
+      }
+      safeCards.push(card);
+      enrichedCards.push(enrichedCard);
+    } catch (err) {
+      const cardId =
+        card && typeof card === 'object' && Number.isFinite(Number(card.id))
+          ? Number(card.id)
+          : null;
+      warnings.push({
+        code: 'CARD_ENRICH_FAILED',
+        card_id: cardId,
+        message: 'Повреждённая запись карты пропущена',
+      });
+      console.warn('buildState: повреждённая запись карты пропущена', {
+        card_id: cardId,
+        code: err && err.parameters && err.parameters.code ? err.parameters.code : 'CARD_ENRICH_FAILED',
+      });
+    }
+  }
+  const enriched = sortCardsForUi(enrichedCards);
   const subscriptions = (Array.isArray(rawSubscriptions) ? rawSubscriptions : [])
     .filter((s) => s && typeof s === 'object')
     .map((s) => enrichSubscription(s, today, enriched))
@@ -1611,7 +1644,7 @@ export async function buildState() {
       return Number(a.id) - Number(b.id);
     });
   const subscriptionSummary = computeSubscriptionSummary(subscriptions);
-  const totals = computeTotals(cards);
+  const totals = computeTotals(safeCards);
   const savings = computeSavings(totals.total, savingsSettings, today, {
     balance_source: primarySavings
       ? 'primary_account'
@@ -1663,6 +1696,7 @@ export async function buildState() {
     card_types: CARD_TYPE_LABELS,
     mini_app_url: MINI_APP_URL,
     owner_id: OWNER_ID,
+    warnings: warnings.slice(0, 50),
   };
 }
 
@@ -3046,6 +3080,7 @@ export async function payCard(rawInput) {
       due_after: payData.due_after,
       transaction: added.transaction,
       month: added.month,
+      ...(added.meta ? { meta: added.meta } : {}),
     };
   } catch (err) {
     if (txAdded) {
@@ -3430,6 +3465,7 @@ export async function addSpending(rawInput) {
       ...computed,
       transaction: added.transaction,
       month: added.month,
+      ...(added.meta ? { meta: added.meta } : {}),
     };
   } catch (err) {
     try {
@@ -3593,37 +3629,254 @@ export async function reconcileSplit(rawInput) {
   });
 }
 
+const MAX_HISTORY_ENTRIES = 1000;
+const MAX_HISTORY_ENTRY_CHARS = 32768;
+const MAX_HISTORY_BEFORE_CHARS = 16384;
+
+function normalizeHistoryEntry(raw, idx = 0, options = {}) {
+  const code = options.code || 'INVALID_BACKUP';
+  const fail = (reason) => {
+    throw bad(`history[${idx}]${reason ? ': ' + reason : ''} некорректен`, code);
+  };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('ожидается объект');
+  const rec = raw;
+  const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+  if (!id || id.length > 120) fail('id');
+  if (
+    typeof rec.created_at !== 'string' ||
+    !rec.created_at.trim() ||
+    rec.created_at.length > 64 ||
+    !Number.isFinite(Date.parse(rec.created_at))
+  ) {
+    fail('created_at');
+  }
+  if (
+    typeof rec.amount !== 'number' ||
+    !Number.isFinite(rec.amount) ||
+    rec.amount < 0 ||
+    rec.amount > MAX_TX_AMOUNT
+  ) {
+    fail('amount');
+  }
+  const out = { id, created_at: rec.created_at, amount: round2(rec.amount) };
+  if (rec.msk_date !== undefined && rec.msk_date !== null) {
+    if (!isValidDateOnly(rec.msk_date)) fail('msk_date');
+    out.msk_date = rec.msk_date;
+  }
+  let cardId = null;
+  if (rec.card_id !== undefined && rec.card_id !== null) {
+    if (typeof rec.card_id !== 'number' || !Number.isInteger(rec.card_id) || rec.card_id <= 0) {
+      fail('card_id');
+    }
+    cardId = rec.card_id;
+    out.card_id = cardId;
+  }
+  if (rec.card_name !== undefined && rec.card_name !== null) {
+    if (typeof rec.card_name !== 'string' || rec.card_name.length > 120) fail('card_name');
+    out.card_name = sanitizeText(rec.card_name, 120);
+  }
+  if (rec.owner !== undefined && rec.owner !== null) {
+    if (typeof rec.owner !== 'string' || rec.owner.length > 64) fail('owner');
+    if (options.ownerKeys && options.ownerKeys.size && !options.ownerKeys.has(rec.owner)) {
+      fail('owner');
+    }
+    out.owner = rec.owner;
+  }
+  if (rec.type !== undefined && rec.type !== null) {
+    if (!CARD_TYPES.includes(rec.type)) fail('type');
+    out.type = rec.type;
+  }
+  if (rec.mode !== undefined && rec.mode !== null) {
+    if (rec.mode !== 'full' && rec.mode !== 'partial') fail('mode');
+    out.mode = rec.mode;
+  }
+  for (const key of ['due_before', 'due_after', 'target_date']) {
+    if (rec[key] === undefined) continue;
+    if (rec[key] === null) {
+      out[key] = null;
+      continue;
+    }
+    if (!isValidDateOnly(rec[key])) fail(key);
+    out[key] = rec[key];
+  }
+  if (rec.account_id !== undefined) {
+    if (rec.account_id === null) {
+      out.account_id = null;
+    } else {
+      if (
+        typeof rec.account_id !== 'number' ||
+        !Number.isInteger(rec.account_id) ||
+        rec.account_id <= 0
+      ) {
+        fail('account_id');
+      }
+      out.account_id = rec.account_id;
+    }
+  }
+  if (rec.transaction_id !== undefined) {
+    if (rec.transaction_id === null || rec.transaction_id === '') {
+      out.transaction_id = null;
+    } else {
+      if (typeof rec.transaction_id !== 'string') fail('transaction_id');
+      const tid = rec.transaction_id.trim();
+      if (!tid || tid.length > 80) fail('transaction_id');
+      out.transaction_id = tid;
+    }
+  }
+  if (rec.before !== undefined && rec.before !== null) {
+    if (typeof rec.before !== 'object' || Array.isArray(rec.before)) fail('before');
+    let beforeSerialized = '';
+    try {
+      beforeSerialized = JSON.stringify(rec.before);
+    } catch (err) {
+      fail('before');
+    }
+    if (typeof beforeSerialized !== 'string' || beforeSerialized.length > MAX_HISTORY_BEFORE_CHARS) {
+      fail('before: превышен размер');
+    }
+    const b = rec.before;
+    if (typeof b.id !== 'number' || !Number.isInteger(b.id) || b.id <= 0) fail('before.id');
+    if (cardId != null && b.id !== cardId) fail('before.id не совпадает с card_id');
+    if (!CARD_TYPES.includes(b.type)) fail('before.type');
+    if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 120) {
+      fail('before.name');
+    }
+    if (
+      b.owner !== undefined &&
+      (typeof b.owner !== 'string' ||
+        b.owner.length > 64 ||
+        (options.ownerKeys && options.ownerKeys.size && !options.ownerKeys.has(b.owner)))
+    ) {
+      fail('before.owner');
+    }
+    if (
+      typeof b.debt !== 'number' ||
+      !Number.isFinite(b.debt) ||
+      b.debt < 0 ||
+      b.debt > MAX_TX_AMOUNT
+    ) {
+      fail('before.debt');
+    }
+    for (const key of ['due_date', 'last_statement_date', 'next_due_date', 'last_spend_date']) {
+      if (b[key] === undefined || b[key] === null) continue;
+      if (!isValidDateOnly(b[key])) fail('before.' + key);
+    }
+    for (const key of ['tranches', 'schedule']) {
+      if (b[key] === undefined || b[key] === null) continue;
+      if (!Array.isArray(b[key]) || b[key].length > 500) fail('before.' + key);
+      for (const item of b[key]) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) fail('before.' + key);
+        if (!isValidDateOnly(item.date)) fail('before.' + key);
+        if (
+          typeof item.amount !== 'number' ||
+          !Number.isFinite(item.amount) ||
+          item.amount < 0 ||
+          item.amount > MAX_TX_AMOUNT
+        ) {
+          fail('before.' + key);
+        }
+      }
+    }
+    let beforeClone;
+    try {
+      beforeClone = JSON.parse(beforeSerialized);
+    } catch (err) {
+      fail('before');
+    }
+    out.before = beforeClone;
+  }
+  if (out.before && cardId == null) fail('before без card_id');
+  let serialized = '';
+  try {
+    serialized = JSON.stringify(out);
+  } catch (err) {
+    fail('размер');
+  }
+  if (serialized.length > MAX_HISTORY_ENTRY_CHARS) fail('превышен размер записи');
+  return out;
+}
+
+function validateHistoryList(rawHistory, ownerKeys) {
+  if (rawHistory === undefined || rawHistory === null) return [];
+  if (!Array.isArray(rawHistory)) {
+    throw bad('Поле history должно быть массивом', 'INVALID_BACKUP');
+  }
+  if (rawHistory.length > MAX_HISTORY_ENTRIES) {
+    throw bad(`history: больше ${MAX_HISTORY_ENTRIES} записей`, 'INVALID_BACKUP');
+  }
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < rawHistory.length; i++) {
+    const entry = normalizeHistoryEntry(rawHistory[i], i, {
+      code: 'INVALID_BACKUP',
+      ownerKeys,
+    });
+    if (seen.has(entry.id)) {
+      throw bad(`history[${i}]: повторяющийся id`, 'INVALID_BACKUP');
+    }
+    seen.add(entry.id);
+    out.push(entry);
+  }
+  return out;
+}
+
 export async function undoPayment(rawInput) {
   await loadOwners();
   const input = asRecord(rawInput);
   const wantId = input.history_id ? String(input.history_id) : null;
+  if (wantId && wantId.length > 120) throw bad('Некорректный history_id', 'INVALID_ID');
   const history = await getAllHistory();
   const entry = wantId ? history.find((h) => h && h.id === wantId) : history[0];
   if (!entry) throw bad('Платёж не найден в истории', 'NOT_FOUND');
-  if (!entry.before || typeof entry.before !== 'object') {
+  if (!entry.before || typeof entry.before !== 'object' || Array.isArray(entry.before)) {
     throw bad('Для этого платежа нет снимка для отмены', 'NO_SNAPSHOT');
   }
-  const restoredSource = entry.before;
+  const ownerKeys = new Set(Object.keys(currentOwnerLabels));
+  const normalizedEntry = normalizeHistoryEntry(entry, 0, {
+    code: 'INVALID_HISTORY',
+    ownerKeys,
+  });
+  if (!normalizedEntry.card_id || !normalizedEntry.before) {
+    throw bad('Для этого платежа нет снимка для отмены', 'NO_SNAPSHOT');
+  }
+  const cardId = normalizedEntry.card_id;
+  // Проверяем связанную операцию до изменения карты: отменять можно только
+  // платёж этой карты на ту же сумму, но не чужую операцию.
+  let linkedTx = null;
+  let linkedMonth = '';
+  if (normalizedEntry.transaction_id) {
+    const foundTx = await getTransactionById(normalizedEntry.transaction_id, '');
+    if (foundTx && foundTx.transaction) {
+      const tx = foundTx.transaction;
+      const matchesCard =
+        Number(tx.card_id) === Number(cardId) || Number(tx.to_card_id) === Number(cardId);
+      const matchesAmount =
+        Math.abs(round2(tx.amount) - round2(normalizedEntry.amount)) <= 0.01;
+      const matchesType = tx.type === 'income' || tx.type === 'transfer';
+      if (!matchesCard || !matchesAmount || !matchesType) {
+        throw bad('Связанная операция не относится к этому платежу', 'INVALID_HISTORY');
+      }
+      linkedTx = tx;
+      linkedMonth = foundTx.month;
+    }
+  }
+  const restoredSource = normalizedEntry.before;
   const result = await mutateCards((cards) => {
-    const idx = cards.findIndex((c) => Number(c.id) === Number(entry.card_id));
+    const idx = cards.findIndex((c) => Number(c.id) === Number(cardId));
     if (idx < 0) throw bad('Карта не найдена', 'NOT_FOUND');
-    const restored = { ...restoredSource, updated_at: new Date().toISOString() };
+    const restored = { ...cloneValue(restoredSource), updated_at: new Date().toISOString() };
     return {
       nextCards: cards.map((c, i) => (i === idx ? restored : c)),
-      result: { card: enrichCard(restored, mskDateString()), entry_id: entry.id },
+      result: { card: enrichCard(restored, mskDateString()), entry_id: normalizedEntry.id },
     };
   });
   let removedTransactionId = null;
-  if (entry.transaction_id) {
-    const foundTx = await getTransactionById(String(entry.transaction_id), '');
-    if (foundTx && foundTx.transaction) {
-      const linked = foundTx.transaction;
-      if (linked.account_id != null || linked.to_account_id != null) {
-        await applyAccountTransaction(linked, -1);
-      }
-      const removedTx = await removeTransactionRecord(linked.id, foundTx.month);
-      if (removedTx) removedTransactionId = linked.id;
+  if (linkedTx) {
+    if (linkedTx.account_id != null || linkedTx.to_account_id != null) {
+      await applyAccountTransaction(linkedTx, -1);
     }
+    const removedTx = await removeTransactionRecord(linkedTx.id, linkedMonth);
+    if (removedTx) removedTransactionId = linkedTx.id;
   }
   await removeHistoryEntry(entry.id);
   return {
@@ -4069,7 +4322,8 @@ export async function restoreBackup(rawInput) {
   if (preservedReceiptApiToken) settings.receipt_api_token = preservedReceiptApiToken;
   if (preservedYandexBackupToken) settings.yandex_backup_token = preservedYandexBackupToken;
 
-  const history = Array.isArray(data.history) ? data.history.slice(0, 1000) : [];
+  const historyOwnerKeys = new Set(incomingOwners.map((o) => o.key));
+  const history = validateHistoryList(data.history, historyOwnerKeys);
   const savingsHistory = Array.isArray(data.savings_history)
     ? data.savings_history
         .filter(
