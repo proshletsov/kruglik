@@ -2562,6 +2562,17 @@ try {
 
   // M-3: restoreBackup отклоняет невалидный history, undoPayment не доверяет before.
   kv._reset();
+  const m3Card = (
+    await cardsLib.saveCard({
+      name: 'Карта M-3',
+      owner: 'me',
+      type: 'floating_grace',
+      grace_days: 100,
+      debt: 1000,
+      due_date: '2027-01-01',
+    })
+  ).card;
+  const m3CardId = m3Card.id;
   await cardsLib.buildState();
   const validBackupForHistory = await cardsLib.buildBackup();
   const beforeRestoreHistory = JSON.stringify({
@@ -2575,7 +2586,7 @@ try {
         id: 'evil-1',
         created_at: new Date(NOW).toISOString(),
         msk_date: '2026-12-25',
-        card_id: 1,
+        card_id: m3CardId,
         type: 'floating_grace',
         amount: 100,
         before: { id: 999, type: 'floating_grace', owner: 'me', name: 'Evil', debt: -1 },
@@ -2586,7 +2597,7 @@ try {
         id: 'evil-2',
         created_at: new Date(NOW).toISOString(),
         msk_date: '2099-99-99',
-        card_id: 1,
+        card_id: m3CardId,
         amount: '100',
       },
     ],
@@ -2595,9 +2606,15 @@ try {
         id: 'evil-3',
         created_at: new Date(NOW).toISOString(),
         msk_date: '2026-12-25',
-        card_id: 1,
+        card_id: m3CardId,
         amount: 100,
-        before: { id: 1, type: 'floating_grace', owner: 'me', name: 'X', debt: -5 },
+        before: {
+          id: m3CardId,
+          type: 'floating_grace',
+          owner: 'me',
+          name: 'X',
+          debt: -5,
+        },
       },
     ],
   ];
@@ -2624,7 +2641,7 @@ try {
     id: 'evil-undo',
     created_at: new Date(NOW).toISOString(),
     msk_date: '2026-12-25',
-    card_id: 1,
+    card_id: m3CardId,
     type: 'floating_grace',
     amount: 100,
     before: { id: 999, type: 'floating_grace', owner: 'me', name: 'Evil', debt: 0 },
@@ -2635,8 +2652,11 @@ try {
     'INVALID_HISTORY',
     'M-3: undoPayment отклоняет подменённый before/id',
   );
-  const cardAfterEvilUndo = (await store.getCards()).find((c) => c.id === 1);
-  ok(cardAfterEvilUndo && cardAfterEvilUndo.id === 1, 'M-3: карта после отклонённой отмены не подменена');
+  const cardAfterEvilUndo = (await store.getCards()).find((c) => c.id === m3CardId);
+  ok(
+    cardAfterEvilUndo && cardAfterEvilUndo.id === m3CardId && cardAfterEvilUndo.name === 'Карта M-3',
+    'M-3: карта после отклонённой отмены не подменена',
+  );
 
   // H-3: предупреждение в meta.warning при заполнении месячного бакета >85%.
   kv._reset();
