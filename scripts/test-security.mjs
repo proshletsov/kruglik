@@ -478,19 +478,28 @@ try {
     yandex_backup_mode: 'yandex_disk',
   });
 
-  // Ссылки загрузки: разрешены HTTPS-хосты Яндекса, включая шарды dst/disk.
+  // Ссылки загрузки: разрешены HTTPS-хосты Яндекса, включая шарды диск/uploader и :443.
   for (const goodUrl of [
+    'https://uploader15g.disk.yandex.net:443/upload-target/abc',
+    'https://uploader1.dst.yandex.net/upload-target/abc',
     'https://upload.disk.yandex.ru/upload-target',
     'https://uploader7.dst.yandex.net/upload/abc',
     'https://uploader12.disk.yandex.ru/upload/abc',
+    'https://cloud-api.yandex.net/v1/disk',
   ]) {
     ok(
       Boolean(yandexBackup.assertYandexHttpsUrl(goodUrl)),
-      `allowlist: разрешён хост ${new URL(goodUrl).hostname}`,
+      `allowlist: разрешён ${goodUrl}`,
     );
   }
   for (const badUrl of [
-    'http://uploader7.dst.yandex.net/upload/abc',
+    'http://uploader15g.disk.yandex.net:443/upload-target/abc',
+    'https://uploader1.dst.yandex.net:8080/upload-target/abc',
+    'https://uploader1.disk.yandex.net:8443/upload-target/abc',
+    'https://user:pass@uploader15g.disk.yandex.net:443/upload-target/abc',
+    'https://uploader15g.disk.yandex.net:443.evil.com/upload-target/abc',
+    'https://evil-disk.yandex.net.attacker.com/upload-target/abc',
+    'https://127.0.0.1:443/upload-target/abc',
     'https://evil.example/upload',
     'https://yandex.net.evil.example/upload',
   ]) {
@@ -516,6 +525,9 @@ try {
       if (headers.Authorization !== 'OAuth ' + YB_TOKEN) {
         return { ok: false, status: 401, text: async () => JSON.stringify({ description: 'unauthorized' }) };
       }
+      if (u.pathname === '/v1/disk/resources' && method === 'PUT') {
+        return { ok: true, status: 201, text: async () => '{}' };
+      }
       if (u.pathname === '/v1/disk/resources/upload' && method === 'GET') {
         return {
           ok: true,
@@ -539,8 +551,14 @@ try {
   eq(ybSyncRes.ok, true, 'syncBackupToYandex: выгрузка успешна');
   eq(ybSyncRes.path, 'app:/backups/cardminder-tg-sync.json', 'syncBackupToYandex: путь бэкапа');
   ok(!JSON.stringify(ybSyncRes).includes(YB_TOKEN), 'syncBackupToYandex: ответ без токена');
-  eq(ybCalls.length, 2, 'syncBackupToYandex: запрос метаданных + загрузка');
-  const ybMetaCall = ybCalls[0];
+  eq(ybCalls.length, 3, 'syncBackupToYandex: папка + метаданные + загрузка');
+  eq(ybCalls[0].method, 'PUT', 'syncBackupToYandex: папка app:/backups создаётся через PUT');
+  eq(
+    ybCalls[0].url,
+    'https://cloud-api.yandex.net/v1/disk/resources?path=app%3A%2Fbackups',
+    'syncBackupToYandex: PUT /v1/disk/resources?path=app%3A%2Fbackups',
+  );
+  const ybMetaCall = ybCalls[1];
   eq(ybMetaCall.method, 'GET', 'syncBackupToYandex: метаданные через GET');
   ok(
     ybMetaCall.url.startsWith('https://cloud-api.yandex.net/v1/disk/resources/upload?') &&
@@ -556,7 +574,7 @@ try {
     'syncBackupToYandex: токен только в Authorization',
   );
   ok(!ybMetaCall.url.includes(YB_TOKEN), 'syncBackupToYandex: токен не в URL');
-  const ybUploadCall = ybCalls[1];
+  const ybUploadCall = ybCalls[2];
   eq(ybUploadCall.method, 'PUT', 'syncBackupToYandex: загрузка через PUT');
   ok(
     ybUploadCall.url.startsWith('https://uploader7.dst.yandex.net/'),
@@ -1487,10 +1505,15 @@ try {
   for (const badHref of [
     'https://user:pass@upload.disk.yandex.ru/file',
     'https://upload.disk.yandex.ru:8443/file',
+    'https://uploader15g.disk.yandex.net:8080/upload-target/a',
     'https://upload.disk.yandex.ru./file',
     'https://evil-yandex.ru/file',
     'https://yandex.ru.evil.example/file',
     'https://upload.disk.yandex.net.evil.example/file',
+    'https://evil-disk.yandex.net.attacker.com/upload-target/a',
+    'https://127.0.0.1/upload-target/a',
+    'https://[::1]/upload-target/a',
+    'http://uploader1.dst.yandex.net/upload/a',
     'ftp://upload.disk.yandex.ru/file',
   ]) {
     await rejectsCode(
@@ -1503,6 +1526,66 @@ try {
     Boolean(ybAudit.assertYandexHttpsUrl('https://uploader12.dst.yandex.net/upload/a')),
     'allowlist: шард uploader12.dst.yandex.net разрешён',
   );
+  ok(
+    Boolean(ybAudit.assertYandexHttpsUrl('https://uploader15g.disk.yandex.net:443/upload-target/a')),
+    'allowlist: uploader15g.disk.yandex.net с :443 разрешён',
+  );
+
+  // Папка app:/backups: 409 игнорируется; 403/507 дают понятные сообщения.
+  const ybFolderCalls = [];
+  const ybFolderConflictFetch = async (url, opts = {}) => {
+    const u = new URL(String(url));
+    const method = String(opts.method || 'GET').toUpperCase();
+    ybFolderCalls.push({ url: String(url), method, host: u.hostname });
+    if (u.origin === 'https://cloud-api.yandex.net' && u.pathname === '/v1/disk/resources') {
+      return { ok: false, status: 409, text: async () => JSON.stringify({ description: 'exists' }) };
+    }
+    if (u.origin === 'https://cloud-api.yandex.net' && u.pathname === '/v1/disk/resources/upload') {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            href: 'https://uploader15g.disk.yandex.net:443/upload-target/a?sign=1',
+            method: 'PUT',
+          }),
+      };
+    }
+    if (u.hostname === 'uploader15g.disk.yandex.net' && method === 'PUT') {
+      return { ok: true, status: 201, text: async () => '{}' };
+    }
+    return { ok: false, status: 404, text: async () => '{}' };
+  };
+  const ybFolderOk = await ybAudit.uploadBackupToYandex(
+    YB_TOKEN,
+    '{"cards":[]}',
+    ybFolderConflictFetch,
+  );
+  eq(ybFolderOk.ok, true, 'Яндекс upload: 409 при создании папки игнорируется');
+  eq(ybFolderCalls.length, 3, 'Яндекс upload: запросы папки, upload URL и PUT файла');
+  eq(
+    ybFolderCalls[0].method + ' ' + ybFolderCalls[0].url,
+    'PUT https://cloud-api.yandex.net/v1/disk/resources?path=app%3A%2Fbackups',
+    'Яндекс upload: папка app:/backups создаётся перед upload',
+  );
+  eq(ybFolderCalls[2].host, 'uploader15g.disk.yandex.net', 'Яндекс upload: :443 шард принят');
+  for (const [status, expectedCode, textNeedle] of [
+    [401, 'YANDEX_AUTH', '401'],
+    [403, 'YANDEX_FORBIDDEN', 'cloud_api:disk.app_folder'],
+    [507, 'YANDEX_NO_SPACE', '507'],
+  ]) {
+    const err = await ybAudit
+      .uploadBackupToYandex(YB_TOKEN, '{"cards":[]}', async () => ({
+        ok: false,
+        status,
+        text: async () => JSON.stringify({ description: 'api detail' }),
+      }))
+      .then(() => null, (e) => e);
+    eq(errCode(err), expectedCode, `Яндекс upload ${status}: код ${expectedCode}`);
+    const msg = String(err && (err.description || err.message) || '');
+    ok(msg.includes(textNeedle), `Яндекс upload ${status}: сообщение содержит ${textNeedle}`);
+    ok(!msg.includes(YB_TOKEN), `Яндекс upload ${status}: сообщение без токена`);
+  }
 
   kv._reset();
   await cardsLib.updateSettings({
@@ -1569,6 +1652,9 @@ try {
   setMockFetch(async (url, opts = {}) => {
     const u = new URL(String(url));
     const method = String(opts.method || 'GET').toUpperCase();
+    if (u.origin === 'https://cloud-api.yandex.net' && u.pathname === '/v1/disk/resources' && method === 'PUT') {
+      return { ok: true, status: 201, text: async () => '{}' };
+    }
     if (u.origin === 'https://cloud-api.yandex.net' && method === 'GET') {
       return {
         ok: true,

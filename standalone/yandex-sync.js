@@ -30,30 +30,35 @@ function authHeaders(token, extra) {
   };
 }
 
+const YANDEX_ALLOWED_EXACT_HOSTS = ['cloud-api.yandex.net'];
+const YANDEX_ALLOWED_HOST_SUFFIXES = ['disk.yandex.net', 'disk.yandex.ru', 'dst.yandex.net'];
+
+function isAllowedYandexHost(host) {
+  if (YANDEX_ALLOWED_EXACT_HOSTS.indexOf(host) !== -1) return true;
+  return YANDEX_ALLOWED_HOST_SUFFIXES.some(
+    (suffix) => host === suffix || host.endsWith('.' + suffix),
+  );
+}
+
 function assertYandexHttpsUrl(href) {
+  const raw = String(href == null ? '' : href).trim();
   let url;
   try {
-    url = new URL(String(href || ''));
+    url = new URL(raw);
   } catch (err) {
     throw new SyncError('Яндекс Диск вернул некорректную ссылку', 'INVALID_URL');
   }
   if (url.protocol !== 'https:') {
     throw new SyncError('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
   }
-  if (url.username || url.password || url.port) {
+  if (url.username || url.password) {
+    throw new SyncError('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
+  }
+  if (url.port && url.port !== '443') {
     throw new SyncError('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
   }
   const host = url.hostname.toLowerCase();
-  const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
-  const subdomainRe = new RegExp(
-    `^(?:${label})(?:\\.(?:${label}))*\\.(?:yandex\\.ru|yandex\\.net|yadi\\.sk)$`,
-  );
-  const allowed =
-    host === 'yandex.ru' ||
-    host === 'yandex.net' ||
-    host === 'yadi.sk' ||
-    subdomainRe.test(host);
-  if (!allowed) {
+  if (!host || host.endsWith('.') || !isAllowedYandexHost(host)) {
     throw new SyncError('Яндекс Диск вернул ссылку на посторонний домен', 'INVALID_URL');
   }
   return url.href;
@@ -105,8 +110,15 @@ async function request(fetchFn, url, options, token) {
   } catch (err) {
     detail = text.slice(0, 200);
   }
-  if (status === 401 || status === 403) {
-    throw new SyncError('Яндекс Диск: токен недействителен или нет доступа (' + status + ')', 'AUTH', status);
+  if (status === 401) {
+    throw new SyncError('Яндекс Диск: недействительный OAuth-токен (401)', 'AUTH', status);
+  }
+  if (status === 403) {
+    throw new SyncError(
+      'Яндекс Диск: нет прав доступа (403). Проверьте право cloud_api:disk.app_folder',
+      'AUTH',
+      status,
+    );
   }
   if (status === 404) {
     const err = new SyncError(detail || 'Ресурс не найден', 'NOT_FOUND', status);
@@ -118,6 +130,9 @@ async function request(fetchFn, url, options, token) {
   }
   if (status === 429) {
     throw new SyncError('Яндекс Диск: слишком много запросов', 'RATE_LIMIT', status);
+  }
+  if (status === 507) {
+    throw new SyncError('Яндекс Диск: недостаточно места (507). Освободите место на диске', 'NO_SPACE', status);
   }
   if (status >= 500) {
     throw new SyncError('Яндекс Диск временно недоступен (' + status + ')', 'SERVER', status);

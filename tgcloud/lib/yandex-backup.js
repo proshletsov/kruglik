@@ -11,7 +11,8 @@ import { buildBackup } from './cards.js';
 import { getSettings, mutateSettings, withKvLock } from './store.js';
 
 export const YANDEX_API_BASE = 'https://cloud-api.yandex.net/v1/disk';
-export const YANDEX_TG_SYNC_BACKUP_PATH = 'app:/backups/cardminder-tg-sync.json';
+export const YANDEX_TG_SYNC_BACKUP_DIR = 'app:/backups';
+export const YANDEX_TG_SYNC_BACKUP_PATH = YANDEX_TG_SYNC_BACKUP_DIR + '/cardminder-tg-sync.json';
 export const MAX_YANDEX_BACKUP_TOKEN_LENGTH = 512;
 export const MAX_YANDEX_ERROR_LENGTH = 300;
 export const MAX_YANDEX_HREF_LENGTH = 2048;
@@ -94,9 +95,21 @@ export function safeErrorText(err, token) {
   return text || 'Ошибка выгрузки на Яндекс Диск';
 }
 
+// Разрешённые хосты ссылок загрузки/скачивания Яндекс Диска.
+// Включает динамические шарды uploader*.disk.yandex.net / uploader*.dst.yandex.net.
+const YANDEX_ALLOWED_EXACT_HOSTS = ['cloud-api.yandex.net'];
+const YANDEX_ALLOWED_HOST_SUFFIXES = ['disk.yandex.net', 'disk.yandex.ru', 'dst.yandex.net'];
+
+function isAllowedYandexHost(host) {
+  if (YANDEX_ALLOWED_EXACT_HOSTS.indexOf(host) !== -1) return true;
+  return YANDEX_ALLOWED_HOST_SUFFIXES.some(
+    (suffix) => host === suffix || host.endsWith('.' + suffix),
+  );
+}
+
 /** Тот же проверенный набор HTTPS-хостов Яндекса, что в standalone/yandex-sync.js. */
 export function assertYandexHttpsUrl(href) {
-  const raw = typeof href === 'string' ? href : '';
+  const raw = typeof href === 'string' ? href.trim() : '';
   if (!raw || raw.length > MAX_YANDEX_HREF_LENGTH) {
     throw bad('Яндекс Диск вернул некорректную ссылку', 'INVALID_URL');
   }
@@ -109,20 +122,16 @@ export function assertYandexHttpsUrl(href) {
   if (url.protocol !== 'https:') {
     throw bad('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
   }
-  if (url.username || url.password || url.port) {
+  if (url.username || url.password) {
+    throw bad('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
+  }
+  // new URL обычно нормализует :443 для https, но платформенный URL может
+  // сохранить порт явно — разрешаем пустой порт и 443, остальные запрещаем.
+  if (url.port && url.port !== '443') {
     throw bad('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
   }
   const host = url.hostname.toLowerCase();
-  const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
-  const subdomainRe = new RegExp(
-    `^(?:${label})(?:\\.(?:${label}))*\\.(?:yandex\\.ru|yandex\\.net|yadi\\.sk)$`,
-  );
-  const allowed =
-    host === 'yandex.ru' ||
-    host === 'yandex.net' ||
-    host === 'yadi.sk' ||
-    subdomainRe.test(host);
-  if (!allowed) {
+  if (!host || host.endsWith('.') || !isAllowedYandexHost(host)) {
     throw bad('Яндекс Диск вернул ссылку на посторонний домен', 'INVALID_URL');
   }
   return url.href;
@@ -171,20 +180,46 @@ async function yandexRequest(fetchFn, url, options) {
     detail = '';
   }
   detail = sanitizeTextFragment(detail, 200);
-  if (status === 401 || status === 403) {
+  if (status === 401) {
+    throw bad('Яндекс Диск: недействительный OAuth-токен (401)', 'YANDEX_AUTH');
+  }
+  if (status === 403) {
     throw bad(
-      'Яндекс Диск: токен недействителен или нет доступа (' + status + ')',
-      'YANDEX_AUTH',
+      'Яндекс Диск: нет прав на запись (403). Проверьте право cloud_api:disk.app_folder у приложения',
+      'YANDEX_FORBIDDEN',
+    );
+  }
+  if (status === 409) {
+    throw bad(
+      'Яндекс Диск: конфликт ресурса (409)' + (detail ? ': ' + detail : ''),
+      'YANDEX_CONFLICT',
     );
   }
   if (status === 429) {
     throw bad('Яндекс Диск: слишком много запросов', 'YANDEX_RATE_LIMIT');
+  }
+  if (status === 507) {
+    throw bad('Яндекс Диск: недостаточно места (507). Освободите место на диске', 'YANDEX_NO_SPACE');
   }
   throw bad(
     'Не удалось сохранить бэкап на Яндекс Диск' +
       (detail ? ': ' + detail : status ? ' (' + status + ')' : ''),
     'YANDEX_API_ERROR',
   );
+}
+
+async function ensureYandexFolder(fetchFn, token, path) {
+  const url = YANDEX_API_BASE + '/resources?path=' + encodeURIComponent(path);
+  try {
+    await yandexRequest(fetchFn, url, {
+      method: 'PUT',
+      headers: { Authorization: 'OAuth ' + token, Accept: 'application/json' },
+    });
+  } catch (err) {
+    const code = err && err.parameters && err.parameters.code;
+    if (code === 'YANDEX_CONFLICT') return;
+    throw err;
+  }
 }
 
 /** Загружает готовый JSON-бэкап в app:/backups/cardminder-tg-sync.json (overwrite=true). */
@@ -194,6 +229,7 @@ export async function uploadBackupToYandex(token, jsonText, fetchFn) {
   if (!content) throw bad('Пустой JSON-бэкап', 'EMPTY_BACKUP');
   const f = fetchFn || sdkFetch;
   if (typeof f !== 'function') throw bad('fetch недоступен', 'NO_FETCH');
+  await ensureYandexFolder(f, trimmed, YANDEX_TG_SYNC_BACKUP_DIR);
   const uploadMetaUrl =
     YANDEX_API_BASE +
     '/resources/upload?path=' +

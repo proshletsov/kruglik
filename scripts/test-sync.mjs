@@ -581,6 +581,12 @@ async function main() {
       if (auth !== 'OAuth ' + SERVER_TOKEN) {
         return response(401, { description: 'invalid token' });
       }
+      if (u.pathname === '/v1/disk/resources' && method === 'PUT') {
+        if (u.searchParams.get('path') !== 'app:/backups') {
+          return response(400, { description: 'unexpected folder path' });
+        }
+        return response(201, {});
+      }
       if (u.pathname === '/v1/disk/resources/upload' && method === 'GET') {
         return response(200, {
           href: 'https://upload.disk.yandex.ru/upload-target?sign=1',
@@ -599,8 +605,17 @@ async function main() {
   eq(syncRes.ok, true, 'syncBackupToYandex: выгрузка ok');
   eq(syncRes.path, tgSyncPath, 'syncBackupToYandex: путь app:/backups/cardminder-tg-sync.json');
   ok(!JSON.stringify(syncRes).includes(SERVER_TOKEN), 'syncBackupToYandex: токен не возвращается');
-  eq(serverRequests.length, 2, 'syncBackupToYandex: 2 запроса (upload URL + PUT)');
-  const metaReq = serverRequests[0];
+  eq(serverRequests.length, 3, 'syncBackupToYandex: 3 запроса (папка + upload URL + PUT)');
+  const folderReq = serverRequests[0];
+  eq(folderReq.method, 'PUT', 'syncBackupToYandex: папка app:/backups создаётся через PUT');
+  eq(
+    folderReq.url,
+    'https://cloud-api.yandex.net/v1/disk/resources?path=app%3A%2Fbackups',
+    'syncBackupToYandex: PUT /v1/disk/resources?path=app%3A%2Fbackups',
+  );
+  eq(folderReq.auth, 'OAuth ' + SERVER_TOKEN, 'syncBackupToYandex: папка создаётся с OAuth-токеном');
+  ok(!folderReq.url.includes(SERVER_TOKEN), 'syncBackupToYandex: токен не в URL запроса папки');
+  const metaReq = serverRequests[1];
   eq(metaReq.method, 'GET', 'syncBackupToYandex: GET метаданных');
   ok(
     metaReq.url.startsWith('https://cloud-api.yandex.net/v1/disk/resources/upload?') &&
@@ -610,7 +625,7 @@ async function main() {
   );
   eq(metaReq.auth, 'OAuth ' + SERVER_TOKEN, 'syncBackupToYandex: Authorization OAuth');
   ok(!metaReq.url.includes(SERVER_TOKEN), 'syncBackupToYandex: токен не в URL');
-  const putReq = serverRequests[1];
+  const putReq = serverRequests[2];
   eq(putReq.method, 'PUT', 'syncBackupToYandex: PUT файла на upload.disk.yandex.ru');
   ok(
     putReq.url.startsWith('https://upload.disk.yandex.ru/'),
@@ -668,7 +683,7 @@ async function main() {
       true,
       'autoBackup: автовыгрузка на Яндекс Диск выполнена',
     );
-    ok(serverRequests.length === 2, 'autoBackup: 2 запроса на Яндекс Диск');
+    ok(serverRequests.length === 3, 'autoBackup: 3 запроса на Яндекс Диск');
 
     // В режиме telegram задачи не обращаются к Яндекс Диску.
     await cardsLib.updateSettings({ yandex_backup_mode: 'telegram' });
@@ -704,7 +719,7 @@ async function main() {
       true,
       'autoBackup: выгрузка на Яндекс Диск работает при tg_auto_backup=false',
     );
-    eq(serverRequests.length, 2, 'autoBackup: 2 запроса на Яндекс Диск при отключённом Telegram-бэкапе');
+    eq(serverRequests.length, 3, 'autoBackup: 3 запроса на Яндекс Диск при отключённом Telegram-бэкапе');
     await cardsLib.updateSettings({ tg_auto_backup: true });
 
     // Новый независимый флаг yandex_auto_upload: все комбинации каналов.
@@ -719,7 +734,7 @@ async function main() {
       true,
       'autoBackup: оба канала — Яндекс-выгрузка ok',
     );
-    eq(serverRequests.length, 2, 'autoBackup: оба канала — 2 запроса на Яндекс Диск');
+    eq(serverRequests.length, 3, 'autoBackup: оба канала — 3 запроса на Яндекс Диск');
     let syncSettings = await store.getSettings();
     eq(syncSettings.yandex_auto_upload, true, 'settings: yandex_auto_upload=true сохранён');
     eq(syncSettings.yandex_backup_mode, 'yandex_disk', 'settings: legacy-режим yandex_disk синхронизирован');
@@ -791,6 +806,102 @@ async function main() {
     );
   }
   setMockFetch(null);
+
+  /* 7b. Валидация href загрузки, папка app:/backups и понятные ошибки API */
+  const goodYandexHrefs = [
+    'https://uploader15g.disk.yandex.net:443/upload-target/abc?sign=1',
+    'https://uploader1.dst.yandex.net/upload-target/xyz',
+    'https://uploader12.disk.yandex.ru/upload-target/abc',
+    'https://upload.disk.yandex.net/upload-target/a',
+    'https://cloud-api.yandex.net/v1/disk',
+  ];
+  for (const href of goodYandexHrefs) {
+    ok(
+      Boolean(yandexBackup.assertYandexHttpsUrl(href)),
+      `href: разрешена реальная ссылка ${href}`,
+    );
+  }
+  const badYandexHrefs = [
+    'http://uploader15g.disk.yandex.net:443/upload-target/abc',
+    'https://uploader15g.disk.yandex.net:8080/upload-target/abc',
+    'https://uploader15g.disk.yandex.net:8443/upload-target/abc',
+    'https://user:pass@uploader15g.disk.yandex.net:443/upload-target/abc',
+    'https://uploader15g.disk.yandex.net.evil.com/upload-target/abc',
+    'https://evil-disk.yandex.net.attacker.com/upload-target/abc',
+    'https://disk.yandex.net.attacker.com/upload-target/abc',
+    'https://127.0.0.1/upload-target/abc',
+    'https://[::1]/upload-target/abc',
+    'https://uploader1.disk.yandex.net./upload-target/abc',
+    'ftp://uploader1.dst.yandex.net/upload-target/abc',
+  ];
+  for (const href of badYandexHrefs) {
+    const hrefErr = await Promise.resolve()
+      .then(() => yandexBackup.assertYandexHttpsUrl(href))
+      .then(() => null, (err) => err);
+    ok(hrefErr && errCode(hrefErr) === 'INVALID_URL', `href: отклонена небезопасная ссылка ${href}`);
+  }
+
+  // 409 Conflict при создании app:/backups игнорируется, реальный href :443 принимается.
+  const realHref = 'https://uploader15g.disk.yandex.net:443/upload-target/real?sign=xyz';
+  const folderRaceCalls = [];
+  const folderConflictFetch = async (url, options = {}) => {
+    const u = new URL(String(url));
+    const method = String(options.method || 'GET').toUpperCase();
+    folderRaceCalls.push({ url: String(url), method, host: u.hostname, path: u.pathname });
+    if (u.origin === 'https://cloud-api.yandex.net' && u.pathname === '/v1/disk/resources') {
+      return response(409, { description: 'Resource already exists' });
+    }
+    if (u.origin === 'https://cloud-api.yandex.net' && u.pathname === '/v1/disk/resources/upload') {
+      return response(200, { href: realHref, method: 'PUT' });
+    }
+    if (u.hostname === 'uploader15g.disk.yandex.net' && method === 'PUT') {
+      return response(201, {});
+    }
+    return response(404, { description: 'unexpected' });
+  };
+  const folderConflictRes = await yandexBackup.uploadBackupToYandex(
+    SERVER_TOKEN,
+    JSON.stringify({ app: 'cardminder', cards: [] }),
+    folderConflictFetch,
+  );
+  eq(folderConflictRes.ok, true, 'upload: 409 при создании папки игнорируется');
+  eq(folderRaceCalls.length, 3, 'upload: папка + upload URL + загрузка по реальному href');
+  eq(
+    folderRaceCalls[0].method + ' ' + folderRaceCalls[0].url,
+    'PUT https://cloud-api.yandex.net/v1/disk/resources?path=app%3A%2Fbackups',
+    'upload: перед upload создаётся папка app:/backups',
+  );
+  eq(
+    folderRaceCalls[2].host,
+    'uploader15g.disk.yandex.net',
+    'upload: принят динамический шард uploader15g.disk.yandex.net с :443',
+  );
+
+  async function uploadErrorForStatus(status) {
+    const err = await yandexBackup
+      .uploadBackupToYandex(SERVER_TOKEN, '{"cards":[]}', async () => response(status, { description: 'api detail' }))
+      .then(() => null, (e) => e);
+    return {
+      code: err ? errCode(err) : '',
+      message: err ? String(err.description || err.message || '') : '',
+    };
+  }
+  const upload401 = await uploadErrorForStatus(401);
+  eq(upload401.code, 'YANDEX_AUTH', 'upload 401: код YANDEX_AUTH');
+  ok(upload401.message.includes('401') && upload401.message.includes('токен'), 'upload 401: понятное сообщение о токене');
+  ok(!upload401.message.includes(SERVER_TOKEN), 'upload 401: сообщение без токена');
+  const upload403 = await uploadErrorForStatus(403);
+  eq(upload403.code, 'YANDEX_FORBIDDEN', 'upload 403: код YANDEX_FORBIDDEN');
+  ok(
+    upload403.message.includes('403') && upload403.message.includes('cloud_api:disk.app_folder'),
+    'upload 403: понятное сообщение о праве cloud_api:disk.app_folder',
+  );
+  const upload507 = await uploadErrorForStatus(507);
+  eq(upload507.code, 'YANDEX_NO_SPACE', 'upload 507: код YANDEX_NO_SPACE');
+  ok(
+    upload507.message.includes('507') && upload507.message.includes('места'),
+    'upload 507: понятное сообщение о нехватке места',
+  );
 
   /* 8. Ссылка OAuth-токена Яндекс Диска и ручной приём #access_token */
   const constants = await import('../webapp/src/constants.js');
