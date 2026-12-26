@@ -31,6 +31,8 @@ mkdir -p "$BUILD/assets/www" "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$ROOT/d
 
 cp "$ROOT/webapp/index.html" "$ROOT/webapp/oauth-google.html" "$ROOT/webapp/app.js" "$ROOT/webapp/qr-decoder.js" "$BUILD/assets/www/"
 cp "$ROOT/webapp/style.min.css" "$BUILD/assets/www/style.css"
+mkdir -p "$BUILD/assets/www/icons"
+cp "$ROOT"/webapp/icons/icon-192.png "$ROOT"/webapp/icons/icon-512.png "$ROOT"/webapp/icons/apple-touch-icon.png "$ROOT"/webapp/icons/icon-maskable-512.png "$BUILD/assets/www/icons/"
 
 echo "== offline backend bundle =="
 node "$ROOT/scripts/build-offline-bundle.mjs" --out "$BUILD/assets/www/backend.bundle.js"

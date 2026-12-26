@@ -2,20 +2,20 @@
 
 :root {
   color-scheme: dark;
-  --bg: #0f1115;
-  --bg-elev: #161a21;
-  --card: #1a1f27;
-  --card-2: #202631;
-  --tile: #252c38;
+  --bg: #0d1322;
+  --bg-elev: #111a2e;
+  --card: #162138;
+  --card-2: #1c2944;
+  --tile: #243454;
   --border: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.15);
   --text: #f4f5f7;
-  --muted: #9aa3b2;
-  --hint: #717b8c;
-  --accent: #3d8bfd;
-  --accent-2: #2f6fe0;
-  --accent-soft: rgba(61, 139, 253, 0.16);
-  --accent-border: rgba(61, 139, 253, 0.45);
+  --muted: #9aa9bb;
+  --hint: #6f8196;
+  --accent: #2bd9c2;
+  --accent-2: #179fa7;
+  --accent-soft: rgba(43, 217, 194, 0.15);
+  --accent-border: rgba(43, 217, 194, 0.45);
   --green: #34c77b;
   --green-soft: rgba(52, 199, 123, 0.15);
   --green-border: rgba(52, 199, 123, 0.3);
@@ -37,20 +37,20 @@
   --red-text: #ff8585;
   --gray-text: #a7b1c0;
   --danger-text: #ff8585;
-  --accent-text: #8ab8ff;
-  --accent-text-strong: #b7d1ff;
+  --accent-text: #8af5e6;
+  --accent-text-strong: #c4fff6;
   --toast-bg: #1f2937;
   --toast-text: #f4f5f7;
   --toast-error-bg: #7f1d1d;
   --toast-error-text: #fee2e2;
-  --hero-bg: linear-gradient(145deg, #1a1f27, #0f1115);
-  --tabbar-bg: rgba(15, 17, 21, 0.94);
-  --owner-filter-fade: rgba(15, 17, 21, 0);
+  --hero-bg: linear-gradient(145deg, #162138, #0d1322);
+  --tabbar-bg: rgba(13, 19, 34, 0.94);
+  --owner-filter-fade: rgba(13, 19, 34, 0);
   --backdrop: rgba(0, 0, 0, 0.62);
-  --brand-gradient-end: #7a5cff;
-  --brand-shadow: 0 4px 14px rgba(61, 139, 253, 0.35);
-  --primary-btn-text: #ffffff;
-  --primary-btn-shadow: 0 4px 14px rgba(61, 139, 253, 0.28);
+  --brand-gradient-end: #3f6fe8;
+  --brand-shadow: 0 4px 14px rgba(43, 217, 194, 0.3);
+  --primary-btn-text: #06231f;
+  --primary-btn-shadow: 0 4px 14px rgba(43, 217, 194, 0.25);
   --radius: 18px;
   --radius-sm: 12px;
   --shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
@@ -62,20 +62,20 @@
 /* Светлая тема (явный выбор пользователя) */
 html[data-theme="light"] {
   color-scheme: light;
-  --bg: #f0f3f8;
-  --bg-elev: #f8fafc;
+  --bg: #eef4f5;
+  --bg-elev: #f7fbfb;
   --card: #ffffff;
-  --card-2: #f1f5f9;
-  --tile: #e8eef6;
+  --card-2: #edf5f5;
+  --tile: #e2eeee;
   --border: rgba(15, 23, 42, 0.09);
   --border-strong: rgba(15, 23, 42, 0.17);
   --text: #111827;
   --muted: #5f6b7a;
   --hint: #8b95a5;
-  --accent: #2f6fe0;
-  --accent-2: #245bc0;
-  --accent-soft: rgba(47, 111, 224, 0.13);
-  --accent-border: rgba(47, 111, 224, 0.4);
+  --accent: #0d9488;
+  --accent-2: #0c7480;
+  --accent-soft: rgba(13, 148, 136, 0.13);
+  --accent-border: rgba(13, 148, 136, 0.4);
   --green: #1f9d61;
   --green-soft: rgba(31, 157, 97, 0.13);
   --green-border: rgba(31, 157, 97, 0.3);
@@ -98,40 +98,40 @@ html[data-theme="light"] {
   --red-text: #c53030;
   --gray-text: #5b6675;
   --danger-text: #b42318;
-  --accent-text: #1d4ed8;
-  --accent-text-strong: #1e40af;
+  --accent-text: #0b6f66;
+  --accent-text-strong: #075e56;
   --toast-bg: #1f2937;
   --toast-text: #f4f5f7;
   --toast-error-bg: #7f1d1d;
   --toast-error-text: #fee2e2;
-  --hero-bg: linear-gradient(145deg, #ffffff, #eef4fc);
-  --tabbar-bg: rgba(240, 243, 248, 0.94);
-  --owner-filter-fade: rgba(240, 243, 248, 0);
+  --hero-bg: linear-gradient(145deg, #ffffff, #e8f5f4);
+  --tabbar-bg: rgba(238, 244, 245, 0.94);
+  --owner-filter-fade: rgba(238, 244, 245, 0);
   --backdrop: rgba(15, 23, 42, 0.42);
-  --brand-gradient-end: #6f52e8;
-  --brand-shadow: 0 4px 14px rgba(47, 111, 224, 0.25);
+  --brand-gradient-end: #2f5fd0;
+  --brand-shadow: 0 4px 14px rgba(13, 148, 136, 0.25);
   --primary-btn-text: #ffffff;
-  --primary-btn-shadow: 0 4px 14px rgba(47, 111, 224, 0.28);
+  --primary-btn-shadow: 0 4px 14px rgba(13, 148, 136, 0.25);
 }
 
 /* Системная тема вне Telegram (в Mini App JS ставит light/dark по tg.colorScheme) */
 @media (prefers-color-scheme: light) {
   html[data-theme="auto"] {
     color-scheme: light;
-    --bg: #f0f3f8;
-    --bg-elev: #f8fafc;
+    --bg: #eef4f5;
+    --bg-elev: #f7fbfb;
     --card: #ffffff;
-    --card-2: #f1f5f9;
-    --tile: #e8eef6;
+    --card-2: #edf5f5;
+    --tile: #e2eeee;
     --border: rgba(15, 23, 42, 0.09);
     --border-strong: rgba(15, 23, 42, 0.17);
     --text: #111827;
     --muted: #5f6b7a;
     --hint: #8b95a5;
-    --accent: #2f6fe0;
-    --accent-2: #245bc0;
-    --accent-soft: rgba(47, 111, 224, 0.13);
-    --accent-border: rgba(47, 111, 224, 0.4);
+    --accent: #0d9488;
+    --accent-2: #0c7480;
+    --accent-soft: rgba(13, 148, 136, 0.13);
+    --accent-border: rgba(13, 148, 136, 0.4);
     --green: #1f9d61;
     --green-soft: rgba(31, 157, 97, 0.13);
     --green-border: rgba(31, 157, 97, 0.3);
@@ -154,20 +154,20 @@ html[data-theme="light"] {
     --red-text: #c53030;
     --gray-text: #5b6675;
     --danger-text: #b42318;
-    --accent-text: #1d4ed8;
-    --accent-text-strong: #1e40af;
+    --accent-text: #0b6f66;
+    --accent-text-strong: #075e56;
     --toast-bg: #1f2937;
     --toast-text: #f4f5f7;
     --toast-error-bg: #7f1d1d;
     --toast-error-text: #fee2e2;
-    --hero-bg: linear-gradient(145deg, #ffffff, #eef4fc);
-    --tabbar-bg: rgba(240, 243, 248, 0.94);
-    --owner-filter-fade: rgba(240, 243, 248, 0);
+    --hero-bg: linear-gradient(145deg, #ffffff, #e8f5f4);
+    --tabbar-bg: rgba(238, 244, 245, 0.94);
+    --owner-filter-fade: rgba(238, 244, 245, 0);
     --backdrop: rgba(15, 23, 42, 0.42);
-    --brand-gradient-end: #6f52e8;
-    --brand-shadow: 0 4px 14px rgba(47, 111, 224, 0.25);
+    --brand-gradient-end: #2f5fd0;
+    --brand-shadow: 0 4px 14px rgba(13, 148, 136, 0.25);
     --primary-btn-text: #ffffff;
-    --primary-btn-shadow: 0 4px 14px rgba(47, 111, 224, 0.28);
+    --primary-btn-shadow: 0 4px 14px rgba(13, 148, 136, 0.25);
   }
 }
 
@@ -336,9 +336,16 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--accent), var(--brand-gradient-end));
-  font-size: 18px;
+  overflow: hidden;
+  background: #0e1424;
   box-shadow: var(--brand-shadow);
+}
+
+.brand-logo img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
 }
 
 .brand-title {

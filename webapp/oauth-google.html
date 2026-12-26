@@ -5,7 +5,7 @@
     <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#0f1115" />
+    <meta name="theme-color" content="#0d1322" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'"
@@ -13,14 +13,14 @@
     <title>Круглик — Google Диск</title>
     <style>
       :root {
-        --bg: #0f1115;
-        --card: #1a1f27;
-        --card-2: #202631;
+        --bg: #0d1322;
+        --card: #162138;
+        --card-2: #1c2944;
         --text: #f4f5f7;
         --muted: #9aa3b2;
         --border: rgba(255, 255, 255, 0.14);
-        --accent: #3d8bfd;
-        --accent-soft: rgba(61, 139, 253, 0.16);
+        --accent: #2bd9c2;
+        --accent-soft: rgba(43, 217, 194, 0.15);
         --green: #34c77b;
         --red: #ff8585;
         --radius: 16px;
@@ -28,14 +28,14 @@
       }
       @media (prefers-color-scheme: light) {
         :root {
-          --bg: #f0f3f8;
+          --bg: #eef4f5;
           --card: #ffffff;
-          --card-2: #f1f5f9;
+          --card-2: #edf5f5;
           --text: #111827;
           --muted: #5f6b7a;
           --border: rgba(15, 23, 42, 0.16);
-          --accent: #2f6fe0;
-          --accent-soft: rgba(47, 111, 224, 0.12);
+          --accent: #0d9488;
+          --accent-soft: rgba(13, 148, 136, 0.12);
           --green: #1f9d61;
           --red: #b42318;
         }
@@ -71,8 +71,19 @@
         gap: 10px;
       }
       .logo {
-        font-size: 30px;
-        line-height: 1;
+        width: 42px;
+        height: 42px;
+        flex: 0 0 auto;
+        border-radius: 13px;
+        overflow: hidden;
+        background: #0e1424;
+        box-shadow: 0 4px 14px rgba(43, 217, 194, 0.28);
+      }
+      .logo img {
+        width: 100%;
+        height: 100%;
+        display: block;
+        object-fit: cover;
       }
       h1 {
         margin: 0;
@@ -179,7 +190,7 @@
   <body>
     <main>
       <div class="head">
-        <div class="logo">☁️</div>
+        <div class="logo"><img src="./icons/icon-192.png" alt="" width="42" height="42" /></div>
         <div>
           <h1>Круглик — Google Диск</h1>
           <div class="sub">Возврат после авторизации Google OAuth</div>

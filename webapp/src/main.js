@@ -504,7 +504,7 @@ import {
     }
     root.dataset.theme = attr;
     const resolved = attr === 'auto' ? (systemPrefersLight() ? 'light' : 'dark') : attr;
-    const bg = resolved === 'light' ? '#f0f3f8' : '#0f1115';
+    const bg = resolved === 'light' ? '#eef4f5' : '#0d1322';
     root.style.colorScheme = resolved;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', bg);

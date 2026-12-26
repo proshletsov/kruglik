@@ -262,8 +262,8 @@ test('Шаблон ВТБ и списание лимита вывода в гр�
     };
   });
   expect(lightThemeState.stored).toBe('light');
-  expect(lightThemeState.meta.toLowerCase()).toBe('#f0f3f8');
-  expect(lightThemeState.bg).toBe('rgb(240, 243, 248)');
+  expect(lightThemeState.meta.toLowerCase()).toBe('#eef4f5');
+  expect(lightThemeState.bg).toBe('rgb(238, 244, 245)');
   expect(lightThemeState.text).toBe('rgb(17, 24, 39)');
   expect(lightThemeState.docScrollWidth).toBeLessThanOrEqual(lightThemeState.innerWidth);
 });
