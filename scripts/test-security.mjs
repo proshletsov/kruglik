@@ -995,6 +995,11 @@ try {
     'CSP: connect-src дополняется origin напоминаний',
   );
   ok(
+    /connect-src[^;]*https:\/\/\*\.disk\.yandex\.ru/.test(finalizedCsp) &&
+      /connect-src[^;]*https:\/\/\*\.dst\.yandex\.net/.test(finalizedCsp),
+    'CSP: connect-src разрешает скачивание/загрузку и региональные шарды Яндекс Диска',
+  );
+  ok(
     /default-src 'self'/.test(finalizedCsp) && /object-src 'none'/.test(finalizedCsp),
     'CSP: default-src self и object-src none',
   );

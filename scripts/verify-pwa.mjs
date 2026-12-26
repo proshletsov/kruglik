@@ -1151,6 +1151,11 @@ check('Защитные meta-теги PWA (CSP и Referrer-Policy)', () => {
       /object-src 'none'/.test(mainHtml),
     'index.html: CSP без unsafe-inline/eval и с object-src none',
   );
+  assert(
+    /connect-src[^;]*https:\/\/\*\.disk\.yandex\.ru/.test(mainHtml) &&
+      /connect-src[^;]*https:\/\/\*\.dst\.yandex\.net/.test(mainHtml),
+    'index.html: CSP connect-src без хостов скачивания/загрузки Яндекс Диска',
+  );
   const oauthHtml = read('webapp/oauth-google.html');
   assert(
     /default-src 'none'/.test(oauthHtml) &&
