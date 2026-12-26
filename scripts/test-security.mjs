@@ -1451,6 +1451,17 @@ try {
   );
   const auditConstants = await import('../webapp/src/constants.js');
   eq(
+    auditConstants.YANDEX_OAUTH_TOKEN_REDIRECT_URI,
+    'https://proshletsov.github.io/kruglik/',
+    'OAuth: redirect_uri указывает на GitHub Pages Круглика',
+  );
+  ok(
+    auditConstants
+      .buildYandexTokenAuthUrl('client-test')
+      .includes('redirect_uri=https%3A%2F%2Fproshletsov.github.io%2Fkruglik%2F'),
+    'OAuth: ссылка authorize содержит encoded redirect_uri GitHub Pages',
+  );
+  eq(
     auditConstants.parseYandexOAuthHash('#access_token=abc-123&state=st-1').token,
     'abc-123',
     'parseYandexOAuthHash: обычный токен',
@@ -1488,6 +1499,8 @@ try {
     'clearYandexOAuthHash',
     'closeModal',
     'copy-yandex-manual-token',
+    'apply-yandex-manual-token',
+    'history.replaceState',
     '📋 Скопировать токен',
   ]) {
     ok(auditMainOauth.includes(markerOauth), `main.js: OAuth-маркер ${markerOauth}`);

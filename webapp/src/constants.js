@@ -3,7 +3,7 @@
 
 export const YANDEX_OAUTH_CLIENT_ID_DEFAULT = 'fc908c9a6cb54b8bb14514c71d6025a4';
 export const YANDEX_OAUTH_REDIRECT_FALLBACK = 'https://proshletsov.github.io/kruglik/';
-export const YANDEX_OAUTH_TOKEN_REDIRECT_URI = 'https://yandex.ru';
+export const YANDEX_OAUTH_TOKEN_REDIRECT_URI = 'https://proshletsov.github.io/kruglik/';
 export const YANDEX_CLIENT_ID_STORAGE = 'cardminder_yandex_client_id';
 export const YANDEX_OAUTH_STATE_KEY = 'cardminder_yandex_oauth_state';
 export const NEW_DEVICE_OAUTH_FLAG = 'cardminder_restore_after_oauth';
@@ -11,7 +11,7 @@ export const NEW_DEVICE_OAUTH_FLAG = 'cardminder_restore_after_oauth';
 // Добровольная поддержка развития проекта (внешняя страница CloudTips).
 export const DONATE_URL = 'https://pay.cloudtips.ru/p/a0b85197';
 
-/** OAuth-ссылка Яндекса для получения токена вручную (redirect_uri=https://yandex.ru). */
+/** OAuth-ссылка Яндекса для получения токена вручную (redirect_uri=https://proshletsov.github.io/kruglik/). */
 export function buildYandexTokenAuthUrl(clientId) {
   const id = String(clientId == null ? '' : clientId).trim();
   return (

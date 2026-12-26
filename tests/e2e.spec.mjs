@@ -3076,6 +3076,7 @@ test('Яндекс OAuth: #access_token в обычном браузере → �
   await expect(tokenArea).toHaveValue('yandex-e2e-token-123');
   const copyBtn = modal.locator('[data-modal-action="copy-yandex-manual-token"]');
   await expect(copyBtn).toContainText('📋 Скопировать токен');
+  await expect(modal.locator('[data-modal-action="apply-yandex-manual-token"]')).toBeVisible();
   // Защитные meta-теги и отсутствие токена в хранилищах/логах.
   const metaReferrer = await page.evaluate(function () {
     const meta = document.querySelector('meta[name="referrer"]');
@@ -3096,11 +3097,12 @@ test('Яндекс OAuth: #access_token в обычном браузере → �
     return ls.join('\n') + '\n' + ss.join('\n');
   });
   expect(storageWhileOpen).not.toContain('yandex-e2e-token-123');
-  // Хэш не затёрт молча, пока окно копирования открыто.
+  // access_token сразу извлечён и удалён из адресной строки/истории.
   const hashWhileOpen = await page.evaluate(function () {
     return window.location.hash;
   });
-  expect(hashWhileOpen).toContain('access_token=yandex-e2e-token-123');
+  expect(hashWhileOpen).not.toContain('access_token');
+  expect(hashWhileOpen).toBe('');
 
   await copyBtn.click();
   const clipboardText = await page.evaluate(function () {
@@ -3109,7 +3111,7 @@ test('Яндекс OAuth: #access_token в обычном браузере → �
   expect(clipboardText).toBe('yandex-e2e-token-123');
   await expect(copyBtn).toContainText('Токен скопирован');
 
-  // Закрытие окна убирает токен из адресной строки и DOM.
+  // Закрытие окна убирает токен из DOM; hash уже очищен при загрузке.
   await modal.locator('.modal-close[data-modal-action="close"]').click();
   await expect(page.locator('#modal-root .modal')).toHaveCount(0);
   await expect(page.locator('#yandex-manual-token')).toHaveCount(0);
@@ -3823,10 +3825,14 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
     return window.__openLinks;
   });
   expect(openLinks.length).toBe(1);
-  expect(openLinks[0]).toContain('https://oauth.yandex.ru/authorize?response_type=token&client_id=');
+  expect(openLinks[0]).toBe(
+    'https://oauth.yandex.ru/authorize?response_type=token&client_id=fc908c9a6cb54b8bb14514c71d6025a4&redirect_uri=https%3A%2F%2Fproshletsov.github.io%2Fkruglik%2F',
+  );
   expect(openLinks[0]).toContain('client_id=fc908c9a6cb54b8bb14514c71d6025a4');
-  expect(openLinks[0]).toContain('redirect_uri=' + encodeURIComponent('https://yandex.ru'));
-  expect(openLinks[0]).not.toContain(encodeURIComponent('https://proshletsov.github.io/kruglik/'));
+  expect(openLinks[0]).toContain(
+    'redirect_uri=' + encodeURIComponent('https://proshletsov.github.io/kruglik/'),
+  );
+  expect(openLinks[0]).not.toContain('redirect_uri=' + encodeURIComponent('https://yandex.ru'));
 
   // Сохранение токена (маскированное поле, токен не отображается в UI).
   await tokenInput.fill('yandex-e2e-token-123');

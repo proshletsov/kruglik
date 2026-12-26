@@ -924,7 +924,7 @@ async function main() {
   const constants = await import('../webapp/src/constants.js');
   eq(
     constants.YANDEX_OAUTH_TOKEN_REDIRECT_URI,
-    'https://yandex.ru',
+    'https://proshletsov.github.io/kruglik/',
     'Yandex OAuth token redirect_uri',
   );
   const yandexAuthUrl = constants.buildYandexTokenAuthUrl('test-yandex-client-id');
@@ -935,12 +935,18 @@ async function main() {
     'buildYandexTokenAuthUrl: authorize URL с client_id',
   );
   ok(
-    yandexAuthUrl.includes('redirect_uri=' + encodeURIComponent('https://yandex.ru')),
-    'buildYandexTokenAuthUrl: redirect_uri=https://yandex.ru',
+    yandexAuthUrl.includes(
+      'redirect_uri=' + encodeURIComponent('https://proshletsov.github.io/kruglik/'),
+    ),
+    'buildYandexTokenAuthUrl: redirect_uri=https://proshletsov.github.io/kruglik/',
   );
   ok(
-    !yandexAuthUrl.includes(encodeURIComponent('https://proshletsov.github.io/kruglik/')),
-    'buildYandexTokenAuthUrl: не редиректит в веб-версию Круглик',
+    yandexAuthUrl.includes('redirect_uri=https%3A%2F%2Fproshletsov.github.io%2Fkruglik%2F'),
+    'buildYandexTokenAuthUrl: redirect_uri URL-encoded для GitHub Pages',
+  );
+  ok(
+    !yandexAuthUrl.includes('redirect_uri=' + encodeURIComponent('https://yandex.ru')),
+    'buildYandexTokenAuthUrl: не редиректит на yandex.ru',
   );
   const parsedYandexHash = constants.parseYandexOAuthHash(
     '#access_token=manual-token-777&expires_in=3600&state=st-1',
@@ -966,7 +972,9 @@ async function main() {
     'Ваш OAuth-токен Яндекс Диска',
     '📋 Скопировать токен',
     'copy-yandex-manual-token',
+    'apply-yandex-manual-token',
     'yandex-manual-token',
+    'history.replaceState',
   ]) {
     ok(
       mainOauthSrc.includes(marker),

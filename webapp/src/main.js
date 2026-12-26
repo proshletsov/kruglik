@@ -320,10 +320,12 @@ import {
         stored = null;
       }
       const storedState = stored && stored.state ? String(stored.state) : '';
+      // Сразу убираем access_token/error из адресной строки и истории браузера.
+      clearYandexOAuthHash();
       if (token && !storedState) {
-        // Обычный браузер без активной OAuth-сессии (например, редирект из
-        // Telegram Mini App): не затираем хэш молча и показываем окно для
-        // копирования токена, чтобы его можно было вставить в Mini App.
+        // Обычный браузер/автономный режим без активной OAuth-сессии
+        // (например, возврат после кнопки «Получить OAuth-токен»):
+        // показываем окно с токеном, кнопкой копирования и локальным применением.
         pendingYandexManualToken = token;
         return;
       }
@@ -337,10 +339,10 @@ import {
           pendingOAuthError = 'Проверка state не пройдена — повторите вход через Яндекс';
         } else {
           pendingOAuthToken = token;
+          pendingYandexManualToken = token;
         }
       }
       if (err) pendingOAuthError = err;
-      clearYandexOAuthHash();
     } catch (err) {
       debugLog('captureOAuthRedirect', err);
     }
@@ -7250,14 +7252,26 @@ import {
 
   function openYandexManualTokenModal() {
     if (!pendingYandexManualToken) return;
+    const standalone = !isTelegramMiniApp(tg);
+    const hint =
+      'Яндекс вернул токен. Скопируйте его и вставьте в Telegram Mini App → «Настройки» → «Синхронизация и бэкапы» → «OAuth-токен Яндекс Диска».' +
+      (standalone
+        ? ' В автономном режиме токен также можно сразу применить в локальном сейфе на этом устройстве.'
+        : '');
     const html =
       '<div class="modal-header"><div class="modal-title">☁️ Ваш OAuth-токен Яндекс Диска</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
-      '<div class="field-hint">Яндекс вернул токен в адресную строку. Скопируйте его и вставьте в Telegram Mini App → «Настройки» → «Синхронизация и бэкапы» → «OAuth-токен Яндекс Диска».</div>' +
+      '<div class="field-hint">' +
+      hint +
+      '</div>' +
       '<div class="field"><label for="yandex-manual-token">Токен</label><textarea id="yandex-manual-token" rows="3" readonly autocomplete="off" spellcheck="false">' +
       esc(pendingYandexManualToken) +
       '</textarea></div>' +
-      '<div class="modal-actions"><button type="button" class="btn btn-primary" data-modal-action="copy-yandex-manual-token">📋 Скопировать токен</button>' +
+      '<div class="modal-actions">' +
+      (standalone
+        ? '<button type="button" class="btn btn-ghost" data-modal-action="apply-yandex-manual-token">💾 Применить токен локально</button>'
+        : '') +
+      '<button type="button" class="btn btn-primary" data-modal-action="copy-yandex-manual-token">📋 Скопировать токен</button>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="close">Закрыть</button></div>';
     openModal(html);
   }
@@ -7302,6 +7316,56 @@ import {
       }
       haptic('error');
       toast('⚠️ Не удалось скопировать — выделите токен и скопируйте вручную', 'error');
+    }
+  }
+
+  async function applyYandexManualToken(btn) {
+    const token = pendingYandexManualToken;
+    if (!token || state.busy) return;
+    state.busy = true;
+    if (btn) btn.disabled = true;
+    try {
+      await ensureLocalBackend();
+      const backend = window.CardMinderBackend;
+      if (!backend || !backend.sync || typeof backend.sync.setToken !== 'function') {
+        toast('⚠️ Локальный сейф недоступен', 'error');
+        if (btn) btn.disabled = false;
+        return;
+      }
+      let status = 'unlocked';
+      try {
+        if (backend.vault && typeof backend.vault.status === 'function') {
+          status = await backend.vault.status();
+        }
+      } catch (err) {
+        status = 'unlocked';
+      }
+      if (status !== 'unlocked') {
+        pendingOAuthToken = token;
+        haptic('selection');
+        toast(
+          status === 'empty'
+            ? '🔐 Создайте сейф — токен применится автоматически'
+            : '🔓 Разблокируйте сейф — токен применится автоматически',
+        );
+        closeModal();
+        return;
+      }
+      await backend.sync.setToken({ token: token, validate: true });
+      haptic('success');
+      toast('☁️ Яндекс Диск подключён на этом устройстве');
+      closeModal();
+      await refreshSyncState();
+    } catch (err) {
+      haptic('error');
+      toast(
+        '⚠️ Не удалось применить токен: ' +
+          (err && err.message ? err.message : String(err)),
+        'error',
+      );
+      if (btn) btn.disabled = false;
+    } finally {
+      state.busy = false;
     }
   }
 
@@ -10668,6 +10732,8 @@ import {
       saveYandexTokenFromModal(el);
     } else if (action === 'yandex-token-clear') {
       clearYandexToken(el);
+    } else if (action === 'apply-yandex-manual-token') {
+      applyYandexManualToken(el);
     } else if (action === 'copy-yandex-manual-token') {
       copyYandexManualToken(el);
     } else if (action === 'new-device-oauth') {

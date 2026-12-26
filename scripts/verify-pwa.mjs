@@ -784,6 +784,10 @@ check('Скрипты сборки и публичные тесты', () => {
   assert(app.includes('openVaultGate(false)'), 'app.js: «Заблокировать сейчас» не отключает авто-разблокировку по устройству');
   assert(!/icloud/i.test(app), 'UI: остались упоминания iCloud');
   assert(
+    !app.includes("YANDEX_OAUTH_TOKEN_REDIRECT_URI = 'https://yandex.ru'"),
+    'UI: OAuth redirect_uri всё ещё указывает на yandex.ru',
+  );
+  assert(
     !app.includes('Ежедневная проверка идёт в выбранное время МСК') &&
       !app.includes('Платежи: за 3/2/1 день и в день платежа;'),
     'UI: осталась старая склеенная формулировка расписания уведомлений',
@@ -830,6 +834,9 @@ check('Скрипты сборки и публичные тесты', () => {
     'saveOwners',
     'YANDEX_OAUTH_CLIENT_ID_DEFAULT',
     'fc908c9a6cb54b8bb14514c71d6025a4',
+    "YANDEX_OAUTH_TOKEN_REDIRECT_URI = 'https://proshletsov.github.io/kruglik/'",
+    'apply-yandex-manual-token',
+    'history.replaceState',
     'response_type=token',
     'yandex-oauth',
     'yandex-sync-now',
