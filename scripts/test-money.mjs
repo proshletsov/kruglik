@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 
 register('./mock-loader.mjs', import.meta.url);
 
-const { kv, failNext } = await import('./mock-sdk.mjs');
+const { kv, failNext, sentMessages } = await import('./mock-sdk.mjs');
 const cardsLib = await import('../tgcloud/lib/cards.js');
+const notify = await import('../tgcloud/lib/notify.js');
 const money = await import('../tgcloud/lib/money.js');
 const ledger = await import('../tgcloud/lib/ledger.js');
 const store = await import('../tgcloud/lib/store.js');
@@ -1449,6 +1450,257 @@ try {
     'INVALID_OPERATION_TYPE',
     'ledger expense: неизвестный operation_type отклонён',
   );
+
+  /* 10. Дайджест: лимиты Т-Банка по дате выписки, минимальный платёж без дубля, отчёт отдельно */
+  const setDateNow = (iso) => {
+    Date.now = () => Date.parse(iso);
+  };
+
+  // 10.1. cash_allowance reset_type='billing' сбрасывается в день выписки карты, а не 1 января.
+  await resetEmptyCards();
+  setDateNow('2026-12-15T07:00:00Z');
+  const billingCardRes = await cardsLib.saveCard({
+    name: 'Т-Банк billing 10',
+    owner: 'me',
+    type: 'fixed_cycle',
+    statement_day: 10,
+    due_day: 3,
+    debt: 0,
+    next_due_date: '2027-02-03',
+    cash_allowance: {
+      monthly_limit: 50000,
+      reset_type: 'billing',
+      allowed_channels: 'both',
+    },
+  });
+  const billingCardId = billingCardRes.card.id;
+  const billingSpend = await cardsLib.addSpending({
+    id: billingCardId,
+    amount: 60000,
+    operation_type: 'atm',
+    spend_date: '2026-12-15',
+  });
+  eq(billingSpend.card.cash_allowance_used, 60000, 'billing: лимит израсходован на 60000');
+  eq(billingSpend.card.cash_allowance_exceeded, true, 'billing: превышение лимита зафиксировано');
+  setDateNow('2027-01-05T07:00:00Z');
+  let billingState = await cardsLib.buildState();
+  let billingCard = billingState.cards.find((c) => c.id === billingCardId);
+  eq(billingCard.cash_allowance_used, 60000, 'billing: 5 января лимит ещё не сброшен');
+  eq(billingCard.cash_allowance_limit, 50000, 'billing: лимит 50000 в расчётном периоде');
+  setDateNow('2027-01-10T07:00:00Z');
+  billingState = await cardsLib.buildState();
+  billingCard = billingState.cards.find((c) => c.id === billingCardId);
+  eq(billingCard.cash_allowance_used, 0, 'billing: сброс в индивидуальный день выписки 10-го');
+  eq(billingCard.cash_allowance_remaining, 50000, 'billing: доступный лимит восстановлен');
+
+  // 10.2. Напоминание о минимальном платеже приходит 27-го и не дублируется после внесения платежа.
+  await resetEmptyCards();
+  setDateNow('2026-12-27T07:00:00Z');
+  await cardsLib.saveCard({
+    name: 'Т-Банк минимальный платёж',
+    owner: 'me',
+    type: 'fixed_cycle',
+    statement_day: 10,
+    due_day: 3,
+    debt: 100000,
+    statement_amount: 100000,
+    current_amount: 0,
+    last_statement_date: '2026-12-10',
+    next_due_date: '2027-02-03',
+    min_payment_reminder_day: 27,
+    min_payment_percent: 5,
+    min_payment_min: 0,
+  });
+  sentMessages.length = 0;
+  const minStats = await notify.runDailyNotifications();
+  eq(minStats.min_payment, 1, 'min payment: напоминание 27-го числа отправлено');
+  ok(
+    sentMessages.some(
+      (m) => m.text.includes('Т-Банк минимальный платёж') && m.text.includes('минимальный платёж'),
+    ),
+    'min payment: текст напоминания содержит карту и минимальный платёж',
+  );
+
+  await resetEmptyCards();
+  setDateNow('2026-12-26T07:00:00Z');
+  const minPaidCardRes = await cardsLib.saveCard({
+    name: 'Т-Банк минимальный платёж',
+    owner: 'me',
+    type: 'fixed_cycle',
+    statement_day: 10,
+    due_day: 3,
+    debt: 100000,
+    statement_amount: 100000,
+    current_amount: 0,
+    last_statement_date: '2026-12-10',
+    next_due_date: '2027-02-03',
+    min_payment_reminder_day: 27,
+    min_payment_percent: 5,
+    min_payment_min: 0,
+  });
+  const minPayAmount = minPaidCardRes.card.min_payment_amount;
+  eq(minPayAmount, 5000, 'min payment: минимальный платёж 5000 (5%)');
+  await cardsLib.payCard({ id: minPaidCardRes.card.id, mode: 'partial', amount: minPayAmount });
+  setDateNow('2026-12-27T07:00:00Z');
+  sentMessages.length = 0;
+  const minPaidStats = await notify.runDailyNotifications();
+  eq(minPaidStats.min_payment, 0, 'min payment: после внесения платежа напоминание не дублируется');
+  ok(
+    !sentMessages.some((m) => m.text.includes('минимальный платёж')),
+    'min payment: в дайджесте нет повторного напоминания о минимальном платеже',
+  );
+
+  // 10.3. Отчёт по доходности формируется отдельным событием за 2 дня до конца месяца.
+  await resetEmptyCards();
+  setDateNow('2026-12-29T07:00:00Z');
+  sentMessages.length = 0;
+  const reportStats = await notify.runDailyNotifications();
+  eq(reportStats.report, true, 'report: отчёт отправлен 29 декабря (за 2 дня до конца месяца)');
+  eq(reportStats.payment, 0, 'report: отчёт не смешан с платежами');
+  eq(reportStats.limit, 0, 'report: отчёт не смешан с лимитами');
+  eq(reportStats.min_payment, 0, 'report: отчёт не смешан с минимальными платежами');
+  ok(
+    sentMessages.some((m) => m.text.includes('Ежемесячный отчёт Круглик')),
+    'report: отдельный текст отчёта по доходности',
+  );
+  await resetEmptyCards();
+  await cardsLib.updateSettings({ report_enabled: false });
+  setDateNow('2026-12-29T07:00:00Z');
+  sentMessages.length = 0;
+  const reportOffStats = await notify.runDailyNotifications();
+  eq(reportOffStats.report, false, 'report: отключённый отчёт не отправляется');
+  eq(sentMessages.length, 0, 'report: без других событий дайджест не отправляется');
+
+  // 10.4. Напоминания по дням: карта 3/2/1/0 + ежедневная просрочка, Сплит 2/1/0, Кубышка 1/0.
+  await resetEmptyCards();
+  setDateNow('2026-12-25T07:00:00Z');
+  const remindCardRes = await cardsLib.saveCard({
+    name: 'Карта напоминаний',
+    owner: 'me',
+    type: 'floating_grace',
+    grace_days: 100,
+    debt: 10000,
+    due_date: '2026-12-29',
+  });
+  const remindCardName = remindCardRes.card.name;
+  sentMessages.length = 0;
+  await notify.runDailyNotifications();
+  ok(
+    !sentMessages.some((m) => m.text.includes(remindCardName)),
+    'reminders: за 4 дня до платежа напоминания нет',
+  );
+  for (const [iso, label] of [
+    ['2026-12-26T07:00:00Z', 'за 3 дня'],
+    ['2026-12-27T07:00:00Z', 'за 2 дня'],
+    ['2026-12-28T07:00:00Z', 'за 1 день'],
+    ['2026-12-29T07:00:00Z', 'в день платежа'],
+    ['2026-12-30T07:00:00Z', 'просрочка день 1'],
+    ['2026-12-31T07:00:00Z', 'просрочка день 2'],
+  ]) {
+    setDateNow(iso);
+    sentMessages.length = 0;
+    await notify.runDailyNotifications();
+    ok(
+      sentMessages.some((m) => m.text.includes(remindCardName)),
+      `reminders: карта получает напоминание (${label})`,
+    );
+  }
+
+  await resetEmptyCards();
+  setDateNow('2026-12-29T07:00:00Z');
+  const splitRemindRes = await cardsLib.saveCard({
+    name: 'Сплит напоминаний',
+    owner: 'me',
+    type: 'installment_schedule',
+    debt: 10000,
+    schedule: [{ date: '2027-01-01', amount: 10000 }],
+  });
+  sentMessages.length = 0;
+  await notify.runDailyNotifications();
+  ok(
+    !sentMessages.some((m) => m.text.includes(splitRemindRes.card.name)),
+    'reminders: Сплит не получает напоминание за 3 дня',
+  );
+  for (const [iso, label] of [
+    ['2026-12-30T07:00:00Z', 'за 2 дня'],
+    ['2026-12-31T07:00:00Z', 'за 1 день'],
+    ['2027-01-01T07:00:00Z', 'в день платежа'],
+  ]) {
+    setDateNow(iso);
+    sentMessages.length = 0;
+    await notify.runDailyNotifications();
+    ok(
+      sentMessages.some((m) => m.text.includes(splitRemindRes.card.name)),
+      `reminders: Сплит получает напоминание (${label})`,
+    );
+  }
+
+  await resetEmptyCards();
+  setDateNow('2026-12-24T07:00:00Z');
+  const kubRemindRes = await cardsLib.saveCard({
+    name: 'Кубышка напоминаний',
+    owner: 'me',
+    type: 'kubyshka',
+    debt: 25000,
+    due_date: '2026-12-26',
+    default_days: 6,
+  });
+  sentMessages.length = 0;
+  await notify.runDailyNotifications();
+  ok(
+    !sentMessages.some((m) => m.text.includes(kubRemindRes.card.name)),
+    'reminders: Кубышка не получает напоминание за 2 дня',
+  );
+  for (const [iso, label] of [
+    ['2026-12-25T07:00:00Z', 'за 1 день'],
+    ['2026-12-26T07:00:00Z', 'в день возврата'],
+  ]) {
+    setDateNow(iso);
+    sentMessages.length = 0;
+    await notify.runDailyNotifications();
+    ok(
+      sentMessages.some((m) => m.text.includes(kubRemindRes.card.name)),
+      `reminders: Кубышка получает напоминание (${label})`,
+    );
+  }
+  setDateNow('2026-12-27T07:00:00Z');
+  sentMessages.length = 0;
+  await notify.runDailyNotifications();
+  ok(
+    !sentMessages.some((m) => m.text.includes(kubRemindRes.card.name)),
+    'reminders: Кубышка не получает ежедневную просрочку',
+  );
+
+  // 10.5. Лимит Т-Банка напоминается в день выписки карты (10-е), а не в конце месяца.
+  await resetEmptyCards();
+  setDateNow('2026-12-31T07:00:00Z');
+  const tbankLimitRes = await cardsLib.saveCard({
+    name: 'Т-Банк лимит 10',
+    owner: 'me',
+    type: 'fixed_cycle',
+    statement_day: 10,
+    due_day: 3,
+    debt: 100000,
+    statement_amount: 100000,
+    current_amount: 0,
+    last_statement_date: '2026-12-10',
+    next_due_date: '2027-02-03',
+    limit_reminders: [{ day: 10, amount: null }],
+  });
+  sentMessages.length = 0;
+  await notify.runDailyNotifications();
+  ok(
+    !sentMessages.some((m) => m.text.includes(tbankLimitRes.card.name) && m.text.includes('день выписки')),
+    'limit: 31 декабря нет напоминания о дне выписки 10-го числа',
+  );
+  setDateNow('2027-01-10T07:00:00Z');
+  sentMessages.length = 0;
+  await notify.runDailyNotifications();
+  ok(
+    sentMessages.some((m) => m.text.includes(tbankLimitRes.card.name) && m.text.includes('день выписки')),
+    'limit: напоминание о лимите приходит в индивидуальный день выписки 10-го',
+  );
+  Date.now = () => NOW;
 
   console.log(`ALL MONEY TESTS PASSED (${checks} assertions)`);
 } finally {

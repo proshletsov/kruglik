@@ -1469,7 +1469,10 @@ export function buildNotificationTimeline(cards, today, horizonDays = 90, settin
 
     // 3. Минимальный платёж по траншевому/плавающему/фиксированному грейсу.
     const minPaymentDayRaw = Number(
-      card.min_payment_reminder_day || card.min_payment_day || card.statement_day || 0,
+      card.min_payment_reminder_day ||
+        card.min_payment_day ||
+        card.statement_day ||
+        (isTrancheType(card.type) ? 27 : 0),
     );
     if (
       (isTrancheType(card.type) || card.type === 'floating_grace' || card.type === 'fixed_cycle') &&

@@ -7,6 +7,10 @@ import {
   mskNowParts,
   formatDateRu,
   isMonthlyReportDay,
+  parseDateOnly,
+  daysInMonth,
+  dateOnly,
+  addMonthsParts,
 } from './dates.js';
 import { escapeHtml, formatMoney } from './format.js';
 import { buildState, recordSavingsMonth, paymentReminderOffsets } from './cards.js';
@@ -16,6 +20,7 @@ import {
   saveSnoozeMap,
   saveDigestMap,
   getSnoozedEvents,
+  getAllHistory,
 } from './store.js';
 
 function openAppButton() {
@@ -254,6 +259,42 @@ function notifKey(today) {
   return `cardminder:notified:${today}`;
 }
 
+function clampDayInMonth(year, month, day) {
+  const num = Number(day);
+  if (!Number.isFinite(num)) return 1;
+  return Math.min(Math.max(1, Math.round(num)), daysInMonth(year, month));
+}
+
+function matchesMonthlyDay(parts, day) {
+  const num = Number(day);
+  if (!Number.isInteger(num) || num < 1 || num > 31) return false;
+  return parts.day === clampDayInMonth(parts.year, parts.month, num);
+}
+
+function previousMonthlyDate(today, day) {
+  const p = parseDateOnly(today);
+  if (!p) return null;
+  const prev = addMonthsParts(p.y, p.m, -1);
+  return dateOnly(prev.y, prev.m, clampDayInMonth(prev.y, prev.m, day));
+}
+
+function hasMinPaymentPaidForPeriod(card, today, minPayDay, history) {
+  const minAmount = Number(card && card.min_payment_amount);
+  if (!Number.isFinite(minAmount) || minAmount <= 0.005) return false;
+  const since = previousMonthlyDate(today, minPayDay);
+  if (!since) return false;
+  let paid = 0;
+  for (const entry of Array.isArray(history) ? history : []) {
+    if (!entry || Number(entry.card_id) !== Number(card.id)) continue;
+    const rawDate = String(entry.msk_date || entry.date || '').slice(0, 10);
+    if (!parseDateOnly(rawDate)) continue;
+    if (rawDate <= since || rawDate > today) continue;
+    const amount = Number(entry.amount);
+    if (Number.isFinite(amount) && amount > 0) paid += amount;
+  }
+  return paid + 0.005 >= minAmount;
+}
+
 async function loadNotified(today) {
   try {
     const list = await kv.get(notifKey(today), { consistent: true });
@@ -287,6 +328,7 @@ async function markNotifiedMany(today, set, tags) {
 export async function runDailyNotifications() {
   const state = await buildState();
   const { today } = state;
+  const history = await getAllHistory();
   try {
     await recordSavingsMonth(state);
   } catch (err) {
@@ -334,7 +376,7 @@ export async function runDailyNotifications() {
     // 2. Напоминания об обновлении лимитов на снятие (Т-Банк fixed_cycle).
     if (card.type === 'fixed_cycle' && Array.isArray(card.limit_reminders)) {
       for (const reminder of card.limit_reminders) {
-        if (Number(reminder.day) === parts.day) {
+        if (matchesMonthlyDay(parts, reminder.day)) {
           addEvent(`limit:${card.id}:${today}:${reminder.day}`, 'limit', {
             cardId: card.id,
             cardName: card.name,
@@ -364,7 +406,8 @@ export async function runDailyNotifications() {
       hasMinPaymentCfg &&
       minPayDay >= 1 &&
       minPayDay <= 31 &&
-      parts.day === minPayDay
+      matchesMonthlyDay(parts, minPayDay) &&
+      !hasMinPaymentPaidForPeriod(card, today, minPayDay, history)
     ) {
       addEvent(`minpay:${card.id}:${today}`, 'min_payment', {
         cardId: card.id,

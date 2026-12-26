@@ -1315,6 +1315,12 @@ test('Долг/Уведомления/Настройки: статистика �
   await expect(page.locator('body')).toContainText('Данные и подписки');
   await expect(page.locator('body')).toContainText('Резервная копия и перенос');
   await expect(page.locator('body')).toContainText('Расписание уведомлений');
+  await expect(page.locator('body')).toContainText(
+    'Ежедневный дайджест в выбранное время МСК: платежи по дате каждой карты (за 3/2/1/0 дн.), Сплит (2/1/0 дн.), Кубышка (1/0 дн.), минимальные платежи, контроль лимитов по расчётному периоду (в т. ч. Т-Банка) и просрочки ежедневно. За 2 дня до конца месяца — сводный отчёт по доходности.',
+  );
+  await expect(page.locator('body')).not.toContainText(
+    'Ежедневная проверка идёт в выбранное время МСК',
+  );
   await expect(page.locator('body')).toContainText('О приложении');
   await expect(page.locator('[data-action="screen-diagnostics"]')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Диагностика экрана');
