@@ -996,8 +996,10 @@ try {
   );
   ok(
     /connect-src[^;]*https:\/\/\*\.disk\.yandex\.ru/.test(finalizedCsp) &&
+      /connect-src[^;]*https:\/\/\*\.disk\.yandex\.net/.test(finalizedCsp) &&
+      /connect-src[^;]*https:\/\/\*\.storage\.yandex\.net/.test(finalizedCsp) &&
       /connect-src[^;]*https:\/\/\*\.dst\.yandex\.net/.test(finalizedCsp),
-    'CSP: connect-src разрешает скачивание/загрузку и региональные шарды Яндекс Диска',
+    'CSP: connect-src разрешает скачивание/загрузку, storage-редирект и шарды Яндекс Диска',
   );
   ok(
     /default-src 'self'/.test(finalizedCsp) && /object-src 'none'/.test(finalizedCsp),

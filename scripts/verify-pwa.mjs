@@ -1153,8 +1153,10 @@ check('Защитные meta-теги PWA (CSP и Referrer-Policy)', () => {
   );
   assert(
     /connect-src[^;]*https:\/\/\*\.disk\.yandex\.ru/.test(mainHtml) &&
+      /connect-src[^;]*https:\/\/\*\.disk\.yandex\.net/.test(mainHtml) &&
+      /connect-src[^;]*https:\/\/\*\.storage\.yandex\.net/.test(mainHtml) &&
       /connect-src[^;]*https:\/\/\*\.dst\.yandex\.net/.test(mainHtml),
-    'index.html: CSP connect-src без хостов скачивания/загрузки Яндекс Диска',
+    'index.html: CSP connect-src без хостов скачивания/загрузки/storage Яндекс Диска',
   );
   const oauthHtml = read('webapp/oauth-google.html');
   assert(

@@ -2717,6 +2717,9 @@ test('Яндекс Диск: CSP разрешает скачивание и за
   await context.route('https://downloader.disk.yandex.ru/**', function (route) {
     return route.fulfill({ status: 200, headers: cors, body: 'vault' });
   });
+  await context.route('https://mds.storage.yandex.net/**', function (route) {
+    return route.fulfill({ status: 200, headers: cors, body: 'vault' });
+  });
   await context.route('https://upload.disk.yandex.ru/**', function (route) {
     return route.fulfill({ status: 200, headers: cors, body: 'ok' });
   });
@@ -2728,6 +2731,7 @@ test('Яндекс Диск: CSP разрешает скачивание и за
   const statuses = await page.evaluate(async function () {
     const urls = [
       'https://downloader.disk.yandex.ru/disk/test',
+      'https://mds.storage.yandex.net/rdisk/test',
       'https://upload.disk.yandex.ru/upload-target/test',
       'https://uploader7.dst.yandex.net/upload/test',
     ];
@@ -2742,7 +2746,7 @@ test('Яндекс Диск: CSP разрешает скачивание и за
     }
     return out;
   });
-  expect(statuses).toEqual([200, 200, 200]);
+  expect(statuses).toEqual([200, 200, 200, 200]);
 });
 
 test('Telegram Mini App: не-владелец → приватный локальный режим, меню ☰ и проверка облака', async ({
