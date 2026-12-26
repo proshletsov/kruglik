@@ -5553,22 +5553,22 @@ import {
           'cp-detail',
           'В грейсе: ' +
             fmtMoney(totalDebt) +
-            ' • До дат погашения набежит: ~' +
+            ' · До погашения: ~' +
             fmtMoney(Math.round(Number(profit.until_due_profit) || 0)),
         );
         const sourceInfo = savingsSourceInfo(d);
-        set('cp-source', sourceInfo.label);
-        const breakdownEl = document.getElementById('cp-breakdown');
-        if (breakdownEl) breakdownEl.innerHTML = carouselBreakdownHtml(profit);
+        const sourceEl = document.getElementById('cp-source');
+        if (sourceEl) {
+          sourceEl.hidden = sourceInfo.hasExplicit;
+          sourceEl.textContent = 'Баланс НС не указан — расчёт по сумме долга';
+        }
         const note = document.getElementById('cp-note');
         if (note) {
           const limited = amount > 0 && totalDebt > amount;
           note.hidden = !limited;
           if (limited) {
             note.textContent =
-              'На НС ' +
-              fmtMoney(amount) +
-              ' — меньше долга в грейсе, профит считается только с доступной суммы.';
+              'На НС ' + fmtMoney(amount) + ' — меньше долга в грейсе';
           }
         }
       }
@@ -8504,6 +8504,7 @@ import {
     let html = '';
     if (breakdown.length) {
       html +=
+        '<div class="carousel-profit-breakdown-title">Разбивка по картам</div>' +
         '<div class="carousel-profit-breakdown">' +
         breakdown
           .map(function (item) {
@@ -8518,7 +8519,7 @@ import {
               safeDays +
               ' дн.</span><b>+' +
               fmtMoney(Math.round(Number(item.until_due_profit) || 0)) +
-              ' ₽</b></div>'
+              '</b></div>'
             );
           })
           .join('') +
@@ -8577,33 +8578,30 @@ import {
       fmtMoney(Number(carouselProfit.monthly_profit) || 0) +
       ' в месяц, ставка НС ' +
       esc(carouselRate) +
-      '%. Нажмите, чтобы изменить ставку">' +
+      '%. Нажмите для расчёта по картам и изменения ставки">' +
       '<div class="carousel-profit-head">' +
       '<span class="carousel-profit-label">Профит от карусели</span>' +
       '<span class="carousel-profit-rate" id="cp-rate">ставка НС ' +
       esc(carouselRate) +
       '% <span class="carousel-profit-edit" aria-hidden="true">✎</span></span>' +
       '</div>' +
-      '<div class="carousel-profit-value"><span id="cp-monthly">~' +
+      '<div class="carousel-profit-value" id="cp-monthly">~' +
       fmtMoney(Number(carouselProfit.monthly_profit) || 0) +
-      '/мес</span> <span class="carousel-profit-caption">(при сохранении текущей суммы на НС весь месяц)</span></div>' +
+      '/мес</div>' +
       '<div class="carousel-profit-sub" id="cp-detail">В грейсе: ' +
       fmtMoney(carouselTotalDebt) +
-      ' • До дат погашения набежит: ~' +
+      ' · До погашения: ~' +
       fmtMoney(Math.round(Number(carouselProfit.until_due_profit) || 0)) +
-      '</div>' +
-      '<div class="carousel-profit-source" id="cp-source">' +
-      esc(sourceInfo.label) +
-      '</div>' +
-      '<div class="carousel-profit-formula" id="cp-formula">Как считается: до дедлайна = база в грейсе × (ставка НС / 100 / 365) × дни; в месяц = сумма НС × (ставка НС / 100 / 12).</div>' +
-      '<div id="cp-breakdown">' +
-      carouselBreakdownHtml(carouselProfit) +
       '</div>' +
       '<div class="carousel-profit-note" id="cp-note"' +
       (carouselLimited ? '' : ' hidden') +
       '>На НС ' +
       fmtMoney(carouselBalance) +
-      ' — меньше долга в грейсе, профит считается только с доступной суммы.</div>' +
+      ' — меньше долга в грейсе</div>' +
+      '<div class="carousel-profit-source" id="cp-source"' +
+      (sourceInfo.hasExplicit ? ' hidden' : '') +
+      '>Баланс НС не указан — расчёт по сумме долга</div>' +
+      '<div class="carousel-profit-hint">Нажмите для расчёта по картам и изменения ставки</div>' +
       '</div>'
     );
   }
@@ -8695,6 +8693,7 @@ import {
     const html =
       '<div class="modal-header"><div class="modal-title">📈 Ставка НС</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="savings-modal-head">' +
       '<div class="field-hint">Ставка влияет на доход по НС и «Профит от карусели». Дробные значения можно вводить через точку или запятую.</div>' +
       '<div class="field"><label for="savings-modal-rate">Ставка НС, % годовых</label>' +
       '<input id="savings-modal-rate" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="например, 16,5" value="' +
@@ -8707,13 +8706,14 @@ import {
       '/мес' +
       (currentDebt > 0 ? ' (в грейсе ' + fmtMoney(currentDebt) + ')' : '') +
       '</div>' +
-      '<div class="savings-results" id="savings-modal-preview" aria-live="polite"></div>' +
+      '</div>' +
+      '<div class="savings-results savings-modal-body" id="savings-modal-preview" aria-live="polite"></div>' +
       '<div class="setup-error" id="savings-modal-error"></div>' +
-      '<div class="modal-actions">' +
+      '<div class="modal-actions savings-modal-actions">' +
       '<button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
       '<button type="button" class="btn btn-primary" data-modal-action="save-savings-rate-modal">💾 Сохранить</button>' +
       '</div>';
-    openModal(html);
+    openModal(html, { modalClass: 'modal-savings' });
     updateSavingsRateModalPreview();
     const input = modalRoot.querySelector('#savings-modal-rate');
     if (input) {

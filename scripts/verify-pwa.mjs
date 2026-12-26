@@ -803,7 +803,10 @@ check('Smart Card Picker и цена пропуска грейса', () => {
     'savings-settings-card',
     'open-savings-rate-modal',
     'В грейсе: ',
-    'До дат погашения набежит: ~',
+    'До погашения: ~',
+    'Нажмите для расчёта по картам и изменения ставки',
+    'savings-modal-head',
+    'modal-savings',
     'меньше долга в грейсе',
   ]) {
     assert(main.includes(marker), `main.js: нет UI пикера/грейса ${marker}`);
@@ -821,6 +824,9 @@ check('Smart Card Picker и цена пропуска грейса', () => {
     '.carousel-profit-card',
     '.carousel-profit-value',
     '.carousel-profit-note',
+    '.carousel-profit-hint',
+    '.carousel-profit-breakdown',
+    '.modal-savings',
   ]) {
     assert(css.includes(marker), `style.css: нет стиля пикера/грейса ${marker}`);
   }

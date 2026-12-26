@@ -1269,13 +1269,19 @@ test('Профит от карусели: настройка ставки в «�
   await expect(profitCard).toContainText('ставка НС 20.5%');
   await expect(profitCard).toContainText('~1 708 ₽/мес');
   await expect(profitCard).toContainText('В грейсе: 100 000 ₽');
-  await expect(profitCard).toContainText('До дат погашения набежит: ~');
+  await expect(profitCard).toContainText('До погашения: ~');
+  await expect(profitCard).toContainText('Нажмите для расчёта по картам и изменения ставки');
+  await expect(profitCard).not.toContainText('Как считается');
+  await expect(profitCard.locator('.carousel-profit-breakdown')).toHaveCount(0);
   await expect(profitCard.locator('#cp-note')).toBeHidden();
+  const compactBox = await profitCard.boundingBox();
+  expect(compactBox && compactBox.height).toBeLessThanOrEqual(150);
 
   // 3. Модалка по клику: автофокус, inputmode=decimal, живое превью.
   const modal = page.locator('#modal-root .modal');
   await profitCard.click();
   await expect(modal).toBeVisible({ timeout: 10000 });
+  await page.waitForTimeout(260);
   await expect(modal).toContainText('Ставка НС');
   const modalRate = page.locator('#savings-modal-rate');
   await expect(modalRate).toHaveValue('20.5');
@@ -1286,6 +1292,39 @@ test('Профит от карусели: настройка ставки в «�
   expect(focusedId).toBe('savings-modal-rate');
   await modalRate.fill('10');
   await expect(page.locator('#savings-modal-preview')).toContainText('~833 ₽/мес');
+  const modalGeometry = await page.evaluate(function () {
+    function rect(el) {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    }
+    const input = document.querySelector('#savings-modal-rate');
+    const cancel = document.querySelector('.savings-modal-actions [data-modal-action="close"]');
+    const save = document.querySelector('.savings-modal-actions [data-modal-action="save-savings-rate-modal"]');
+    const breakdown = document.querySelector('.carousel-profit-breakdown');
+    const style = breakdown ? getComputedStyle(breakdown) : null;
+    return {
+      vh: window.innerHeight,
+      vw: window.innerWidth,
+      input: rect(input),
+      cancel: rect(cancel),
+      save: rect(save),
+      breakdownOverflow: style ? style.overflowY : '',
+    };
+  });
+  expect(modalGeometry.input).toBeTruthy();
+  expect(modalGeometry.cancel).toBeTruthy();
+  expect(modalGeometry.save).toBeTruthy();
+  expect(modalGeometry.input.top).toBeGreaterThanOrEqual(0);
+  expect(modalGeometry.input.bottom).toBeLessThanOrEqual(modalGeometry.vh);
+  expect(modalGeometry.cancel.top).toBeGreaterThanOrEqual(0);
+  expect(modalGeometry.cancel.bottom).toBeLessThanOrEqual(modalGeometry.vh);
+  expect(modalGeometry.save.bottom).toBeLessThanOrEqual(modalGeometry.vh);
+  expect(modalGeometry.cancel.right).toBeLessThanOrEqual(modalGeometry.vw);
+  expect(modalGeometry.save.left).toBeGreaterThanOrEqual(0);
+  expect(modalGeometry.breakdownOverflow).toBe('auto');
+  const breakdownText = await page.locator('.carousel-profit-breakdown').innerText();
+  expect(breakdownText).not.toContain('₽ ₽');
   await page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
 
@@ -1380,6 +1419,105 @@ test('Профит от карусели: настройка ставки в «�
     return document.documentElement.scrollWidth - window.innerWidth;
   });
   expect(finalOverflow).toBeLessThanOrEqual(1);
+});
+
+test('Профит от карусели: компактная карточка и скролл разбивки (375×812 / 390×844)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+  await page.waitForSelector('.payments-topbar');
+
+  const created = await page.evaluate(async function () {
+    const st = await window.CardMinderBackend.invoke('getState', {});
+    const base = new Date(st.today + 'T00:00:00Z');
+    for (let i = 0; i < 22; i++) {
+      const d = new Date(base.getTime());
+      d.setUTCDate(d.getUTCDate() + 10 + i);
+      await window.CardMinderBackend.invoke('saveCard', {
+        name: 'Карта ' + (i + 1),
+        owner: 'me',
+        type: 'floating_grace',
+        grace_days: 100,
+        debt: 1000 + i * 500,
+        due_date: d.toISOString().slice(0, 10),
+      });
+    }
+    return true;
+  });
+  expect(created).toBe(true);
+  await page.click('#refresh-btn');
+  await expect(page.locator('.card-name', { hasText: 'Карта 22' })).toBeAttached({ timeout: 15000 });
+
+  const configs = [
+    { width: 375, height: 812, theme: 'dark' },
+    { width: 375, height: 812, theme: 'light' },
+    { width: 390, height: 844, theme: 'dark' },
+    { width: 390, height: 844, theme: 'light' },
+  ];
+  for (const cfg of configs) {
+    await page.setViewportSize({ width: cfg.width, height: cfg.height });
+    await openSecondary(page, 'backup');
+    await page.click('[data-action="set-theme"][data-theme-value="' + cfg.theme + '"]');
+    await openSecondary(page, 'debt');
+    const card = page.locator('#carousel-profit-card');
+    await expect(card).toBeVisible({ timeout: 10000 });
+    const cardBox = await card.boundingBox();
+    expect(cardBox).toBeTruthy();
+    expect(cardBox.height).toBeLessThanOrEqual(150);
+    await card.click();
+    const modal = page.locator('#modal-root .modal');
+    await expect(modal).toBeVisible({ timeout: 10000 });
+    await page.waitForTimeout(260);
+    const geom = await page.evaluate(function () {
+      function rect(sel) {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+      }
+      const bd = document.querySelector('.carousel-profit-breakdown');
+      return {
+        vh: window.innerHeight,
+        vw: window.innerWidth,
+        input: rect('#savings-modal-rate'),
+        cancel: rect('.savings-modal-actions [data-modal-action="close"]'),
+        save: rect('.savings-modal-actions [data-modal-action="save-savings-rate-modal"]'),
+        modal: rect('#modal-root .modal'),
+        bdClient: bd ? bd.clientHeight : 0,
+        bdScroll: bd ? bd.scrollHeight : 0,
+        bdOverflow: bd ? getComputedStyle(bd).overflowY : '',
+      };
+    });
+    expect(geom.input).toBeTruthy();
+    expect(geom.cancel).toBeTruthy();
+    expect(geom.save).toBeTruthy();
+    expect(geom.modal).toBeTruthy();
+    expect(geom.input.top).toBeGreaterThanOrEqual(0);
+    expect(geom.input.bottom).toBeLessThanOrEqual(geom.vh);
+    expect(geom.cancel.bottom).toBeLessThanOrEqual(geom.vh);
+    expect(geom.save.bottom).toBeLessThanOrEqual(geom.vh);
+    expect(geom.cancel.top).toBeGreaterThanOrEqual(0);
+    expect(geom.save.top).toBeGreaterThanOrEqual(0);
+    expect(geom.modal.bottom).toBeLessThanOrEqual(geom.vh + 1);
+    expect(geom.modal.top).toBeGreaterThanOrEqual(-1);
+    expect(geom.bdOverflow).toBe('auto');
+    expect(geom.bdScroll).toBeGreaterThan(geom.bdClient);
+    expect(geom.bdClient).toBeLessThanOrEqual(Math.ceil(geom.vh * 0.36) + 2);
+    const overflow = await page.evaluate(function () {
+      return document.documentElement.scrollWidth - window.innerWidth;
+    });
+    expect(overflow).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+  }
 });
 
 test('Подписка: выбор карты оплаты в форме и бейдж карты в списке', async ({ page }) => {

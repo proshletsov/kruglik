@@ -1093,9 +1093,9 @@ button {
 .carousel-profit-card {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   margin-top: 10px;
-  padding: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
@@ -1119,7 +1119,9 @@ button {
 }
 
 .carousel-profit-card[hidden],
-.carousel-profit-note[hidden] {
+.carousel-profit-note[hidden],
+.carousel-profit-source[hidden],
+.carousel-profit-hint[hidden] {
   display: none;
 }
 
@@ -1152,25 +1154,40 @@ button {
 }
 
 .carousel-profit-value {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 780;
-  line-height: 1.2;
+  line-height: 1.15;
   color: var(--green-text);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .carousel-profit-sub {
-  font-size: 11.5px;
-  line-height: 1.4;
+  font-size: 11px;
+  line-height: 1.3;
   color: var(--muted);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .carousel-profit-note {
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: 10.5px;
+  line-height: 1.3;
   color: var(--yellow-text);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.carousel-profit-hint {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--accent-text-strong);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .carousel-profit-caption {
@@ -1188,13 +1205,33 @@ button {
   overflow-wrap: anywhere;
 }
 
+.carousel-profit-card .carousel-profit-source {
+  font-size: 10.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.carousel-profit-breakdown-title {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
 .carousel-profit-breakdown {
   display: flex;
   flex-direction: column;
   gap: 4px;
   margin-top: 4px;
   padding-top: 6px;
+  padding-right: 4px;
   border-top: 1px dashed var(--border);
+  max-height: 36vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .carousel-profit-breakdown-row {
@@ -1729,6 +1766,44 @@ button {
 .modal-picker > .template-chips,
 .modal-picker > .modal-actions {
   flex-shrink: 0;
+}
+
+/* Модалка «Ставка НС»: верх с полем ввода и нижние кнопки закреплены,
+   прокручивается только тело с расчётом и разбивкой по картам. */
+.modal.modal-savings {
+  overflow-y: hidden;
+  max-height: min(92dvh, 92%);
+}
+
+.modal-savings > .modal-header,
+.modal-savings > .savings-modal-head,
+.modal-savings > .savings-modal-actions,
+.modal-savings > .setup-error {
+  flex: 0 0 auto;
+}
+
+.savings-modal-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.modal-savings > .savings-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal-savings > .setup-error {
+  margin: 0;
+  min-height: 0;
+}
+
+.modal-savings > .setup-error:empty {
+  display: none;
 }
 
 #modal-root {
