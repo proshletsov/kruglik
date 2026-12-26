@@ -1187,7 +1187,7 @@ test('Долг/Уведомления/Настройки: статистика �
 });
 
 
-test('Профит от карусели: плашка в накопительном счёте, частичное покрытие и 375px', async ({
+test('Профит от карусели: настройка ставки в «Настройках», модалка и 375px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
@@ -1216,37 +1216,112 @@ test('Профит от карусели: плашка в накопительн
   await page.click('#card-form button[type="submit"]');
   await expect(page.locator('#card-form')).toHaveCount(0);
 
+  // 1. «Сводка»: полей ставки/суммы нет, карточка профита кликабельна и доступна с клавиатуры.
   await openSecondary(page, 'debt');
   const profitCard = page.locator('#carousel-profit-card');
-  await expect(page.locator('#savings-rate')).toBeVisible({ timeout: 15000 });
+  await expect(profitCard).toBeVisible({ timeout: 15000 });
+  await expect(profitCard).toContainText('Профит от карусели');
+  await expect(profitCard).toContainText('ставка НС 16.5%');
+  await expect(profitCard).toContainText('✎');
+  await expect(profitCard).toHaveAttribute('role', 'button');
+  await expect(profitCard).toHaveAttribute('tabindex', '0');
+  await expect(page.locator('#savings-rate')).toHaveCount(0);
+  await expect(page.locator('#savings-override')).toHaveCount(0);
+  await expect(page.locator('[data-action="save-savings"]')).toHaveCount(0);
 
-  async function saveSavings(rate, override) {
+  // 2. «Настройки»: финансовый раздел ставки НС, сохранение и валидация (точка/запятая).
+  await openSecondary(page, 'backup');
+  const settingsCard = page.locator('#savings-settings-card');
+  await expect(settingsCard).toBeVisible({ timeout: 15000 });
+  await expect(settingsCard).toContainText('Накопительный счёт (НС)');
+  await expect(page.locator('#savings-rate')).toHaveValue('16.5');
+  await expect(page.locator('#savings-rate')).toHaveAttribute('inputmode', 'decimal');
+  await expect(page.locator('#savings-override')).toBeVisible();
+
+  async function saveSettingsSavings(rate, override) {
     await page.fill('#savings-rate', rate);
     await page.fill('#savings-override', override);
     await page.click('[data-action="save-savings"]');
-    // Ждём завершения refresh(): старый DOM с disabled-кнопкой заменяется новым.
     await page.waitForFunction(function () {
       const btn = document.querySelector('[data-action="save-savings"]');
       return Boolean(btn && !btn.disabled && document.querySelector('#savings-rate'));
     });
   }
 
-  // Ставка 0 — плашка скрыта.
-  await saveSavings('0', '');
-  await expect(profitCard).toBeHidden({ timeout: 15000 });
+  // Невалидная ставка не сохраняется.
+  await page.fill('#savings-rate', '101');
+  await page.click('[data-action="save-savings"]');
+  await expect(page.locator('.toast')).toContainText('Ставка должна быть числом от 0 до 100%');
+  await expect(page.locator('#savings-settings-card')).toBeVisible();
 
-  // Ставка 20%, баланс НС по умолчанию = долг: 100 000 × 20% / 12 ≈ 1 667 ₽/мес.
-  await saveSavings('20', '');
+  // Ставка 0 → плашка в «Сводке» скрыта.
+  await saveSettingsSavings('0', '');
+  await openSecondary(page, 'debt');
+  await expect(page.locator('#carousel-profit-card')).toBeHidden({ timeout: 15000 });
+  await openSecondary(page, 'backup');
+  await expect(page.locator('#savings-rate')).toHaveValue('0');
+
+  // Запятая как десятичный разделитель: 20,5% → 100 000 × 20,5% / 12 ≈ 1 708 ₽/мес.
+  await saveSettingsSavings('20,5', '');
+  await expect(page.locator('#savings-rate')).toHaveValue('20.5');
+  await openSecondary(page, 'debt');
   await expect(profitCard).toBeVisible({ timeout: 15000 });
-  await expect(profitCard).toContainText('Профит от карусели');
-  await expect(profitCard).toContainText('ставка НС 20%');
-  await expect(profitCard).toContainText('~1 667 ₽/мес');
+  await expect(profitCard).toContainText('ставка НС 20.5%');
+  await expect(profitCard).toContainText('~1 708 ₽/мес');
   await expect(profitCard).toContainText('В грейсе: 100 000 ₽');
   await expect(profitCard).toContainText('До дат погашения набежит: ~');
   await expect(profitCard.locator('#cp-note')).toBeHidden();
 
-  // Частичное покрытие: на НС 50 000 ₽ → ~833 ₽/мес и мягкая пометка.
-  await saveSavings('20', '50000');
+  // 3. Модалка по клику: автофокус, inputmode=decimal, живое превью.
+  const modal = page.locator('#modal-root .modal');
+  await profitCard.click();
+  await expect(modal).toBeVisible({ timeout: 10000 });
+  await expect(modal).toContainText('Ставка НС');
+  const modalRate = page.locator('#savings-modal-rate');
+  await expect(modalRate).toHaveValue('20.5');
+  await expect(modalRate).toHaveAttribute('inputmode', 'decimal');
+  const focusedId = await page.evaluate(function () {
+    return document.activeElement ? document.activeElement.id : '';
+  });
+  expect(focusedId).toBe('savings-modal-rate');
+  await modalRate.fill('10');
+  await expect(page.locator('#savings-modal-preview')).toContainText('~833 ₽/мес');
+  await page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+
+  // Закрытие по клику на фон.
+  await profitCard.click();
+  await expect(modal).toBeVisible();
+  await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
+  await expect(modal).toHaveCount(0);
+
+  // Доступность с клавиатуры: Enter на карточке открывает модалку.
+  await profitCard.focus();
+  await page.keyboard.press('Enter');
+  await expect(modal).toBeVisible({ timeout: 10000 });
+
+  // Невалидное значение: ошибка внутри модалки, окно не закрывается.
+  await page.locator('#savings-modal-rate').fill('abc');
+  await page.click('[data-modal-action="save-savings-rate-modal"]');
+  await expect(page.locator('#savings-modal-error')).toContainText('от 0 до 100%');
+  await expect(modal).toBeVisible();
+
+  // Сохранение из модалки через запятую 20,0 → закрытие, toast, пересчёт без перезагрузки.
+  await page.locator('#savings-modal-rate').fill('20,0');
+  await page.click('[data-modal-action="save-savings-rate-modal"]');
+  await expect(modal).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText('Ставка НС сохранена');
+  await expect(profitCard).toBeVisible({ timeout: 15000 });
+  await expect(profitCard).toContainText('ставка НС 20%');
+  await expect(profitCard).toContainText('~1 667 ₽/мес');
+
+  // Значение в «Настройках» обновилось без перезагрузки страницы.
+  await openSecondary(page, 'backup');
+  await expect(page.locator('#savings-rate')).toHaveValue('20');
+
+  // Частичное покрытие: сумма на счёте 50 000 ₽ → ~833 ₽/мес и мягкая пометка.
+  await saveSettingsSavings('20', '50000');
+  await openSecondary(page, 'debt');
   await expect(profitCard).toBeVisible({ timeout: 15000 });
   await expect(profitCard).toContainText('~833 ₽/мес');
   await expect(profitCard).toContainText('В грейсе: 100 000 ₽');
@@ -1255,10 +1330,14 @@ test('Профит от карусели: плашка в накопительн
     'На НС 50 000 ₽ — меньше долга в грейсе',
   );
 
-  // Живое обновление при вводе ставки без сохранения.
-  await page.fill('#savings-rate', '10');
-  await expect(profitCard).toContainText('~417 ₽/мес');
-  await page.fill('#savings-rate', '20');
+  // Превью в модалке учитывает сумму НС; «Отмена» не меняет ставку.
+  await profitCard.click();
+  await expect(modal).toBeVisible();
+  await page.locator('#savings-modal-rate').fill('10');
+  await expect(page.locator('#savings-modal-preview')).toContainText('~417 ₽/мес');
+  await modal.getByRole('button', { name: 'Отмена' }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(profitCard).toContainText('ставка НС 20%');
 
   const lightCheck = await page.evaluate(function () {
     return {
@@ -1269,7 +1348,7 @@ test('Профит от карусели: плашка в накопительн
   expect(lightCheck.overflow).toBeLessThanOrEqual(1);
   expect(lightCheck.bg).not.toBe('rgba(0, 0, 0, 0)');
 
-  // Светлая и тёмная темы: плашка меняет фон и остаётся видимой.
+  // Светлая и тёмная темы: карточка и модалка видны, фон меняется, переполнения нет.
   await openSecondary(page, 'backup');
   await page.click('[data-action="set-theme"][data-theme-value="light"]');
   await openSecondary(page, 'debt');
@@ -1277,6 +1356,18 @@ test('Профит от карусели: плашка в накопительн
   const lightBg = await profitCard.evaluate(function (el) {
     return getComputedStyle(el).backgroundColor;
   });
+  await profitCard.click();
+  await expect(modal).toBeVisible();
+  const lightModalCheck = await page.evaluate(function () {
+    const m = document.querySelector('#modal-root .modal');
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      bg: m ? getComputedStyle(m).backgroundColor : '',
+    };
+  });
+  expect(lightModalCheck.overflow).toBeLessThanOrEqual(1);
+  expect(lightModalCheck.bg).not.toBe('');
+  await page.keyboard.press('Escape');
   await openSecondary(page, 'backup');
   await page.click('[data-action="set-theme"][data-theme-value="dark"]');
   await openSecondary(page, 'debt');
@@ -1290,7 +1381,6 @@ test('Профит от карусели: плашка в накопительн
   });
   expect(finalOverflow).toBeLessThanOrEqual(1);
 });
-
 
 test('Подписка: выбор карты оплаты в форме и бейдж карты в списке', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -2567,6 +2657,22 @@ test('Telegram Mini App: валидный initData → облачный режи
               cb(null, payload);
               return;
             }
+            if (name === 'saveSettings') {
+              window.__savedSettings = input;
+              const rate = Number(String(input && input.rate != null ? input.rate : '').replace(',', '.'));
+              if (Number.isFinite(rate)) {
+                payload.settings.rate = rate;
+                payload.savings.rate = rate;
+                payload.savings.monthly =
+                  Math.round(payload.savings.amount * (rate / 100) * (payload.savings.days_in_month / 365) * 100) / 100;
+                payload.carousel_profit.rate = rate;
+                payload.carousel_profit.monthly_profit = Math.round(
+                  payload.carousel_profit.working_amount * (rate / 100) / 12,
+                );
+              }
+              cb(null, { settings: payload.settings, savings_history_entry: null });
+              return;
+            }
             cb({ message: 'not implemented' });
           },
         },
@@ -2597,6 +2703,32 @@ test('Telegram Mini App: валидный initData → облачный режи
   await expect(tgProfit).toContainText('Профит от карусели');
   await expect(tgProfit).toContainText('~1 375 ₽/мес');
   await expect(tgProfit).toContainText('В грейсе: 100 000 ₽');
+  await expect(page.locator('#savings-rate')).toHaveCount(0);
+
+  // Сохранение ставки из модалки в серверном (Telegram Mini App) режиме.
+  await tgProfit.click();
+  const tgModal = page.locator('#modal-root .modal');
+  await expect(tgModal).toBeVisible({ timeout: 10000 });
+  await page.locator('#savings-modal-rate').fill('18,5');
+  await page.click('[data-modal-action="save-savings-rate-modal"]');
+  await expect(tgModal).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText('Ставка НС сохранена');
+  await expect(tgProfit).toContainText('ставка НС 18.5%');
+  await expect(tgProfit).toContainText('~1 542 ₽/мес');
+  const tgServerSave = await page.evaluate(function () {
+    return {
+      calls: window.__serverlessCalls,
+      saved: window.__savedSettings,
+    };
+  });
+  expect(tgServerSave.calls).toContain('saveSettings');
+  expect(tgServerSave.saved && tgServerSave.saved.rate).toBe(18.5);
+
+  // В «Настройках» отображается сохранённая из модалки ставка.
+  await openSecondary(page, 'backup');
+  await expect(page.locator('#savings-settings-card')).toBeVisible();
+  await expect(page.locator('#savings-rate')).toHaveValue('18.5');
+  await openSecondary(page, 'debt');
 
   // Кнопка «Проверить облачный доступ владельца» в настройках: у владельца
   // облако остаётся доступным, красной ошибки нет.

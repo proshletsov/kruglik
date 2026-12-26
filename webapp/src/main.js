@@ -3802,7 +3802,7 @@ import {
     syncPaymentsTopbarHeight();
     updateThemeOptionButtons();
 
-    if (state.tab === 'debt') updateSavingsPreview();
+    if (state.tab === 'backup') updateSavingsPreview();
     if (state.tab === 'operations' || state.tab === 'analytics') {
       const wanted = state.tab === 'operations' ? state.operationsMonth : state.analyticsMonth;
       if (wanted) loadTransactionsMonth(wanted);
@@ -4841,7 +4841,6 @@ import {
   function renderDebtHtml() {
     const d = state.data;
     const totals = d.totals;
-    const s = d.savings;
     const carouselHtml = renderCarouselProfitCard(d);
     const breakdown = ownersList()
       .map(function (owner) {
@@ -5176,6 +5175,7 @@ import {
       '<div class="breakdown-grid">' +
       breakdown +
       '</div>' +
+      carouselHtml +
       gapHtml +
       (calendarHtml
         ? '<div class="section-card"><div class="section-title">Календарь платежей</div>' +
@@ -5183,46 +5183,6 @@ import {
           calendarHtml +
           '</div>'
         : '') +
-      '<div class="section-card">' +
-      '<div class="section-title">Накопительный счёт (Профит карусели)</div>' +
-      '<div class="section-subtitle">Ставка сохраняется в базе. Сумма по умолчанию = общий долг.</div>' +
-      '<div class="field-row">' +
-      '<div class="field"><label for="savings-rate">Ставка, % годовых</label>' +
-      '<input id="savings-rate" type="number" step="0.01" inputmode="numeric" value="' +
-      esc(s.rate) +
-      '"></div>' +
-      '<div class="field"><label for="savings-override">Сумма на счёте, ₽</label>' +
-      '<input id="savings-override" type="number" step="0.01" inputmode="decimal" placeholder="' +
-      esc(round2(totals.total)) +
-      '" value="' +
-      (s.savings_override == null ? '' : esc(s.savings_override)) +
-      '"></div>' +
-      '</div>' +
-      '<button type="button" class="btn btn-primary" data-action="save-savings">💾 Сохранить ставку</button>' +
-      '<div class="savings-results">' +
-      '<div class="savings-row"><span>Сумма для расчёта</span><b id="sv-amount">' +
-      fmtMoney(s.amount) +
-      '</b></div>' +
-      '<div class="savings-row"><span>Доход в день</span><b id="sv-daily">' +
-      fmtMoney(s.daily) +
-      '</b></div>' +
-      '<div class="savings-row main"><span>Доход за месяц (' +
-      esc(s.days_in_month) +
-      ' дн.)</span><b id="sv-monthly">' +
-      fmtMoney(s.monthly) +
-      '</b></div>' +
-      '<div class="savings-row"><span>Накоплено к сегодня (' +
-      esc(s.day_of_month) +
-      '-е число)</span><b id="sv-accumulated">' +
-      fmtMoney(s.accumulated) +
-      '</b></div>' +
-      '<div class="savings-formula">Формула: Сумма × (Ставка / 100) × (Дней_в_месяце / 365). ' +
-      'Дней в текущем месяце: ' +
-      esc(s.days_in_month) +
-      '.</div>' +
-      '</div>' +
-      carouselHtml +
-      '</div>' +
       '<div class="section-card">' +
       '<div class="section-title">История по месяцам (Профит карусели)</div>' +
       '<div class="section-subtitle">Ставка месяца фиксируется за 2 дня до его конца; изменение ставки не пересчитывает прошлые месяцы.</div>' +
@@ -5250,8 +5210,8 @@ import {
     const rateEl = document.getElementById('savings-rate');
     const overrideEl = document.getElementById('savings-override');
     if (!rateEl || !overrideEl) return;
-    const rate = parseDecimal(rateEl.value);
-    const safeRate = Number.isFinite(rate) && rate >= 0 ? rate : 0;
+    const parsedRate = parseSavingsRateValue(rateEl.value);
+    const safeRate = parsedRate == null ? 0 : parsedRate;
     const overrideRaw = overrideEl.value.trim();
     let amount = round2(d.totals.total);
     if (overrideRaw !== '') {
@@ -5689,6 +5649,7 @@ import {
       subStats.activeCount +
       '.</div>' +
       '</div>' +
+      renderSavingsSettingsCard() +
       '<div class="section-card">' +
       '<div class="section-title">🎨 Оформление</div>' +
       '<div class="field-hint">«Системная» следует теме устройства, а внутри Telegram — теме Telegram. Выбор сохраняется на этом устройстве.</div>' +
@@ -8106,12 +8067,17 @@ import {
     return (
       '<div class="carousel-profit-card" id="carousel-profit-card"' +
       (carouselVisible ? '' : ' hidden') +
-      '>' +
+      ' role="button" tabindex="0" data-action="open-savings-rate-modal" title="Изменить ставку НС"' +
+      ' aria-label="Профит от карусели: ~' +
+      fmtMoney(Number(carouselProfit.monthly_profit) || 0) +
+      ' в месяц, ставка НС ' +
+      esc(carouselRate) +
+      '%. Нажмите, чтобы изменить ставку">' +
       '<div class="carousel-profit-head">' +
       '<span class="carousel-profit-label">Профит от карусели</span>' +
       '<span class="carousel-profit-rate" id="cp-rate">ставка НС ' +
       esc(carouselRate) +
-      '%</span>' +
+      '% <span class="carousel-profit-edit" aria-hidden="true">✎</span></span>' +
       '</div>' +
       '<div class="carousel-profit-value" id="cp-monthly">~' +
       fmtMoney(Number(carouselProfit.monthly_profit) || 0) +
@@ -8126,6 +8092,194 @@ import {
       '>На НС ' +
       fmtMoney(carouselBalance) +
       ' — меньше долга в грейсе, профит считается только с доступной суммы.</div>' +
+      '</div>'
+    );
+  }
+
+  function parseSavingsRateValue(raw) {
+    const value = parseDecimal(raw);
+    if (!Number.isFinite(value) || value < 0 || value > 100) return null;
+    return Math.round(value * 10000) / 10000;
+  }
+
+  function savingsModalProfit(rate) {
+    const d = state.data || {};
+    const s = d.savings || {};
+    const amount = Number(s.balance != null ? s.balance : s.amount) || 0;
+    return {
+      amount: amount,
+      profit: calculateCarouselProfit(d.cards || [], { balance: amount, rate: rate }),
+    };
+  }
+
+  function updateSavingsRateModalPreview() {
+    const input = modalRoot ? modalRoot.querySelector('#savings-modal-rate') : null;
+    const box = modalRoot ? modalRoot.querySelector('#savings-modal-preview') : null;
+    if (!input || !box) return;
+    const rate = parseSavingsRateValue(input.value);
+    if (rate == null) {
+      box.innerHTML =
+        '<div class="savings-row"><span>Введите ставку</span><b>от 0 до 100%</b></div>' +
+        '<div class="field-hint">Например, 16,5 или 16.5 — профит пересчитается сразу.</div>';
+      return;
+    }
+    const calc = savingsModalProfit(rate);
+    const profit = calc.profit || {};
+    const totalDebt = Number(profit.total_grace_debt) || 0;
+    const monthly = Number(profit.monthly_profit) || 0;
+    const untilDue = Math.round(Number(profit.until_due_profit) || 0);
+    const limited = calc.amount > 0 && totalDebt > calc.amount;
+    const zero = rate <= 0 || totalDebt <= 0;
+    box.innerHTML =
+      '<div class="savings-row main"><span>Профит от карусели</span><b id="savings-modal-monthly">' +
+      (zero ? fmtMoney(0) : '~' + fmtMoney(monthly)) +
+      '/мес</b></div>' +
+      '<div class="savings-row"><span>В грейсе</span><b>' +
+      fmtMoney(totalDebt) +
+      '</b></div>' +
+      '<div class="savings-row"><span>До дат погашения набежит</span><b>~' +
+      fmtMoney(untilDue) +
+      '</b></div>' +
+      (limited
+        ? '<div class="carousel-profit-note">На НС ' +
+          fmtMoney(calc.amount) +
+          ' — меньше долга в грейсе, профит считается только с доступной суммы.</div>'
+        : '') +
+      (zero
+        ? '<div class="field-hint">При ставке 0% доход по НС и профит от карусели не начисляются.</div>'
+        : '<div class="field-hint">Ставка ' +
+          esc(rate) +
+          '% годовых · сумма НС ' +
+          fmtMoney(calc.amount) +
+          '.</div>');
+  }
+
+  function openSavingsRateModal() {
+    const d = state.data;
+    if (!d) return;
+    const s = d.savings || {};
+    const currentRate = Number(s.rate) || 0;
+    const calc = savingsModalProfit(currentRate);
+    const currentProfit = calc.profit || {};
+    const currentMonthly = Number(currentProfit.monthly_profit) || 0;
+    const currentDebt = Number(currentProfit.total_grace_debt) || 0;
+    const html =
+      '<div class="modal-header"><div class="modal-title">📈 Ставка НС</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="field-hint">Ставка влияет на доход по НС и «Профит от карусели». Дробные значения можно вводить через точку или запятую.</div>' +
+      '<div class="field"><label for="savings-modal-rate">Ставка НС, % годовых</label>' +
+      '<input id="savings-modal-rate" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="например, 16,5" value="' +
+      esc(currentRate) +
+      '"></div>' +
+      '<div class="field-hint" id="savings-modal-current">Сейчас: ставка НС ' +
+      esc(currentRate) +
+      '% → ~' +
+      fmtMoney(currentMonthly) +
+      '/мес' +
+      (currentDebt > 0 ? ' (в грейсе ' + fmtMoney(currentDebt) + ')' : '') +
+      '</div>' +
+      '<div class="savings-results" id="savings-modal-preview" aria-live="polite"></div>' +
+      '<div class="setup-error" id="savings-modal-error"></div>' +
+      '<div class="modal-actions">' +
+      '<button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="save-savings-rate-modal">💾 Сохранить</button>' +
+      '</div>';
+    openModal(html);
+    updateSavingsRateModalPreview();
+    const input = modalRoot.querySelector('#savings-modal-rate');
+    if (input) {
+      input.focus();
+      try {
+        input.select();
+      } catch (err) {
+        debugLog('openSavingsRateModal', err);
+      }
+    }
+  }
+
+  async function saveSavingsRateModal(btn) {
+    if (state.busy) return;
+    const input = modalRoot ? modalRoot.querySelector('#savings-modal-rate') : null;
+    const errEl = modalRoot ? modalRoot.querySelector('#savings-modal-error') : null;
+    const rate = parseSavingsRateValue(input ? input.value : '');
+    if (rate == null) {
+      const msg = 'Ставка должна быть числом от 0 до 100%';
+      if (errEl) errEl.textContent = msg;
+      else toast(msg, 'error');
+      haptic('error');
+      if (input) input.focus();
+      return;
+    }
+    state.busy = true;
+    if (btn) btn.disabled = true;
+    try {
+      await callEndpoint('saveSettings', { rate: rate });
+      closeModal();
+      haptic('success');
+      await refresh();
+      toast('💾 Ставка НС сохранена');
+    } catch (err) {
+      haptic('error');
+      const msg =
+        err && (err.message || err.description)
+          ? err.message || err.description
+          : 'Не удалось сохранить ставку НС';
+      if (modalRoot && modalRoot.querySelector('#savings-modal-error')) {
+        const el = modalRoot.querySelector('#savings-modal-error');
+        if (el) el.textContent = msg;
+        if (btn) btn.disabled = false;
+      } else {
+        toast('⚠️ ' + msg, 'error');
+      }
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  function renderSavingsSettingsCard() {
+    const d = state.data || {};
+    const s = d.savings || {};
+    const totals = d.totals || {};
+    const rate = Number.isFinite(Number(s.rate)) ? Number(s.rate) : 0;
+    return (
+      '<div class="section-card" id="savings-settings-card">' +
+      '<div class="section-title">💰 Накопительный счёт (НС)</div>' +
+      '<div class="section-subtitle">Ставка и сумма для расчёта дохода по НС, «Профита от карусели» и кассового разрыва. Дробные значения — через точку или запятую.</div>' +
+      '<div class="field-row">' +
+      '<div class="field"><label for="savings-rate">Ставка, % годовых</label>' +
+      '<input id="savings-rate" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="например, 16,5" value="' +
+      esc(rate) +
+      '"></div>' +
+      '<div class="field"><label for="savings-override">Сумма на счёте, ₽</label>' +
+      '<input id="savings-override" type="text" inputmode="decimal" autocomplete="off" placeholder="' +
+      esc(round2(totals.total || 0)) +
+      '" value="' +
+      (s.savings_override == null ? '' : esc(s.savings_override)) +
+      '"></div>' +
+      '</div>' +
+      '<button type="button" class="btn btn-primary" data-action="save-savings">💾 Сохранить ставку</button>' +
+      '<div class="savings-results">' +
+      '<div class="savings-row"><span>Сумма для расчёта</span><b id="sv-amount">' +
+      fmtMoney(s.amount) +
+      '</b></div>' +
+      '<div class="savings-row"><span>Доход в день</span><b id="sv-daily">' +
+      fmtMoney(s.daily) +
+      '</b></div>' +
+      '<div class="savings-row main"><span>Доход за месяц (' +
+      esc(s.days_in_month) +
+      ' дн.)</span><b id="sv-monthly">' +
+      fmtMoney(s.monthly) +
+      '</b></div>' +
+      '<div class="savings-row"><span>Накоплено к сегодня (' +
+      esc(s.day_of_month) +
+      '-е число)</span><b id="sv-accumulated">' +
+      fmtMoney(s.accumulated) +
+      '</b></div>' +
+      '<div class="savings-formula">Формула: Сумма × (Ставка / 100) × (Дней_в_месяце / 365). ' +
+      'Дней в текущем месяце: ' +
+      esc(s.days_in_month) +
+      '.</div>' +
+      '</div>' +
       '</div>'
     );
   }
@@ -9616,9 +9770,10 @@ import {
     if (state.busy) return;
     const rateEl = document.getElementById('savings-rate');
     const overrideEl = document.getElementById('savings-override');
-    const rate = parseDecimal(rateEl ? rateEl.value : '');
-    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
-      toast('Ставка должна быть от 0 до 100%', 'error');
+    const rate = parseSavingsRateValue(rateEl ? rateEl.value : '');
+    if (rate == null) {
+      toast('Ставка должна быть числом от 0 до 100%', 'error');
+      if (rateEl) rateEl.focus();
       return;
     }
     const overrideRaw = overrideEl ? overrideEl.value.trim() : '';
@@ -10075,6 +10230,8 @@ import {
       quickKubyshka(Number(btn.dataset.id));
     } else if (action === 'save-savings') {
       saveSavings(btn);
+    } else if (action === 'open-savings-rate-modal') {
+      openSavingsRateModal();
     } else if (action === 'download-backup') {
       downloadBackup(btn);
     } else if (action === 'pick-import') {
@@ -10145,6 +10302,8 @@ import {
       if (e.target === el) closeModal();
     } else if (action === 'close') {
       closeModal();
+    } else if (action === 'save-savings-rate-modal') {
+      saveSavingsRateModal(el);
     } else if (action === 'open-secondary') {
       const tab = el.dataset.tab || '';
       if (tab === 'backup' && isAppLockedOrEmpty()) {
@@ -10524,6 +10683,8 @@ import {
     } else if (target && target.id === 'picker-amount') {
       state.pickerAmount = target.value || '';
       renderPaymentPickerResults();
+    } else if (target && target.id === 'savings-modal-rate') {
+      updateSavingsRateModalPreview();
     } else if (target && target.name === 'cash_monthly_limit') {
       const val = Number(String(target.value || '').replace(',', '.'));
       const chips = modalRoot.querySelectorAll('.cash-limit-chip');
@@ -10630,6 +10791,16 @@ import {
       if (btn) switchTab(btn.dataset.tab);
     });
     viewEl.addEventListener('click', handleViewClick);
+    viewEl.addEventListener('keydown', function (e) {
+      if (!e.target || !e.target.matches) return;
+      if (
+        (e.key === 'Enter' || e.key === ' ') &&
+        e.target.matches('[role="button"][data-action]')
+      ) {
+        e.preventDefault();
+        e.target.click();
+      }
+    });
     window.addEventListener('resize', syncPaymentsTopbarHeight);
     if (window.visualViewport && window.visualViewport.addEventListener) {
       window.visualViewport.addEventListener('resize', syncPaymentsTopbarHeight);
@@ -10675,6 +10846,12 @@ import {
       if (e.key === 'Enter' && e.target && e.target.id === 'receipt-qr-text') {
         e.preventDefault();
         handleScannedQrText(e.target.value, false);
+        return;
+      }
+      if (e.key === 'Enter' && e.target && e.target.id === 'savings-modal-rate') {
+        e.preventDefault();
+        const saveBtn = modalRoot.querySelector('[data-modal-action="save-savings-rate-modal"]');
+        saveSavingsRateModal(saveBtn);
         return;
       }
       if (e.key === 'Escape' && modalRoot.innerHTML.trim()) closeModal();
