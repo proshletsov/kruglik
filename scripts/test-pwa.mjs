@@ -581,6 +581,12 @@ try {
   ok(bundle.includes('webauthn-prf') && bundle.includes('indexeddb-key') && bundle.includes('android-keystore'), 'в бандле нет быстрой разблокировки');
   ok(bundle.includes('app:/vault.enc') && bundle.includes('cardminder:owners'), 'в бандле нет sync/owners');
   ok(
+    bundle.includes('telegramBridge') &&
+      bundle.includes('kruglik-tg-sync.json') &&
+      bundle.includes('cardminder:tg_bridge_sync_v1'),
+    'в бандле нет моста синхронизации с Telegram',
+  );
+  ok(
     bundle.includes('cardminder:accounts') &&
       bundle.includes('cardminder:tx_months') &&
       bundle.includes('cardminder:tx:') &&

@@ -3785,20 +3785,24 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
               cb(null, { settings: sanitize(payload.settings) });
               return;
             }
-            if (name === 'syncBackupToYandex') {
-              payload.settings.yandex_backup_last_sync = {
-                at: '2026-12-25T20:10:00.000Z',
+            if (name === 'syncYandexBackup') {
+              const result = window.__yandexSyncResult || {
                 ok: true,
+                synced: true,
+                status: 'uploaded',
+                action: 'uploaded',
+                at: '2026-12-25T20:10:00.000Z',
                 path: 'app:/backups/kruglik-tg-sync.json',
                 cards: 1,
               };
-              cb(null, {
-                ok: true,
-                synced: true,
-                at: '2026-12-25T20:10:00.000Z',
-                path: 'app:/backups/kruglik-tg-sync.json',
-                cards: 1,
-              });
+              payload.settings.yandex_backup_last_sync = {
+                at: result.at || '2026-12-25T20:10:00.000Z',
+                ok: result.ok !== false,
+                path: result.path || 'app:/backups/kruglik-tg-sync.json',
+                cards: result.cards != null ? result.cards : 1,
+                action: result.action || 'uploaded',
+              };
+              cb(null, result);
               return;
             }
             cb({ message: 'not implemented' });
@@ -3881,7 +3885,7 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   await expect(tokenInput).toBeVisible();
   await expect(tokenInput).toHaveAttribute('type', 'password');
   await expect(settingsView).toContainText('Статус токена: токен не задан');
-  await expect(settingsView).toContainText('Последняя выгрузка: ещё не выгружался');
+  await expect(settingsView).toContainText('Последняя синхронизация: ещё не синхронизировалось');
   await expect(page.locator('[data-action="clear-yandex-backup-token"]')).toHaveCount(0);
   await expect(page.locator('[data-action="sync-yandex-backup-now"]')).toBeDisabled();
 
@@ -3910,18 +3914,62 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   await expect(page.locator('[data-action="clear-yandex-backup-token"]')).toBeVisible();
   await expect(page.locator('[data-action="sync-yandex-backup-now"]')).toBeEnabled();
 
-  // «Выгрузить сейчас» → статус последней выгрузки с датой/временем и OK.
+  // «Синхронизировать» → двусторонняя синхронизация и статус с датой/временем и OK.
   await page.locator('[data-action="sync-yandex-backup-now"]').click();
-  await expect(settingsView).toContainText('Последняя выгрузка: 25.12.2026 23:10 • OK');
+  await expect(settingsView).toContainText('Последняя синхронизация: 25.12.2026 23:10 • OK');
   const callsAfterSync = await page.evaluate(function () {
     return window.__serverlessLog;
   });
-  expect(callsAfterSync.some(function (c) { return c.name === 'syncBackupToYandex'; })).toBe(true);
+  expect(callsAfterSync.some(function (c) { return c.name === 'syncYandexBackup'; })).toBe(true);
   const tokenSaveCall = callsAfterSync.find(function (c) {
     return c.name === 'saveSettings' && c.input && c.input.yandex_backup_token;
   });
   expect(tokenSaveCall).toBeTruthy();
   expect(tokenSaveCall.input.yandex_backup_token).toBe('yandex-e2e-token-123');
+
+  // Конфликт синхронизации с Яндексом: показать выбор и применить download/upload.
+  await page.evaluate(function () {
+    window.__yandexSyncResult = {
+      ok: true,
+      synced: false,
+      status: 'conflict',
+      at: '2026-12-25T20:15:00.000Z',
+      path: 'app:/backups/kruglik-tg-sync.json',
+      local: { cards: 1, exported_at: '2026-12-25T20:15:00.000Z' },
+      remote: {
+        cards: 2,
+        modified: '2026-12-25T20:14:00.000Z',
+        size: 12345,
+        md5: 'abcdef0123456789abcdef0123456789',
+      },
+    };
+  });
+  await page.locator('[data-action="sync-yandex-backup-now"]').click();
+  const yandexConflictModal = page.locator('#modal-root .modal');
+  await expect(yandexConflictModal).toContainText('Конфликт синхронизации с Яндекс Диском');
+  await expect(yandexConflictModal).toContainText('Яндекс-бэкап');
+  await expect(yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-download"]')).toBeVisible();
+  await expect(yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-upload"]')).toBeVisible();
+  await page.evaluate(function () {
+    window.__yandexSyncResult = {
+      ok: true,
+      synced: true,
+      status: 'downloaded',
+      action: 'downloaded',
+      at: '2026-12-25T20:16:00.000Z',
+      path: 'app:/backups/kruglik-tg-sync.json',
+      cards: 2,
+    };
+  });
+  await yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-download"]').click();
+  await expect(page.locator('#view')).toContainText('Последняя синхронизация: 25.12.2026 23:16 • OK');
+  const conflictCalls = await page.evaluate(function () {
+    return window.__serverlessLog.filter(function (c) { return c.name === 'syncYandexBackup'; });
+  });
+  expect(conflictCalls[conflictCalls.length - 1].input.conflictChoice).toBe('download');
+  await page.evaluate(function () {
+    window.__yandexSyncResult = null;
+  });
 
   // Выключение автовыгрузки скрывает блок Яндекса, но сохраняет токен и Telegram-бэкап.
   await yandexUploadToggle.uncheck();

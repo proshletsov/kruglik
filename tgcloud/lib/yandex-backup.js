@@ -7,7 +7,8 @@
 // Параллельные выгрузки (ручная кнопка + cron) сериализуются KV-блокировкой.
 
 import { fetch as sdkFetch, EndpointError } from 'sdk';
-import { buildBackup } from './cards.js';
+import { buildBackup, restoreBackup } from './cards.js';
+import { backupContentHash, backupSummary, isBackupPayload } from './backup-sync.js';
 import { getSettings, mutateSettings, withKvLock } from './store.js';
 import {
   DEFAULT_FETCH_TIMEOUT_MS,
@@ -26,6 +27,7 @@ export const MAX_YANDEX_HREF_LENGTH = 2048;
 export const YANDEX_BACKUP_MODES = ['telegram', 'yandex_disk'];
 export const YANDEX_FETCH_TIMEOUT_MS = DEFAULT_FETCH_TIMEOUT_MS;
 export const MAX_YANDEX_API_RESPONSE_BYTES = MAX_JSON_RESPONSE_BYTES;
+export const MAX_YANDEX_BACKUP_DOWNLOAD_BYTES = 4 * 1024 * 1024;
 
 function bad(description, code) {
   return new EndpointError(description, { code });
@@ -252,6 +254,7 @@ async function yandexRequest(fetchFn, url, options, config) {
   }
   if (res && res.ok) return res;
   const status = Number(res && res.status) || 0;
+  if (status === 404 && config && config.allowNotFound === true) return res;
   let detail = '';
   try {
     const read = await readResponseTextLimited(res, MAX_ERROR_RESPONSE_BYTES);
@@ -412,6 +415,374 @@ async function writeLastSync(status) {
   }
 }
 
+function yandexBackupFetch(fetchFn, options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const f = fetchFn || opts.fetch || sdkFetch;
+  if (typeof f !== 'function') throw bad('fetch недоступен', 'NO_FETCH');
+  const rawTimeout = Number(opts.timeoutMs);
+  return {
+    f,
+    timeoutMs:
+      Number.isFinite(rawTimeout) && rawTimeout > 0
+        ? rawTimeout
+        : YANDEX_FETCH_TIMEOUT_MS,
+  };
+}
+
+/** Метаданные JSON-бэкапа Telegram на Яндекс Диске (null, если файла нет). */
+export async function getRemoteYandexBackupMeta(token, fetchFn, options) {
+  const trimmed = validateToken(token);
+  const { f, timeoutMs } = yandexBackupFetch(fetchFn, options);
+  const url =
+    YANDEX_API_BASE +
+    '/resources?path=' +
+    encodeURIComponent(YANDEX_TG_SYNC_BACKUP_PATH) +
+    '&fields=' +
+    encodeURIComponent('name,path,type,md5,size,revision,modified');
+  const res = await yandexRequest(
+    f,
+    url,
+    {
+      method: 'GET',
+      headers: { Authorization: 'OAuth ' + trimmed, Accept: 'application/json' },
+    },
+    { timeoutMs, allowNotFound: true },
+  );
+  if (Number(res && res.status) === 404) return null;
+  let read;
+  try {
+    read = await readResponseTextLimited(res, MAX_YANDEX_API_RESPONSE_BYTES);
+  } catch (err) {
+    throw bad('Не удалось прочитать метаданные бэкапа на Яндекс Диске', 'YANDEX_API_BAD_RESPONSE');
+  }
+  if (read.tooLarge) {
+    throw bad('Ответ Яндекс Диска с метаданными бэкапа слишком большой', 'YANDEX_API_BAD_RESPONSE');
+  }
+  let meta = null;
+  try {
+    meta = JSON.parse(read.text || '{}');
+  } catch (err) {
+    meta = null;
+  }
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
+    throw bad('Яндекс Диск вернул некорректные метаданные бэкапа', 'YANDEX_API_BAD_RESPONSE');
+  }
+  if (typeof meta.type === 'string' && meta.type !== 'file') {
+    throw bad('Файл синхронизации на Яндекс Диске не является файлом', 'YANDEX_API_BAD_RESPONSE');
+  }
+  if (typeof meta.md5 !== 'string' || !meta.md5) {
+    throw bad('Яндекс Диск не вернул md5 бэкапа', 'YANDEX_API_BAD_RESPONSE');
+  }
+  return {
+    path: typeof meta.path === 'string' ? meta.path : YANDEX_TG_SYNC_BACKUP_PATH,
+    md5: meta.md5,
+    size: Number.isFinite(Number(meta.size)) ? Number(meta.size) : null,
+    revision: meta.revision != null ? meta.revision : null,
+    modified: typeof meta.modified === 'string' ? meta.modified : null,
+  };
+}
+
+/** Скачивает и валидирует JSON-бэкап Telegram с Яндекс Диска. */
+export async function downloadRemoteYandexBackup(token, fetchFn, options) {
+  const trimmed = validateToken(token);
+  const { f, timeoutMs } = yandexBackupFetch(fetchFn, options);
+  const meta = await getRemoteYandexBackupMeta(trimmed, f, { timeoutMs });
+  if (!meta) return null;
+  const infoUrl =
+    YANDEX_API_BASE +
+    '/resources/download?path=' +
+    encodeURIComponent(YANDEX_TG_SYNC_BACKUP_PATH);
+  const infoRes = await yandexRequest(
+    f,
+    infoUrl,
+    {
+      method: 'GET',
+      headers: { Authorization: 'OAuth ' + trimmed, Accept: 'application/json' },
+    },
+    { timeoutMs },
+  );
+  let infoRead;
+  try {
+    infoRead = await readResponseTextLimited(infoRes, MAX_YANDEX_API_RESPONSE_BYTES);
+  } catch (err) {
+    throw bad('Не удалось получить ссылку на скачивание бэкапа', 'YANDEX_API_BAD_RESPONSE');
+  }
+  if (infoRead.tooLarge) {
+    throw bad('Ответ Яндекс Диска на запрос скачивания слишком большой', 'YANDEX_API_BAD_RESPONSE');
+  }
+  let info = null;
+  try {
+    info = JSON.parse(infoRead.text || '{}');
+  } catch (err) {
+    info = null;
+  }
+  if (!info || typeof info.href !== 'string' || !info.href) {
+    throw bad('Яндекс Диск не вернул ссылку на скачивание бэкапа', 'YANDEX_API_BAD_RESPONSE');
+  }
+  const href = assertYandexHttpsUrl(info.href);
+  const fileRes = await yandexRequest(
+    f,
+    href,
+    { method: 'GET', headers: { Accept: 'application/json' } },
+    { timeoutMs },
+  );
+  let fileRead;
+  try {
+    fileRead = await readResponseTextLimited(fileRes, MAX_YANDEX_BACKUP_DOWNLOAD_BYTES);
+  } catch (err) {
+    throw bad('Не удалось скачать бэкап с Яндекс Диска', 'YANDEX_NETWORK');
+  }
+  if (fileRead.tooLarge) {
+    throw bad('Файл бэкапа на Яндекс Диске слишком большой', 'YANDEX_BACKUP_TOO_LARGE');
+  }
+  const text = fileRead.text || '';
+  let backup = null;
+  try {
+    backup = JSON.parse(text);
+  } catch (err) {
+    backup = null;
+  }
+  if (!isBackupPayload(backup)) {
+    throw bad('Файл синхронизации на Яндекс Диске не похож на бэкап Круглика', 'YANDEX_BACKUP_INVALID');
+  }
+  return {
+    meta,
+    backup,
+    text,
+    hash: backupContentHash(backup),
+  };
+}
+
+async function applyRemoteBackup(remote) {
+  try {
+    await restoreBackup({ backup: remote.backup });
+  } catch (err) {
+    const message = safeErrorText(err, '');
+    throw bad(
+      'Не удалось применить бэкап с Яндекс Диска' + (message ? ': ' + message : ''),
+      'YANDEX_BACKUP_INVALID',
+    );
+  }
+}
+
+/**
+ * Двусторонняя синхронизация облачного профиля Telegram с JSON-бэкапом
+ * app:/backups/kruglik-tg-sync.json на Яндекс Диске. Используется ручной
+ * кнопкой «Синхронизировать» и фоновыми задачами (с conflictPolicy='skip').
+ */
+export async function syncBackupWithYandex(options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const settings = await getSettings();
+  if (!isYandexAutoUploadEnabled(settings)) {
+    throw bad(
+      'Автовыгрузка на Яндекс Диск выключена — включите переключатель «Автовыгрузка на Яндекс Диск»',
+      'MODE_DISABLED',
+    );
+  }
+  const rawToken =
+    typeof settings.yandex_backup_token === 'string'
+      ? settings.yandex_backup_token.trim()
+      : '';
+  const token = validateToken(rawToken);
+  const conflictChoice =
+    opts.conflictChoice === 'upload' || opts.conflictChoice === 'download'
+      ? opts.conflictChoice
+      : '';
+  return withKvLock(
+    'yandex-backup-sync',
+    async () => {
+      const { f, timeoutMs } = yandexBackupFetch(opts.fetch, opts);
+      const nowIso = new Date().toISOString();
+      const failStatus = async (message, code, extra) => {
+        const status = {
+          at: nowIso,
+          ok: false,
+          path: YANDEX_TG_SYNC_BACKUP_PATH,
+          error: message,
+          ...(code ? { code } : {}),
+          ...(extra && typeof extra === 'object' ? extra : {}),
+        };
+        await writeLastSync(status);
+        return status;
+      };
+      try {
+        const backup = await buildBackup();
+        const localHash = backupContentHash(backup);
+        const localSummary = backupSummary(backup);
+        const remoteMeta = await getRemoteYandexBackupMeta(token, f, { timeoutMs });
+        const currentSettings = await getSettings();
+        const last =
+          currentSettings.yandex_backup_last_sync &&
+          typeof currentSettings.yandex_backup_last_sync === 'object'
+            ? currentSettings.yandex_backup_last_sync
+            : null;
+
+        const uploadLocal = async () => {
+          const json = JSON.stringify(backup, null, 2);
+          await uploadBackupToYandex(token, json, f, { timeoutMs });
+          const status = {
+            at: nowIso,
+            ok: true,
+            path: YANDEX_TG_SYNC_BACKUP_PATH,
+            action: 'uploaded',
+            cards: localSummary.cards,
+            subscriptions: localSummary.subscriptions,
+            accounts: localSummary.accounts,
+            transactions: localSummary.transactions,
+            remote_md5: null,
+            local_hash: localHash,
+            pending_hash: localHash,
+          };
+          await writeLastSync(status);
+          return { ok: true, synced: true, ...status };
+        };
+
+        const downloadRemote = async (remote) => {
+          const remoteSummary = backupSummary(remote.backup);
+          await applyRemoteBackup(remote);
+          const status = {
+            at: nowIso,
+            ok: true,
+            path: YANDEX_TG_SYNC_BACKUP_PATH,
+            action: 'downloaded',
+            cards: remoteSummary.cards,
+            subscriptions: remoteSummary.subscriptions,
+            accounts: remoteSummary.accounts,
+            transactions: remoteSummary.transactions,
+            remote_md5: remote.meta.md5,
+            local_hash: remote.hash,
+            pending_hash: null,
+          };
+          await writeLastSync(status);
+          return { ok: true, synced: true, ...status };
+        };
+
+        if (!remoteMeta) {
+          return await uploadLocal();
+        }
+
+        const remoteChanged = !last || !last.remote_md5 || last.remote_md5 !== remoteMeta.md5;
+        const localChanged = !last || !last.local_hash || last.local_hash !== localHash;
+
+        if (!remoteChanged && !localChanged) {
+          const status = {
+            at: nowIso,
+            ok: true,
+            path: YANDEX_TG_SYNC_BACKUP_PATH,
+            action: 'up_to_date',
+            cards: localSummary.cards,
+            subscriptions: localSummary.subscriptions,
+            accounts: localSummary.accounts,
+            transactions: localSummary.transactions,
+            remote_md5: remoteMeta.md5,
+            local_hash: localHash,
+          };
+          await writeLastSync(status);
+          return { ok: true, synced: true, ...status };
+        }
+
+        if (localChanged && !remoteChanged) {
+          return await uploadLocal();
+        }
+
+        const remote = await downloadRemoteYandexBackup(token, f, { timeoutMs });
+        if (!remote) {
+          return await uploadLocal();
+        }
+        if (remote.hash === localHash) {
+          const status = {
+            at: nowIso,
+            ok: true,
+            path: YANDEX_TG_SYNC_BACKUP_PATH,
+            action: 'up_to_date',
+            cards: localSummary.cards,
+            subscriptions: localSummary.subscriptions,
+            accounts: localSummary.accounts,
+            transactions: localSummary.transactions,
+            remote_md5: remoteMeta.md5,
+            local_hash: localHash,
+          };
+          await writeLastSync(status);
+          return { ok: true, synced: true, ...status };
+        }
+        if (remoteChanged && !localChanged) {
+          return await downloadRemote(remote);
+        }
+        if (
+          remoteChanged &&
+          localChanged &&
+          last &&
+          last.pending_hash &&
+          last.pending_hash === remote.hash
+        ) {
+          // Файл на Диске — это наш предыдущий upload, а локальные данные уже новее.
+          return await uploadLocal();
+        }
+
+        if (conflictChoice === 'download') {
+          return await downloadRemote(remote);
+        }
+        if (conflictChoice === 'upload') {
+          return await uploadLocal();
+        }
+
+        const remoteSummary = backupSummary(remote.backup);
+        const conflictMessage =
+          'Конфликт синхронизации: данные изменились и в Telegram, и в Яндекс-бэкапе';
+        if (opts.conflictPolicy === 'skip') {
+          const status = await failStatus(conflictMessage, 'SYNC_CONFLICT', {
+            cards: localSummary.cards,
+          });
+          return {
+            ok: false,
+            synced: false,
+            status: 'conflict',
+            ...status,
+          };
+        }
+        await writeLastSync({
+          at: nowIso,
+          ok: false,
+          path: YANDEX_TG_SYNC_BACKUP_PATH,
+          error: conflictMessage,
+          code: 'SYNC_CONFLICT',
+          cards: localSummary.cards,
+        });
+        return {
+          ok: true,
+          synced: false,
+          status: 'conflict',
+          at: nowIso,
+          path: YANDEX_TG_SYNC_BACKUP_PATH,
+          action: 'conflict',
+          remote_md5: remoteMeta.md5,
+          local_hash: localHash,
+          local: {
+            cards: localSummary.cards,
+            transactions: localSummary.transactions,
+            exported_at: localSummary.exported_at,
+            last_synced_at: last && last.at ? last.at : null,
+          },
+          remote: {
+            cards: remoteSummary.cards,
+            transactions: remoteSummary.transactions,
+            exported_at: remoteSummary.exported_at,
+            md5: remoteMeta.md5,
+            size: remoteMeta.size,
+            modified: remoteMeta.modified,
+          },
+        };
+      } catch (err) {
+        const message = safeErrorText(err, token);
+        await failStatus(message, err && err.parameters && err.parameters.code ? err.parameters.code : 'YANDEX_BACKUP_ERROR');
+        if (err instanceof EndpointError) throw err;
+        throw bad(message, 'YANDEX_BACKUP_ERROR');
+      }
+    },
+    { ttl: 180, busyCode: 'YANDEX_SYNC_IN_PROGRESS' },
+  );
+}
+
 /**
  * Ручная/фоновая выгрузка актуального JSON-бэкапа на Яндекс Диск.
  * Требует включённый режим yandex_disk и сохранённый токен.
@@ -496,7 +867,14 @@ export async function maybeSyncBackupToYandex(options) {
     return { ok: true, skipped: true, reason: 'NO_TOKEN' };
   }
   try {
-    const res = await syncBackupToYandex({ fetch: opts.fetch, timeoutMs: opts.timeoutMs });
+    const res = await syncBackupWithYandex({
+      fetch: opts.fetch,
+      timeoutMs: opts.timeoutMs,
+      conflictPolicy: 'skip',
+    });
+    if (res && res.ok === false && res.code === 'SYNC_CONFLICT') {
+      return { ...res, skipped: false };
+    }
     return { ...res, skipped: false };
   } catch (err) {
     const code =

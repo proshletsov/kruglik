@@ -448,6 +448,7 @@ import {
     pendingSyncInput: null,
     newDeviceRestore: null,
     syncBusy: false,
+    syncConflictKind: null,
     autoLockBound: false,
     lastActivity: 0,
     hiddenAt: null,
@@ -3031,6 +3032,8 @@ import {
   }
 
   function openSyncConflictModal(res) {
+    const isBridge = Boolean(res && res.kind === 'telegram_bridge');
+    state.syncConflictKind = isBridge ? 'bridge' : 'vault';
     const remote = (res && res.remote) || {};
     const local = (res && res.local) || {};
     const fmtOpt = function (v) {
@@ -3042,9 +3045,15 @@ import {
     const remoteDate = fmtOpt(remote.updated_at || remote.modified);
     const remoteSize = remote.size != null ? formatBackupSize(remote.size) : '—';
     const html =
-      '<div class="modal-header"><div class="modal-title">⚠️ Конфликт синхронизации</div>' +
+      '<div class="modal-header"><div class="modal-title">' +
+      (isBridge ? '⚠️ Конфликт синхронизации с Telegram' : '⚠️ Конфликт синхронизации') +
+      '</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
-      '<div class="error-box">Данные изменились и на этом устройстве, и в облаке. Выберите, какую версию оставить. Перед перезаписью облака автоматически создаётся резервная копия в <b>app:/backups/</b>.</div>' +
+      '<div class="error-box">' +
+      (isBridge
+        ? 'Данные в облаке Telegram и в файле <b>app:/backups/kruglik-tg-sync.json</b> на Яндекс Диске отличаются. Выберите, какую версию оставить.'
+        : 'Данные изменились и на этом устройстве, и в облаке. Выберите, какую версию оставить. Перед перезаписью облака автоматически создаётся резервная копия в <b>app:/backups/</b>.') +
+      '</div>' +
       '<div class="modal-info">' +
       '<div><b>Локальная версия:</b> карт ' +
       esc(String(localCards)) +
@@ -3052,7 +3061,9 @@ import {
       esc(localDate) +
       (local.last_synced_at ? ' · последняя синхронизация ' + esc(fmtOpt(local.last_synced_at)) : '') +
       '</div>' +
-      '<div><b>Облачная версия:</b> карт ' +
+      '<div><b>' +
+      (isBridge ? 'Версия Telegram на Яндекс Диске:' : 'Облачная версия:') +
+      '</b> карт ' +
       esc(String(remoteCards)) +
       ' · изменена ' +
       esc(remoteDate) +
@@ -3061,8 +3072,16 @@ import {
       (remote.md5 ? ' · md5 ' + esc(String(remote.md5).slice(0, 8)) : '') +
       '</div></div>' +
       '<div class="modal-actions" style="flex-direction:column;align-items:stretch">' +
-      '<button type="button" class="btn btn-primary" data-modal-action="sync-conflict-download">⬇️ Скачать из облака (заменить локальные)</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="sync-conflict-upload">⬆️ Загрузить мои данные (с бэкапом облака)</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="sync-conflict-download">' +
+      (isBridge
+        ? '⬇️ Скачать версию из Telegram-бэкапа (заменить локальные)'
+        : '⬇️ Скачать из облака (заменить локальные)') +
+      '</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="sync-conflict-upload">' +
+      (isBridge
+        ? '⬆️ Загрузить локальные данные в Telegram-бэкап'
+        : '⬆️ Загрузить мои данные (с бэкапом облака)') +
+      '</button>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
       '</div>';
     openModal(html);
@@ -3117,20 +3136,66 @@ import {
     state.syncBusy = true;
     if (state.tab === 'backup' && !state.vaultGate) render();
     const hadDevice = Boolean(state.deviceUnlock && state.deviceUnlock.enabled);
+    const backend = window.CardMinderBackend;
+    const bridge =
+      backend && backend.telegramBridge && typeof backend.telegramBridge.now === 'function'
+        ? backend.telegramBridge
+        : null;
+    let bridgeRes = null;
+    let bridgeLocalChanged = false;
     try {
-      const res = await window.CardMinderBackend.sync.now(input || {});
+      if (bridge) {
+        bridgeRes = await bridge.now({
+          conflictChoice: input && input.bridgeConflictChoice,
+        });
+        if (bridgeRes && bridgeRes.status === 'conflict') {
+          openSyncConflictModal(bridgeRes);
+          return;
+        }
+        bridgeLocalChanged = Boolean(
+          bridgeRes &&
+            (bridgeRes.status === 'downloaded' ||
+              bridgeRes.status === 'conflict_resolved_download'),
+        );
+      }
+      const syncInput = Object.assign({}, input || {});
+      delete syncInput.bridgeConflictChoice;
+      const res = await backend.sync.now(syncInput);
       if (res && res.status === 'conflict') {
         openSyncConflictModal(res);
         return;
       }
+      const vaultLocalChanged = Boolean(
+        res && (res.status === 'downloaded' || res.status === 'conflict_resolved_download'),
+      );
+      let bridgeAfter = null;
+      if (vaultLocalChanged && bridge) {
+        bridgeAfter = await bridge.now({});
+        if (bridgeAfter && bridgeAfter.status === 'conflict') {
+          openSyncConflictModal(bridgeAfter);
+          return;
+        }
+        if (
+          bridgeAfter &&
+          (bridgeAfter.status === 'downloaded' ||
+            bridgeAfter.status === 'conflict_resolved_download')
+        ) {
+          bridgeLocalChanged = true;
+        }
+      }
+      const localDataChanged = bridgeLocalChanged || vaultLocalChanged;
       haptic('success');
       await syncLocalNotifications();
-      if (res && (res.status === 'downloaded' || res.status === 'conflict_resolved_download')) {
-        if (res.key_changed) {
+      if (localDataChanged) {
+        if (vaultLocalChanged && res.key_changed) {
           await refreshDeviceUnlockState();
           if (hadDevice) await ensureDeviceUnlockEnabled();
         }
-        toast('☁️ Сейф обновлён из облака');
+        toast(
+          bridgeLocalChanged && !vaultLocalChanged
+            ? '☁️ Данные обновлены из синхронизации с Telegram'
+            : '☁️ Сейф обновлён из облака',
+        );
         await refresh();
       } else if (res && (res.status === 'uploaded' || res.status === 'conflict_resolved_upload')) {
         toast(
@@ -3138,6 +3203,13 @@ import {
             ? '☁️ Загружено в Яндекс Диск · бэкап облака создан'
             : '☁️ Загружено в Яндекс Диск',
         );
+      } else if (
+        (bridgeRes &&
+          (bridgeRes.status === 'uploaded' || bridgeRes.status === 'conflict_resolved_upload')) ||
+        (bridgeAfter &&
+          (bridgeAfter.status === 'uploaded' || bridgeAfter.status === 'conflict_resolved_upload'))
+      ) {
+        toast('☁️ Данные выгружены на Яндекс Диск');
       } else {
         toast('☁️ Синхронизировано: изменений нет');
       }
@@ -3298,7 +3370,7 @@ import {
       settings.yandex_backup_last_sync && typeof settings.yandex_backup_last_sync === 'object'
         ? settings.yandex_backup_last_sync
         : null;
-    let lastSyncText = 'ещё не выгружался';
+    let lastSyncText = 'ещё не синхронизировалось';
     if (lastSync && lastSync.at) {
       const when = formatDateTimeMsk(lastSync.at);
       lastSyncText =
@@ -3341,11 +3413,11 @@ import {
               disabled +
               '>Очистить</button>'
             : '') +
-          '<button type="button" class="btn btn-ghost" data-action="sync-yandex-backup-now"' +
+          '<button type="button" class="btn btn-primary" data-action="sync-yandex-backup-now"' +
           (state.busy || !hasToken ? ' disabled' : '') +
-          '>☁️ Выгрузить сейчас</button>' +
+          '>🔄 Синхронизировать</button>' +
           '</div>' +
-          '<div class="field-hint yandex-backup-status">Последняя выгрузка: <b>' +
+          '<div class="field-hint yandex-backup-status">Последняя синхронизация: <b>' +
           esc(lastSyncText) +
           '</b></div>' +
           '</div>'
@@ -7891,17 +7963,76 @@ import {
     if (cleared) await refresh();
   }
 
-  async function syncYandexBackupNowAction(btn) {
+  function openTelegramSyncConflictModal(res) {
+    const local = (res && res.local) || {};
+    const remote = (res && res.remote) || {};
+    const localCards = local.cards != null ? local.cards : '?';
+    const remoteCards = remote.cards != null ? remote.cards : '?';
+    const fmtOpt = function (v) {
+      return v ? formatDateTimeMsk(v) + ' МСК' : '—';
+    };
+    const remoteSize = remote.size != null ? formatBackupSize(remote.size) : '—';
+    const html =
+      '<div class="modal-header"><div class="modal-title">⚠️ Конфликт синхронизации с Яндекс Диском</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="error-box">Данные в облаке Telegram и в файле <b>app:/backups/kruglik-tg-sync.json</b> на Яндекс Диске отличаются. Выберите, какую версию оставить.</div>' +
+      '<div class="modal-info">' +
+      '<div><b>Облако Telegram:</b> карт ' +
+      esc(String(localCards)) +
+      ' · дата ' +
+      esc(fmtOpt(local.exported_at || local.last_synced_at)) +
+      '</div>' +
+      '<div><b>Яндекс-бэкап:</b> карт ' +
+      esc(String(remoteCards)) +
+      ' · дата ' +
+      esc(fmtOpt(remote.modified || remote.exported_at)) +
+      ' · размер ' +
+      esc(remoteSize) +
+      (remote.md5 ? ' · md5 ' + esc(String(remote.md5).slice(0, 8)) : '') +
+      '</div></div>' +
+      '<div class="modal-actions" style="flex-direction:column;align-items:stretch">' +
+      '<button type="button" class="btn btn-primary" data-modal-action="sync-yandex-backup-download">⬇️ Скачать из Яндекс Диска (заменить облако Telegram)</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="sync-yandex-backup-upload">⬆️ Загрузить облако Telegram на Яндекс Диск</button>' +
+      '<button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
+      '</div>';
+    openModal(html);
+  }
+
+  async function syncYandexBackupNowAction(btn, conflictChoice) {
     if (state.busy) return;
     state.busy = true;
     if (btn) btn.disabled = true;
+    let synced = false;
     try {
-      const res = await callEndpoint('syncBackupToYandex', {});
+      const payload = conflictChoice ? { conflictChoice: conflictChoice } : {};
+      const res = await callEndpoint('syncYandexBackup', payload);
+      if (res && res.status === 'conflict') {
+        openTelegramSyncConflictModal(res);
+        return;
+      }
       haptic('success');
-      toast(
-        '☁️ Бэкап выгружен на Яндекс Диск' +
-          (res && res.cards != null ? ' · карт: ' + res.cards : ''),
-      );
+      synced = true;
+      if (res && res.action === 'downloaded') {
+        toast(
+          '☁️ Данные обновлены из Яндекс Диска' +
+            (res.cards != null ? ' · карт: ' + res.cards : ''),
+        );
+        await refresh();
+        return;
+      }
+      if (res && res.action === 'uploaded') {
+        toast(
+          '☁️ Данные выгружены на Яндекс Диск' +
+            (res.cards != null ? ' · карт: ' + res.cards : ''),
+        );
+      } else if (res && res.action === 'up_to_date') {
+        toast('☁️ Синхронизировано: изменений нет');
+      } else {
+        toast(
+          '☁️ Синхронизация завершена' +
+            (res && res.cards != null ? ' · карт: ' + res.cards : ''),
+        );
+      }
     } catch (err) {
       haptic('error');
       toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
@@ -7909,7 +8040,7 @@ import {
       state.busy = false;
       if (btn) btn.disabled = false;
     }
-    await refresh();
+    if (synced) await refresh();
   }
 
   function openTransactionModal(existing) {
@@ -11247,11 +11378,23 @@ import {
       state.newDeviceRestore = null;
       closeModal();
     } else if (action === 'sync-conflict-download') {
+      const kind = state.syncConflictKind;
+      state.syncConflictKind = null;
       closeModal();
-      runYandexSync({ conflictChoice: 'download' });
+      if (kind === 'bridge') runYandexSync({ bridgeConflictChoice: 'download' });
+      else runYandexSync({ conflictChoice: 'download' });
     } else if (action === 'sync-conflict-upload') {
+      const kind = state.syncConflictKind;
+      state.syncConflictKind = null;
       closeModal();
-      runYandexSync({ conflictChoice: 'upload' });
+      if (kind === 'bridge') runYandexSync({ bridgeConflictChoice: 'upload' });
+      else runYandexSync({ conflictChoice: 'upload' });
+    } else if (action === 'sync-yandex-backup-download') {
+      closeModal();
+      syncYandexBackupNowAction(null, 'download');
+    } else if (action === 'sync-yandex-backup-upload') {
+      closeModal();
+      syncYandexBackupNowAction(null, 'upload');
     } else if (action === 'sync-passphrase-submit') {
       submitSyncPassphrase(el);
     } else if (action === 'logout-cardminder-confirm') {

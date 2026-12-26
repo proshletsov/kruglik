@@ -1460,6 +1460,13 @@ async function syncDownloadReceiptPhoto(rawInput) {
   return { ok: true, path: path, base64: bytesToBase64(bytes), mime: 'image/jpeg' };
 }
 
+export async function getSyncToken() {
+  if (!unlocked || !vaultKey) throw new VaultError('Сейф заблокирован', 'VAULT_LOCKED');
+  const token = await getYandexToken();
+  if (!token) throw new SyncError('Подключите Яндекс Диск (введите токен)', 'NO_TOKEN');
+  return token;
+}
+
 export const sync = {
   path: SYNC_VAULT_PATH,
   backupsKeep: SYNC_BACKUP_KEEP,

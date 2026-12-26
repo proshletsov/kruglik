@@ -534,6 +534,72 @@ async function main() {
   ok(existsErr && existsErr.code === 'VAULT_EXISTS', 'restoreNewDevice: существующий сейф без overwrite не перезаписывается');
   D.sync.cancelNewDevice();
 
+
+  /* 5c. Мост PWA/Android ↔ Telegram Mini App через app:/backups/kruglik-tg-sync.json */
+  {
+    const bridgePath = 'app:/backups/kruglik-tg-sync.json';
+    const E = loadBackend({ raw: '{}' }, makeLocalStorage().api);
+    await E.vault.create(PASS);
+    await addCard(E, 'Локальная PWA', 111);
+    await E.sync.setToken({ token: TOKEN, validate: true, fetch: yandex.fetch });
+    let bres = await E.telegramBridge.now({ fetch: yandex.fetch });
+    eq(bres.status, 'unavailable', 'bridge: без файла Telegram пропуск');
+    ok(!yandex.getFile(bridgePath), 'bridge: PWA не создаёт открытый JSON сама');
+
+    const F = loadBackend({ raw: '{}' }, makeLocalStorage().api);
+    await F.vault.create(PASS);
+    await addCard(F, 'Карта из Telegram', 777);
+    const remoteFile = await F.invoke('exportBackupFile', {});
+    yandex.putFile(bridgePath, remoteFile.content);
+
+    bres = await E.telegramBridge.now({ fetch: yandex.fetch });
+    eq(bres.status, 'conflict', 'bridge: первый sync при расхождении — конфликт');
+    eq(bres.kind, 'telegram_bridge', 'bridge: тип конфликта');
+    eq(bres.local && bres.local.cards, 1, 'bridge: карт локально 1');
+    eq(bres.remote && bres.remote.cards, 1, 'bridge: карт в Telegram 1');
+
+    bres = await E.telegramBridge.now({ fetch: yandex.fetch, conflictChoice: 'download' });
+    eq(bres.status, 'conflict_resolved_download', 'bridge: конфликт разрешён скачиванием');
+    let eState = await E.invoke('getState', {});
+    eq(eState.cards.length, 1, 'bridge: после download 1 карта');
+    eq(eState.cards[0].name, 'Карта из Telegram', 'bridge: PWA получила карту из Telegram');
+    bres = await E.telegramBridge.now({ fetch: yandex.fetch });
+    eq(bres.status, 'up_to_date', 'bridge: после download up_to_date');
+
+    await addCard(E, 'Новая карта PWA', 222);
+    bres = await E.telegramBridge.now({ fetch: yandex.fetch });
+    eq(bres.status, 'uploaded', 'bridge: локальное изменение выгружено в Telegram-файл');
+    const uploadedBridge = yandex.getFile(bridgePath);
+    ok(uploadedBridge && uploadedBridge.text.includes('Новая карта PWA'), 'bridge: JSON содержит новую карту');
+    ok(!uploadedBridge.text.includes(TOKEN), 'bridge: JSON без OAuth-токена');
+    bres = await E.telegramBridge.now({ fetch: yandex.fetch });
+    eq(bres.status, 'up_to_date', 'bridge: после upload повторный sync up_to_date');
+
+    const G = loadBackend({ raw: '{}' }, makeLocalStorage().api);
+    await G.vault.create(PASS);
+    await addCard(G, 'Карта из Telegram 2', 333);
+    const remoteFile2 = await G.invoke('exportBackupFile', {});
+    yandex.putFile(bridgePath, remoteFile2.content);
+    bres = await E.telegramBridge.now({ fetch: yandex.fetch });
+    eq(bres.status, 'downloaded', 'bridge: удалённое изменение скачано');
+    eState = await E.invoke('getState', {});
+    eq(eState.cards.some((c) => c.name === 'Карта из Telegram 2'), true, 'bridge: PWA получила обновление из Telegram');
+
+    await addCard(E, 'Локальный конфликт', 444);
+    const H = loadBackend({ raw: '{}' }, makeLocalStorage().api);
+    await H.vault.create(PASS);
+    await addCard(H, 'Удалённый конфликт', 555);
+    const remoteFile3 = await H.invoke('exportBackupFile', {});
+    yandex.putFile(bridgePath, remoteFile3.content);
+    bres = await E.telegramBridge.now({ fetch: yandex.fetch });
+    eq(bres.status, 'conflict', 'bridge: конфликт при изменениях с двух сторон');
+    bres = await E.telegramBridge.now({ fetch: yandex.fetch, conflictChoice: 'upload' });
+    eq(bres.status, 'conflict_resolved_upload', 'bridge: конфликт разрешён выгрузкой');
+    const finalBridgeText = yandex.getFile(bridgePath).text;
+    ok(finalBridgeText.includes('Локальный конфликт'), 'bridge: upload заменил Telegram-файл локальными данными');
+    ok(!finalBridgeText.includes('Удалённый конфликт'), 'bridge: старые удалённые данные заменены');
+  }
+
   /* 6. Секретов в бандле нет */
   ok(!bundleSource.includes(TOKEN), 'токен не попал в бандл');
 
@@ -682,7 +748,7 @@ async function main() {
       true,
       'autoBackup: автовыгрузка на Яндекс Диск выполнена',
     );
-    ok(serverRequests.length === 3, 'autoBackup: 3 запроса на Яндекс Диск');
+    ok(serverRequests.length === 4, 'autoBackup: 4 запроса на Яндекс Диск (meta + upload)');
 
     // В режиме telegram задачи не обращаются к Яндекс Диску.
     await cardsLib.updateSettings({ yandex_backup_mode: 'telegram' });
@@ -718,7 +784,7 @@ async function main() {
       true,
       'autoBackup: выгрузка на Яндекс Диск работает при tg_auto_backup=false',
     );
-    eq(serverRequests.length, 3, 'autoBackup: 3 запроса на Яндекс Диск при отключённом Telegram-бэкапе');
+    eq(serverRequests.length, 4, 'autoBackup: 4 запроса на Яндекс Диск при отключённом Telegram-бэкапе');
     await cardsLib.updateSettings({ tg_auto_backup: true });
 
     // Новый независимый флаг yandex_auto_upload: все комбинации каналов.
@@ -733,7 +799,7 @@ async function main() {
       true,
       'autoBackup: оба канала — Яндекс-выгрузка ok',
     );
-    eq(serverRequests.length, 3, 'autoBackup: оба канала — 3 запроса на Яндекс Диск');
+    eq(serverRequests.length, 4, 'autoBackup: оба канала — 4 запроса на Яндекс Диск');
     let syncSettings = await store.getSettings();
     eq(syncSettings.yandex_auto_upload, true, 'settings: yandex_auto_upload=true сохранён');
     eq(syncSettings.yandex_backup_mode, 'yandex_disk', 'settings: legacy-режим yandex_disk синхронизирован');
@@ -991,6 +1057,158 @@ async function main() {
     upload507.message.includes('507') && upload507.message.includes('места'),
     'upload 507: понятное сообщение о нехватке места',
   );
+
+
+  /* 7c. Двусторонняя синхронизация syncYandexBackup (PWA/Android ↔ Telegram) */
+  {
+    const syncYandexEndpoint = (
+      await import('../tgcloud/endpoints/syncYandexBackup.js')
+    ).default;
+    kv._reset();
+    await cardsLib.updateSettings({
+      yandex_backup_token: SERVER_TOKEN,
+      yandex_auto_upload: true,
+    });
+    const bmock = makeMockYandex(SERVER_TOKEN);
+    const bridgeServerFetch = async (url, opts = {}) => {
+      const u = new URL(String(url));
+      if (u.hostname === 'downloader.disk.yandex.ru') {
+        const headers = { ...(opts.headers || {}), Authorization: 'OAuth ' + SERVER_TOKEN };
+        return bmock.fetch(url, { ...opts, headers });
+      }
+      return bmock.fetch(url, opts);
+    };
+    setMockFetch(bridgeServerFetch);
+    const bridgeFiles = bmock.files;
+    const bpath = tgSyncPath;
+
+    let sres = await syncYandexEndpoint({}, OWNER_CTX);
+    eq(sres.ok, true, 'syncYandexBackup: первый вызов ok');
+    eq(sres.action, 'uploaded', 'syncYandexBackup: нет файла → upload');
+    ok(bridgeFiles.has(bpath), 'syncYandexBackup: JSON создан на Яндекс Диске');
+    const uploaded = JSON.parse(bridgeFiles.get(bpath).text);
+    ok(Array.isArray(uploaded.cards) && !JSON.stringify(sres).includes(SERVER_TOKEN), 'syncYandexBackup: валидный JSON без токена');
+
+    sres = await syncYandexEndpoint({}, OWNER_CTX);
+    eq(sres.action, 'up_to_date', 'syncYandexBackup: после upload — up_to_date');
+    sres = await syncYandexEndpoint({}, OWNER_CTX);
+    eq(sres.action, 'up_to_date', 'syncYandexBackup: повторный up_to_date');
+
+    await cardsLib.saveCard({
+      name: 'Облачная новая',
+      owner: 'me',
+      type: 'floating_grace',
+      debt: 123,
+      grace_days: 100,
+      due_date: '2027-05-01',
+    });
+    sres = await syncYandexEndpoint({}, OWNER_CTX);
+    eq(sres.action, 'uploaded', 'syncYandexBackup: локальное изменение → upload');
+    ok(bridgeFiles.get(bpath).text.includes('Облачная новая'), 'syncYandexBackup: новое имя в файле');
+
+    // Удалённое изменение: подменяем файл валидным бэкапом от другого состояния.
+    const remoteState = await cardsLib.buildBackup();
+    remoteState.cards = [
+      { ...remoteState.cards[0], id: 999, name: 'Удалённая карта', debt: 777 },
+    ];
+    bmock.putFile(bpath, JSON.stringify(remoteState, null, 2));
+    sres = await syncYandexEndpoint({}, OWNER_CTX);
+    eq(sres.action, 'downloaded', 'syncYandexBackup: удалённое изменение → download');
+    let serverState = await cardsLib.buildState();
+    ok(serverState.cards.some((c) => c.name === 'Удалённая карта'), 'syncYandexBackup: облако получило удалённый бэкап');
+
+    // Конфликт: меняем и облако, и файл.
+    await cardsLib.saveCard({
+      name: 'Локальный конфликт TG',
+      owner: 'me',
+      type: 'floating_grace',
+      debt: 222,
+      grace_days: 100,
+      due_date: '2027-06-01',
+    });
+    const remoteConflict = await cardsLib.buildBackup();
+    remoteConflict.cards = [
+      { ...remoteConflict.cards[0], id: 1000, name: 'Удалённый конфликт TG', debt: 888 },
+    ];
+    bmock.putFile(bpath, JSON.stringify(remoteConflict, null, 2));
+    sres = await syncYandexEndpoint({}, OWNER_CTX);
+    eq(sres.status, 'conflict', 'syncYandexBackup: конфликт без выбора');
+    ok(!JSON.stringify(sres).includes(SERVER_TOKEN), 'syncYandexBackup: конфликт без токена');
+    sres = await syncYandexEndpoint({ conflictChoice: 'download' }, OWNER_CTX);
+    eq(sres.action, 'downloaded', 'syncYandexBackup: конфликт → download');
+    serverState = await cardsLib.buildState();
+    ok(serverState.cards.some((c) => c.name === 'Удалённый конфликт TG'), 'syncYandexBackup: download применил удалённую версию');
+
+    await cardsLib.saveCard({
+      name: 'Локальный upload TG',
+      owner: 'me',
+      type: 'floating_grace',
+      debt: 333,
+      grace_days: 100,
+      due_date: '2027-07-01',
+    });
+    const remoteConflict2 = await cardsLib.buildBackup();
+    remoteConflict2.cards = [
+      { ...remoteConflict2.cards[0], id: 1001, name: 'Удалённый upload TG', debt: 999 },
+    ];
+    bmock.putFile(bpath, JSON.stringify(remoteConflict2, null, 2));
+    sres = await syncYandexEndpoint({ conflictChoice: 'upload' }, OWNER_CTX);
+    eq(sres.action, 'uploaded', 'syncYandexBackup: конфликт → upload');
+    ok(bridgeFiles.get(bpath).text.includes('Локальный upload TG'), 'syncYandexBackup: upload заменил файл облаком');
+
+    // Повреждённый удалённый JSON отклоняется без изменения облака.
+    const beforeBad = await cardsLib.buildState();
+    bmock.putFile(bpath, '{bad json');
+    const badRes = await syncYandexEndpoint({}, OWNER_CTX).then(() => null, (e) => e);
+    ok(badRes && errCode(badRes) === 'YANDEX_BACKUP_INVALID', 'syncYandexBackup: битый JSON отклонён');
+    const afterBad = await cardsLib.buildState();
+    eq(afterBad.cards.length, beforeBad.cards.length, 'syncYandexBackup: битый JSON не меняет облако');
+
+    // Фоновый режим при конфликте не перезаписывает файл.
+    bmock.putFile(bpath, JSON.stringify(remoteFileBackup(), null, 2));
+    await cardsLib.saveCard({
+      name: 'Фоновый конфликт TG',
+      owner: 'me',
+      type: 'floating_grace',
+      debt: 444,
+      grace_days: 100,
+      due_date: '2027-08-01',
+    });
+    const autoConflict = await yandexBackup.maybeSyncBackupToYandex();
+    eq(autoConflict.ok, false, 'maybeSyncBackupToYandex: конфликт → ok false');
+    eq(autoConflict.code, 'SYNC_CONFLICT', 'maybeSyncBackupToYandex: код конфликта');
+    setMockFetch(null);
+  }
+
+  function remoteFileBackup() {
+    return {
+      app: 'cardminder',
+      version: 1,
+      exported_at: new Date().toISOString(),
+      cards: [
+        {
+          id: 2000,
+          name: 'Внешний фоновый',
+          owner: 'me',
+          type: 'floating_grace',
+          debt: 123,
+          grace_days: 100,
+          due_date: '2027-09-01',
+        },
+      ],
+      subscriptions: [],
+      accounts: [],
+      transactions: [],
+      settings: {},
+      owners: [
+        { key: 'me', label: 'Я' },
+        { key: 'wife', label: 'Жена' },
+        { key: 'father', label: 'Отец' },
+      ],
+      history: [],
+      savings_history: [],
+    };
+  }
 
   /* 8. Ссылка OAuth-токена Яндекс Диска и ручной приём #access_token */
   const constants = await import('../webapp/src/constants.js');

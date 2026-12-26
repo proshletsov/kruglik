@@ -5,6 +5,7 @@ import { OWNER_ID } from '../tgcloud/lib/config.js';
 import { buildState } from '../tgcloud/lib/cards.js';
 import { EndpointError, vault, sync, stateCache } from './local-sdk.js';
 import { exportBackupFile, exportIcsFile } from './exports.js';
+import { syncTelegramBridge, TELEGRAM_BRIDGE_PATH } from './telegram-bridge.js';
 
 import getState from '../tgcloud/endpoints/getState.js';
 import saveCard from '../tgcloud/endpoints/saveCard.js';
@@ -105,12 +106,18 @@ async function buildNotificationSchedule(horizonDays = 90) {
   return items;
 }
 
+const telegramBridge = {
+  path: TELEGRAM_BRIDGE_PATH,
+  now: syncTelegramBridge,
+};
+
 const backend = {
   version: '2.5.2',
   invoke,
   buildNotificationSchedule,
   vault,
   sync,
+  telegramBridge,
   stateCache,
 };
 

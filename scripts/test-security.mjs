@@ -703,9 +703,12 @@ try {
     'data-action="clear-yandex-backup-token"',
     'data-action="sync-yandex-backup-now"',
     'type="password"',
-    'Последняя выгрузка:',
+    'Последняя синхронизация:',
     'esc(lastSyncText)',
-    'syncBackupToYandex',
+    'syncYandexBackup',
+    'sync-yandex-backup-download',
+    'sync-yandex-backup-upload',
+    'telegramBridge',
     'openExternalUrl',
   ]) {
     ok(ybMainSrc.includes(marker), `UI Яндекс-бэкапа: маркер ${marker}`);
