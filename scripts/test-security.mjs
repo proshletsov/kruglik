@@ -485,6 +485,8 @@ try {
     'https://upload.disk.yandex.ru/upload-target',
     'https://uploader7.dst.yandex.net/upload/abc',
     'https://uploader12.disk.yandex.ru/upload/abc',
+    'https://uploader3.storage.yandex.net/upload-target/new?sign=1',
+    'https://uploader9.upload.yandex.ru:443/upload-target/new',
     'https://cloud-api.yandex.net/v1/disk',
   ]) {
     ok(
@@ -499,6 +501,9 @@ try {
     'https://user:pass@uploader15g.disk.yandex.net:443/upload-target/abc',
     'https://uploader15g.disk.yandex.net:443.evil.com/upload-target/abc',
     'https://evil-disk.yandex.net.attacker.com/upload-target/abc',
+    'https://yandex.net.evil.com/upload-target/abc',
+    'https://yandex.ru.evil.com/upload-target/abc',
+    'https://evil-yandex.net/upload-target/abc',
     'https://127.0.0.1:443/upload-target/abc',
     'https://evil.example/upload',
     'https://yandex.net.evil.example/upload',
@@ -1529,6 +1534,34 @@ try {
   ok(
     Boolean(ybAudit.assertYandexHttpsUrl('https://uploader15g.disk.yandex.net:443/upload-target/a')),
     'allowlist: uploader15g.disk.yandex.net с :443 разрешён',
+  );
+  ok(
+    Boolean(ybAudit.assertYandexHttpsUrl('https://uploader3.storage.yandex.net/upload-target/a')),
+    'allowlist: произвольный поддомен storage.yandex.net разрешён',
+  );
+  ok(
+    Boolean(ybAudit.assertYandexHttpsUrl('https://uploader9.upload.yandex.ru:443/upload-target/a')),
+    'allowlist: произвольный поддомен upload.yandex.ru с :443 разрешён',
+  );
+  const ybHostErr = await Promise.resolve()
+    .then(() =>
+      ybAudit.assertYandexHttpsUrl(
+        'https://yandex.net.evil.com/upload-target/secret-path?upload_token=secret-token-123',
+      ),
+    )
+    .then(() => null, (err) => err);
+  eq(errCode(ybHostErr), 'INVALID_URL', 'allowlist: поддельный yandex.net.evil.com отклонён');
+  const ybHostErrText = String((ybHostErr && (ybHostErr.description || ybHostErr.message)) || '');
+  ok(
+    ybHostErrText.includes('Яндекс Диск вернул некорректную ссылку (хост: yandex.net.evil.com)'),
+    'allowlist: текст ошибки содержит только безопасный hostname',
+  );
+  ok(
+    !ybHostErrText.includes('/upload-target') &&
+      !ybHostErrText.includes('secret-path') &&
+      !ybHostErrText.includes('upload_token') &&
+      !ybHostErrText.includes('secret-token-123'),
+    'allowlist: ошибка не раскрывает путь, query и upload_token',
   );
 
   // Папка app:/backups: 409 игнорируется; 403/507 дают понятные сообщения.

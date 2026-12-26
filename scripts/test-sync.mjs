@@ -813,6 +813,8 @@ async function main() {
     'https://uploader1.dst.yandex.net/upload-target/xyz',
     'https://uploader12.disk.yandex.ru/upload-target/abc',
     'https://upload.disk.yandex.net/upload-target/a',
+    'https://uploader3.storage.yandex.net/upload-target/new?sign=1',
+    'https://uploader9.upload.yandex.ru:443/upload-target/new',
     'https://cloud-api.yandex.net/v1/disk',
   ];
   for (const href of goodYandexHrefs) {
@@ -829,6 +831,9 @@ async function main() {
     'https://uploader15g.disk.yandex.net.evil.com/upload-target/abc',
     'https://evil-disk.yandex.net.attacker.com/upload-target/abc',
     'https://disk.yandex.net.attacker.com/upload-target/abc',
+    'https://yandex.net.evil.com/upload-target/abc',
+    'https://yandex.ru.evil.com/upload-target/abc',
+    'https://evil-yandex.net/upload-target/abc',
     'https://127.0.0.1/upload-target/abc',
     'https://[::1]/upload-target/abc',
     'https://uploader1.disk.yandex.net./upload-target/abc',
@@ -840,6 +845,18 @@ async function main() {
       .then(() => null, (err) => err);
     ok(hrefErr && errCode(hrefErr) === 'INVALID_URL', `href: отклонена небезопасная ссылка ${href}`);
   }
+  const hostErr = await Promise.resolve()
+    .then(() =>
+      yandexBackup.assertYandexHttpsUrl(
+        'https://yandex.net.evil.com/upload-target/secret-path?upload_token=secret-token-123',
+      ),
+    )
+    .then(() => null, (err) => err);
+  eq(errCode(hostErr), 'INVALID_URL', 'href: поддельный yandex.net.evil.com отклонён');
+  const hostErrText = String((hostErr && (hostErr.description || hostErr.message)) || '');
+  ok(hostErrText.includes('Яндекс Диск вернул некорректную ссылку (хост: yandex.net.evil.com)'), 'href: ошибка содержит безопасный hostname');
+  ok(!hostErrText.includes('/upload-target') && !hostErrText.includes('secret-path'), 'href: ошибка без пути и query');
+  ok(!hostErrText.includes('upload_token') && !hostErrText.includes('secret-token-123'), 'href: ошибка без upload_token и секрета');
 
   // 409 Conflict при создании app:/backups игнорируется, реальный href :443 принимается.
   const realHref = 'https://uploader15g.disk.yandex.net:443/upload-target/real?sign=xyz';

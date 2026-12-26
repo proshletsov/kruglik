@@ -95,15 +95,35 @@ export function safeErrorText(err, token) {
   return text || 'Ошибка выгрузки на Яндекс Диск';
 }
 
-// Разрешённые хосты ссылок загрузки/скачивания Яндекс Диска.
-// Включает динамические шарды uploader*.disk.yandex.net / uploader*.dst.yandex.net.
-const YANDEX_ALLOWED_EXACT_HOSTS = ['cloud-api.yandex.net'];
-const YANDEX_ALLOWED_HOST_SUFFIXES = ['disk.yandex.net', 'disk.yandex.ru', 'dst.yandex.net'];
+// Разрешённые хосты ссылок загрузки/скачивания Яндекс Диска:
+// любые поддомены yandex.net / yandex.ru по строгой границе доменной точки
+// (включая динамические шарды uploader*.disk.yandex.net, *.dst.yandex.net и т.п.).
+const YANDEX_ALLOWED_HOST_SUFFIXES = ['.yandex.net', '.yandex.ru'];
+const YANDEX_HOST_LABEL_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+function isIpAddressHost(host) {
+  return (
+    host.startsWith('[') ||
+    host.includes(':') ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+  );
+}
 
 function isAllowedYandexHost(host) {
-  if (YANDEX_ALLOWED_EXACT_HOSTS.indexOf(host) !== -1) return true;
+  if (!host || host.length > 253 || host.endsWith('.') || isIpAddressHost(host)) return false;
+  if (!YANDEX_HOST_LABEL_RE.test(host)) return false;
   return YANDEX_ALLOWED_HOST_SUFFIXES.some(
-    (suffix) => host === suffix || host.endsWith('.' + suffix),
+    (suffix) => host.length > suffix.length && host.endsWith(suffix),
+  );
+}
+
+function invalidHrefError(host) {
+  const safeHost = sanitizeTextFragment(String(host || '').toLowerCase(), 120);
+  return bad(
+    'Яндекс Диск вернул некорректную ссылку' +
+      (safeHost ? ' (хост: ' + safeHost + ')' : ''),
+    'INVALID_URL',
   );
 }
 
@@ -119,20 +139,20 @@ export function assertYandexHttpsUrl(href) {
   } catch (err) {
     throw bad('Яндекс Диск вернул некорректную ссылку', 'INVALID_URL');
   }
+  const host = url.hostname.toLowerCase();
   if (url.protocol !== 'https:') {
-    throw bad('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
+    throw invalidHrefError(host);
   }
   if (url.username || url.password) {
-    throw bad('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
+    throw invalidHrefError(host);
   }
   // new URL обычно нормализует :443 для https, но платформенный URL может
   // сохранить порт явно — разрешаем пустой порт и 443, остальные запрещаем.
   if (url.port && url.port !== '443') {
-    throw bad('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
+    throw invalidHrefError(host);
   }
-  const host = url.hostname.toLowerCase();
-  if (!host || host.endsWith('.') || !isAllowedYandexHost(host)) {
-    throw bad('Яндекс Диск вернул ссылку на посторонний домен', 'INVALID_URL');
+  if (!isAllowedYandexHost(host)) {
+    throw invalidHrefError(host);
   }
   return url.href;
 }

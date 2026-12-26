@@ -30,13 +30,43 @@ function authHeaders(token, extra) {
   };
 }
 
-const YANDEX_ALLOWED_EXACT_HOSTS = ['cloud-api.yandex.net'];
-const YANDEX_ALLOWED_HOST_SUFFIXES = ['disk.yandex.net', 'disk.yandex.ru', 'dst.yandex.net'];
+const YANDEX_ALLOWED_HOST_SUFFIXES = ['.yandex.net', '.yandex.ru'];
+const YANDEX_HOST_LABEL_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+function isIpAddressHost(host) {
+  return (
+    host.startsWith('[') ||
+    host.includes(':') ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+  );
+}
 
 function isAllowedYandexHost(host) {
-  if (YANDEX_ALLOWED_EXACT_HOSTS.indexOf(host) !== -1) return true;
+  if (!host || host.length > 253 || host.endsWith('.') || isIpAddressHost(host)) return false;
+  if (!YANDEX_HOST_LABEL_RE.test(host)) return false;
   return YANDEX_ALLOWED_HOST_SUFFIXES.some(
-    (suffix) => host === suffix || host.endsWith('.' + suffix),
+    (suffix) => host.length > suffix.length && host.endsWith(suffix),
+  );
+}
+
+function sanitizeHostForError(host) {
+  const value = String(host || '').toLowerCase();
+  let out = '';
+  for (let i = 0; i < value.length && out.length < 120; i++) {
+    const code = value.charCodeAt(i);
+    const ch = value.charAt(i);
+    if (code <= 0x1f || code === 0x7f || ch === '<' || ch === '>' || ch === ' ') continue;
+    out += ch;
+  }
+  return out.trim();
+}
+
+function invalidHrefError(host) {
+  const safeHost = sanitizeHostForError(host);
+  return new SyncError(
+    'Яндекс Диск вернул некорректную ссылку' + (safeHost ? ' (хост: ' + safeHost + ')' : ''),
+    'INVALID_URL',
   );
 }
 
@@ -48,18 +78,18 @@ function assertYandexHttpsUrl(href) {
   } catch (err) {
     throw new SyncError('Яндекс Диск вернул некорректную ссылку', 'INVALID_URL');
   }
+  const host = url.hostname.toLowerCase();
   if (url.protocol !== 'https:') {
-    throw new SyncError('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
+    throw invalidHrefError(host);
   }
   if (url.username || url.password) {
-    throw new SyncError('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
+    throw invalidHrefError(host);
   }
   if (url.port && url.port !== '443') {
-    throw new SyncError('Яндекс Диск вернул небезопасную ссылку', 'INVALID_URL');
+    throw invalidHrefError(host);
   }
-  const host = url.hostname.toLowerCase();
-  if (!host || host.endsWith('.') || !isAllowedYandexHost(host)) {
-    throw new SyncError('Яндекс Диск вернул ссылку на посторонний домен', 'INVALID_URL');
+  if (!isAllowedYandexHost(host)) {
+    throw invalidHrefError(host);
   }
   return url.href;
 }
