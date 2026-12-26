@@ -277,6 +277,7 @@ async function testBackendVault() {
   const lsMap = new Map([
     ['cardminder_local_kv_v1', legacyRaw],
     ['cardminder_state_cache_local_v2', JSON.stringify({ at: 1, data: { cards: [legacyCard] } })],
+    ['cardminder_state_cache', JSON.stringify({ at: 1, data: { cards: [legacyCard] } })],
   ]);
   const fakeLs = {
     getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
@@ -300,6 +301,7 @@ async function testBackendVault() {
   eq(legacyState.cards[0].debt, 777, 'legacy: долг');
   ok(!lsMap.has('cardminder_local_kv_v1'), 'legacy: открытый localStorage-дубль удалён');
   ok(!lsMap.has('cardminder_state_cache_local_v2'), 'legacy: открытый кэш состояния удалён');
+  ok(!lsMap.has('cardminder_state_cache'), 'legacy: облачный открытый кэш состояния удалён');
 
   // Битый сейф.
   const corruptStorage = { raw: '{broken-json' };
@@ -337,6 +339,8 @@ async function testBackendVault() {
     ['cardminder_yandex_token_v1', '{"dummy":1}'],
     ['cardminder_yandex_sync_v1', '{"path":"app:/vault.enc"}'],
     ['cardminder_state_cache_local_v2', '{"cards":[]}'],
+    ['cardminder_state_cache', '{"cards":[]}'],
+    ['cardminder_state_cache_local_v3', '{"dummy":1}'],
   ]);
   const resetApp = loadBackend(resetStorage, {
     localStorage: {
@@ -362,7 +366,9 @@ async function testBackendVault() {
   eq(resetStorage.raw, '{}', 'reset: локальное хранилище очищено');
   ok(!resetLs.has('cardminder_yandex_token_v1'), 'reset: локальный токен Яндекса удалён');
   ok(!resetLs.has('cardminder_yandex_sync_v1'), 'reset: sync-метаданные удалены');
-  ok(!resetLs.has('cardminder_state_cache_local_v2'), 'reset: кэш состояния удалён');
+  ok(!resetLs.has('cardminder_state_cache_local_v2'), 'reset: legacy-кэш состояния удалён');
+  ok(!resetLs.has('cardminder_state_cache'), 'reset: legacy-облачный кэш состояния удалён');
+  ok(!resetLs.has('cardminder_state_cache_local_v3'), 'reset: шифрованный кэш состояния удалён');
   const afterReset = await resetApp.backend
     .invoke('getState', {})
     .then(() => null)
@@ -463,9 +469,79 @@ async function testBackendVault() {
   ok(blocked && blocked.code === 'VAULT_COOLDOWN', 'cooldown: немедленная попытка отклонена с VAULT_COOLDOWN');
 }
 
+async function testStateCache() {
+  const PASS = 'test-vault-passphrase';
+  const lsMap = new Map();
+  const fakeLs = {
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  };
+  const storage = { raw: '{}' };
+  const app = loadBackend(storage, { localStorage: fakeLs });
+  eq(await app.backend.vault.status(), 'empty', 'stateCache: сейф пуст');
+  let lockedSave = null;
+  try {
+    lockedSave = await app.backend.stateCache.save({ at: Date.now(), data: { cards: [] } });
+  } catch (err) {
+    lockedSave = { ok: false, code: err.code };
+  }
+  ok(lockedSave && lockedSave.ok === false, 'M-4: stateCache.save при заблокированном сейфе отклонён');
+  eq(await app.backend.stateCache.load(), null, 'M-4: stateCache.load при заблокированном сейфе — null');
+
+  await app.backend.vault.create(PASS);
+  await app.backend.invoke('saveCard', {
+    name: 'Карта для кэша',
+    owner: 'me',
+    type: 'floating_grace',
+    debt: 3210,
+    grace_days: 100,
+    due_date: '2027-07-01',
+  });
+  lsMap.set('cardminder_state_cache_local_v2', JSON.stringify({ cards: [{ name: 'old' }] }));
+  lsMap.set('cardminder_state_cache', JSON.stringify({ cards: [{ name: 'old-cloud' }] }));
+  const saved = await app.backend.stateCache.save({
+    at: Date.now(),
+    data: { cards: [{ name: 'Секретный кэш', debt: 9876 }] },
+  });
+  ok(saved && saved.ok === true, 'M-4: stateCache.save шифрует кэш');
+  ok(lsMap.has('cardminder_state_cache_local_v3'), 'M-4: кэш хранится в отдельном ключе v3');
+  ok(!lsMap.has('cardminder_state_cache_local_v2'), 'M-4: legacy local-кэш удалён');
+  ok(!lsMap.has('cardminder_state_cache'), 'M-4: открытый cloud-кэш удалён');
+  const rawCache = lsMap.get('cardminder_state_cache_local_v3') || '';
+  const envCache = JSON.parse(rawCache);
+  eq(envCache.format, 'cardminder-vault-v1', 'M-4: кэш — зашифрованный конверт сейфа');
+  ok(
+    !rawCache.includes('Секретный кэш') &&
+      !rawCache.includes('9876') &&
+      !rawCache.includes('cardminder:cards'),
+    'M-4: в localStorage нет открытого дампа карт/сумм',
+  );
+  const loaded = await app.backend.stateCache.load();
+  ok(
+    loaded &&
+      loaded.data &&
+      loaded.data.cards &&
+      loaded.data.cards[0].name === 'Секретный кэш',
+    'M-4: stateCache.load расшифровывает кэш',
+  );
+  await app.backend.vault.lock();
+  ok(!lsMap.has('cardminder_state_cache_local_v3'), 'M-4: блокировка сейфа очищает кэш');
+  eq(await app.backend.stateCache.load(), null, 'M-4: после блокировки кэш недоступен');
+  await app.backend.vault.unlock(PASS);
+  await app.backend.stateCache.save({
+    at: Date.now(),
+    data: { cards: [{ name: 'Перед сбросом', debt: 1 }] },
+  });
+  ok(lsMap.has('cardminder_state_cache_local_v3'), 'M-4: кэш снова сохранён после разблокировки');
+  await app.backend.vault.reset();
+  ok(!lsMap.has('cardminder_state_cache_local_v3'), 'M-4: сброс сейфа очищает кэш');
+}
+
 try {
   await testCrypto();
   await testBackendVault();
+  await testStateCache();
   console.log(`ALL VAULT TESTS PASSED (${checks} assertions)`);
 } finally {
   fs.rmSync(bundlePath, { force: true });

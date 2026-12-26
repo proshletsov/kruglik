@@ -62,6 +62,14 @@ test('PWA: загрузка → сейф → карта → SW offline', async (
   // 1. Загрузка: экран создания сейфа.
   await page.goto('/', { waitUntil: 'load' });
   await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.evaluate(function () {
+    try {
+      localStorage.setItem(
+        'cardminder_state_cache',
+        JSON.stringify({ at: 1, data: { cards: [{ name: 'LEGACY_SECRET', debt: 999 }] } }),
+      );
+    } catch (e) {}
+  });
   await expect(page.locator('[data-action="vault-create"]')).toBeVisible();
 
   // 2. Создание зашифрованного сейфа.
@@ -86,6 +94,31 @@ test('PWA: загрузка → сейф → карта → SW offline', async (
   await page.fill('#card-form input[name="due_date"]', '2027-02-01');
   await page.click('#card-form button[type="submit"]');
   await expect(page.locator('body')).toContainText('Тестовая карта', { timeout: 15000 });
+  // M-4: в local/PWA кэш состояния только в зашифрованном виде, legacy-ключи удалены.
+  await expect
+    .poll(
+      function () {
+        return page.evaluate(function () {
+          return Boolean(localStorage.getItem('cardminder_state_cache_local_v3'));
+        });
+      },
+      { timeout: 10000 },
+    )
+    .toBe(true);
+  const localCacheDump = await page.evaluate(function () {
+    const all = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      all[k] = localStorage.getItem(k);
+    }
+    return all;
+  });
+  expect(localCacheDump.cardminder_state_cache).toBeUndefined();
+  expect(localCacheDump.cardminder_state_cache_local_v2).toBeUndefined();
+  expect(localCacheDump.cardminder_state_cache_local_v3 || '').toContain('cardminder-vault-v1');
+  expect(JSON.stringify(localCacheDump)).not.toContain('LEGACY_SECRET');
+  expect(localCacheDump.cardminder_state_cache_local_v3 || '').not.toContain('Тестовая карта');
+  expect(localCacheDump.cardminder_state_cache_local_v3 || '').not.toContain('5000');
 
   // Вкладка «Бэкап»: блок «Уведомления в Telegram» доступен без токенов/Chat ID.
   await openSecondary(page, 'backup');
@@ -2918,6 +2951,13 @@ test('Telegram Mini App: валидный initData → облачный режи
 
   await page.addInitScript(function (payload) {
     window.__serverlessCalls = [];
+    window.__casRetried = false;
+    try {
+      localStorage.setItem(
+        'cardminder_state_cache',
+        JSON.stringify({ at: 1, data: { cards: [{ name: 'LEGACY_SECRET', debt: 999 }] } }),
+      );
+    } catch (e) {}
     window.Telegram = {
       WebApp: {
         initData:
@@ -2951,6 +2991,15 @@ test('Telegram Mini App: валидный initData → облачный режи
           call: function (name, input, cb) {
             window.__serverlessCalls.push(name);
             if (name === 'getState') {
+              if (!window.__casRetried) {
+                window.__casRetried = true;
+                cb({
+                  message: 'Конфликт одновременных запросов',
+                  type: 'ENDPOINT_ERROR',
+                  parameters: { code: 'CAS_CONFLICT', status: 409, http_status: 409 },
+                });
+                return;
+              }
               cb(null, payload);
               return;
             }
@@ -2988,10 +3037,26 @@ test('Telegram Mini App: валидный initData → облачный режи
   await expect(page.locator('[data-action="open-payment-picker"]')).toBeVisible();
 
   // Состояние запрошено из облака через tg.Serverless.call.
+  // Первый getState получил 409 CAS_CONFLICT — фронтенд повторил запрос.
   const calls = await page.evaluate(function () {
     return window.__serverlessCalls;
   });
   expect(calls).toContain('getState');
+  expect(calls.filter(function (n) { return n === 'getState'; }).length).toBeGreaterThanOrEqual(2);
+  // M-4: в Telegram Mini App нет открытого дампа состояния в localStorage.
+  const cloudStorage = await page.evaluate(function () {
+    const all = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      all[k] = localStorage.getItem(k);
+    }
+    return all;
+  });
+  expect(cloudStorage.cardminder_state_cache).toBeUndefined();
+  expect(cloudStorage.cardminder_state_cache_local_v2).toBeUndefined();
+  expect(JSON.stringify(cloudStorage)).not.toContain('LEGACY_SECRET');
+  expect(JSON.stringify(cloudStorage)).not.toContain('Карта для карусели');
+  expect(JSON.stringify(cloudStorage)).not.toContain('100000');
 
   // Плашка «Профит от карусели» работает и в Telegram Mini App (облачный getState).
   await openSecondary(page, 'debt');

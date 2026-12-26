@@ -134,3 +134,66 @@ export function utf8Encode(text) {
   }
   return new Uint8Array(out);
 }
+
+/** Декодирует UTF-8 байты в строку без глобального TextDecoder. */
+export function utf8Decode(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  let out = '';
+  let i = 0;
+  while (i < data.length) {
+    const b0 = data[i++];
+    if (b0 < 0x80) {
+      out += String.fromCharCode(b0);
+      continue;
+    }
+    let code = 0xfffd;
+    let needed = 0;
+    let min = 0;
+    if ((b0 & 0xe0) === 0xc0) {
+      code = b0 & 0x1f;
+      needed = 1;
+      min = 0x80;
+    } else if ((b0 & 0xf0) === 0xe0) {
+      code = b0 & 0x0f;
+      needed = 2;
+      min = 0x800;
+    } else if ((b0 & 0xf8) === 0xf0) {
+      code = b0 & 0x07;
+      needed = 3;
+      min = 0x10000;
+    } else {
+      out += '\ufffd';
+      continue;
+    }
+    let valid = true;
+    for (let j = 0; j < needed; j++) {
+      if (i >= data.length) {
+        valid = false;
+        break;
+      }
+      const next = data[i++];
+      if ((next & 0xc0) !== 0x80) {
+        valid = false;
+        i--;
+        break;
+      }
+      code = (code << 6) | (next & 0x3f);
+    }
+    if (
+      !valid ||
+      code < min ||
+      code > 0x10ffff ||
+      (code >= 0xd800 && code <= 0xdfff)
+    ) {
+      out += '\ufffd';
+      continue;
+    }
+    if (code <= 0xffff) {
+      out += String.fromCharCode(code);
+    } else {
+      const c = code - 0x10000;
+      out += String.fromCharCode(0xd800 + (c >> 10), 0xdc00 + (c & 0x3ff));
+    }
+  }
+  return out;
+}

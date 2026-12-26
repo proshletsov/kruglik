@@ -18,7 +18,7 @@ export const MAX_KV_VALUE_BYTES = 60 * 1024;
 export const MAX_KV_VALUE_KB = Math.round(MAX_KV_VALUE_BYTES / 1024);
 export const KV_WARN_RATIO = 0.85;
 export const KV_WARN_THRESHOLD_BYTES = Math.floor(MAX_KV_VALUE_BYTES * KV_WARN_RATIO);
-export const CAS_MAX_ATTEMPTS = 20;
+export const CAS_MAX_ATTEMPTS = 30;
 
 const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
 

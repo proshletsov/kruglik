@@ -2505,8 +2505,12 @@ try {
   eq(Math.round(parSum * 100) / 100, 2000, 'H-1: сумма 20 операций не потерялась');
   const originalCAS = kv.compareAndSwap;
   let casConflictErr = null;
+  let casConflictAttempts = 0;
   try {
-    kv.compareAndSwap = async () => ({ ok: false, value: { blocker: true } });
+    kv.compareAndSwap = async () => {
+      casConflictAttempts++;
+      return { ok: false, value: { blocker: true } };
+    };
     casConflictErr = await store
       .mutateKey('test:cas-conflict', () => ({ next: { v: 1 }, result: null }))
       .then(() => null, (e) => e);
@@ -2514,6 +2518,8 @@ try {
     kv.compareAndSwap = originalCAS;
   }
   eq(errCode(casConflictErr), 'CAS_CONFLICT', 'H-1: исчерпание CAS даёт код CAS_CONFLICT');
+  eq(store.CAS_MAX_ATTEMPTS, 30, 'CAS: лимит попыток увеличен до 30');
+  eq(casConflictAttempts, 30, 'H-1: исчерпание CAS делает ровно 30 попыток');
   eq(
     casConflictErr && casConflictErr.parameters && casConflictErr.parameters.status,
     409,
@@ -2696,6 +2702,369 @@ try {
       typeof warningMeta.message === 'string' &&
       warningMeta.message.includes('Месяц почти заполнен'),
     'H-3: предупреждение содержит порог, лимит и понятный текст',
+  );
+
+  /* Регрессии аудита 2026-12-27: M-2, M-4, M-5, L-1..L-6, CAS=30, M-1 normalize */
+  const httpLib = await import('../tgcloud/lib/http.js');
+
+  // M-1: buildState предупреждает о нормализации невалидных дат/NaN-полей.
+  kv._reset();
+  await cardsLib.buildState();
+  const rawCardsForNormalize = await kv.get('cardminder:cards');
+  const badNormalizeCard = {
+    id: 9901,
+    owner: 'me',
+    name: 'Bad normalized fields',
+    type: 'floating_grace',
+    debt: Number.NaN,
+    credit_limit: Number.NaN,
+    grace_days: 100,
+    due_date: '2026-13-45',
+    last_spend_date: 'not-a-date',
+  };
+  await kv.set('cardminder:cards', [...rawCardsForNormalize, badNormalizeCard]);
+  let normalizedState = null;
+  let normalizedErr = null;
+  try {
+    normalizedState = await cardsLib.buildState();
+  } catch (err) {
+    normalizedErr = err;
+  }
+  ok(!normalizedErr, 'M-1: buildState не падает на карте с NaN/невалидными датами');
+  const normWarning =
+    normalizedState &&
+    normalizedState.warnings.find(
+      (w) => w.code === 'CARD_FIELDS_NORMALIZED' && w.card_id === 9901,
+    );
+  ok(normWarning, 'M-1: warning CARD_FIELDS_NORMALIZED для карты 9901');
+  ok(
+    normWarning &&
+      Array.isArray(normWarning.fields) &&
+      normWarning.fields.includes('due_date') &&
+      normWarning.fields.includes('last_spend_date') &&
+      normWarning.fields.includes('debt') &&
+      normWarning.fields.includes('credit_limit'),
+    'M-1: warning перечисляет нормализованные даты и NaN-поля',
+  );
+  const fixedNormalizedCard =
+    normalizedState && normalizedState.cards.find((c) => c.id === 9901);
+  ok(
+    fixedNormalizedCard &&
+      fixedNormalizedCard.debt === 0 &&
+      fixedNormalizedCard.credit_limit === 0 &&
+      fixedNormalizedCard.due_date_effective === null,
+    'M-1: карта нормализована (долг 0, дата сброшена)',
+  );
+
+  // M-2: таймауты fetch (AbortController + fallback Promise.race).
+  let abortFired = false;
+  const abortFetch = (url, opts) =>
+    new Promise((_, reject) => {
+      if (opts && opts.signal) {
+        opts.signal.addEventListener('abort', () => {
+          abortFired = true;
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        });
+      }
+    });
+  const abortReceiptErr = await receipts
+    .buildProverkachekaRequest(TEST_QR, 'timeout-token', abortFetch, { timeoutMs: 25 })
+    .then(() => null, (err) => err);
+  ok(
+    abortReceiptErr && abortReceiptErr.code === 'FETCH_TIMEOUT',
+    'M-2: proverkacheka timeout возвращает FETCH_TIMEOUT',
+  );
+  ok(abortFired, 'M-2: proverkacheka timeout вызывает AbortController.abort()');
+
+  const savedAbortController = globalThis.AbortController;
+  try {
+    globalThis.AbortController = undefined;
+    const delayedFetch = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      return { ok: true, status: 200, text: async () => '{}' };
+    };
+    const fallbackStart = Date.now();
+    const fallbackReceiptErr = await receipts
+      .buildProverkachekaRequest(TEST_QR, 'timeout-token', delayedFetch, { timeoutMs: 25 })
+      .then(() => null, (err) => err);
+    ok(
+      fallbackReceiptErr && fallbackReceiptErr.code === 'FETCH_TIMEOUT',
+      'M-2: Promise.race fallback без AbortController возвращает FETCH_TIMEOUT',
+    );
+    ok(Date.now() - fallbackStart < 1000, 'M-2: Promise.race fallback срабатывает быстро');
+    const slowYandexFetch = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      return { ok: true, status: 200, text: async () => '{}' };
+    };
+    const yandexFallbackErr = await yandexBackup
+      .uploadBackupToYandex('timeout-token', '{"cards":[]}', slowYandexFetch, {
+        timeoutMs: 25,
+      })
+      .then(() => null, (err) => err);
+    eq(
+      errCode(yandexFallbackErr),
+      'TIMEOUT',
+      'M-2: yandex upload timeout без AbortController → TIMEOUT',
+    );
+  } finally {
+    globalThis.AbortController = savedAbortController;
+  }
+  const slowYandexAbortErr = await yandexBackup
+    .uploadBackupToYandex('timeout-token', '{"cards":[]}', abortFetch, { timeoutMs: 25 })
+    .then(() => null, (err) => err);
+  eq(errCode(slowYandexAbortErr), 'TIMEOUT', 'M-2: yandex upload timeout → TIMEOUT');
+
+  // L-6: потоковое чтение с лимитом (Content-Length и чанки).
+  function makeStreamResponse(chunks, opts = {}) {
+    const state = { pulled: 0, cancelled: false, bodyCancelled: false };
+    const body = {
+      getReader() {
+        return {
+          async read() {
+            if (state.pulled >= chunks.length) return { done: true };
+            const value = chunks[state.pulled++];
+            return { done: false, value };
+          },
+          async cancel() {
+            state.cancelled = true;
+          },
+          releaseLock() {},
+        };
+      },
+      async cancel() {
+        state.bodyCancelled = true;
+      },
+    };
+    return {
+      response: {
+        ok: true,
+        status: 200,
+        headers: {
+          get(name) {
+            if (String(name).toLowerCase() === 'content-length') {
+              return opts.contentLength != null ? String(opts.contentLength) : null;
+            }
+            return null;
+          },
+        },
+        body,
+        text() {
+          throw new Error('text() не должен читаться до проверки лимита');
+        },
+      },
+      state,
+    };
+  }
+  const streamLimited = makeStreamResponse([
+    new Uint8Array(20),
+    new Uint8Array(20),
+    new Uint8Array(20),
+  ]);
+  const streamRead = await httpLib.readResponseTextLimited(streamLimited.response, 30);
+  ok(streamRead.tooLarge, 'L-6: потоковый ответ > лимита помечен tooLarge');
+  ok(streamLimited.state.cancelled, 'L-6: чтение потока отменено (cancel) при превышении');
+  eq(streamLimited.state.pulled, 2, 'L-6: третий чанк уже не читался после превышения');
+
+  const contentLengthLimited = makeStreamResponse([new Uint8Array(10)], {
+    contentLength: 1000,
+  });
+  const headerRead = await httpLib.readResponseTextLimited(contentLengthLimited.response, 50);
+  ok(headerRead.tooLarge, 'L-6: Content-Length > лимита сразу даёт tooLarge');
+  eq(contentLengthLimited.state.pulled, 0, 'L-6: при большом Content-Length поток не читается');
+  ok(
+    contentLengthLimited.state.bodyCancelled || contentLengthLimited.state.cancelled,
+    'L-6: тело ответа отменяется при Content-Length > лимита',
+  );
+
+  const endpointStream = makeStreamResponse([
+    new Uint8Array(2000),
+    new Uint8Array(receipts.MAX_RECEIPT_API_RESPONSE_BYTES),
+    new Uint8Array(10),
+  ]);
+  setMockFetch(async () => endpointStream.response);
+  await cardsLib.updateSettings({ receipt_api_token: 'stream-test-token' });
+  await rejectsCode(
+    () => fetchReceiptDetails({ qr_raw: TEST_QR }, OWNER_CTX),
+    'RECEIPT_API_TOO_LARGE',
+    'L-6: fetchReceiptDetails обрывает потоковый ответ > лимита',
+  );
+  ok(endpointStream.state.cancelled, 'L-6: fetchReceiptDetails отменил поток при лимите');
+  ok(endpointStream.state.pulled <= 2, 'L-6: fetchReceiptDetails не вычитал поток целиком');
+  setMockFetch(null);
+  await cardsLib.updateSettings({ receipt_api_token: '' });
+
+  // M-4: состояние не хранится открыто в localStorage; локальный кэш шифруется.
+  const mainSource = read('webapp/src/main.js');
+  ok(
+    !mainSource.includes('stateCacheKey') &&
+      !/localStorage\.setItem\(\s*['"]cardminder_state_cache/.test(mainSource),
+    'M-4: main.js не пишет открытый дамп состояния в localStorage',
+  );
+  ok(
+    mainSource.includes('clearLegacyStateCache') &&
+      mainSource.includes('stateCache') &&
+      mainSource.includes('isCasConflictError'),
+    'M-4/CAS: main.js использует шифрованный stateCache и retry CAS_CONFLICT',
+  );
+  const localSdkSource = read('standalone/local-sdk.js');
+  ok(
+    localSdkSource.includes('cardminder_state_cache_local_v3') &&
+      localSdkSource.includes('export const stateCache') &&
+      localSdkSource.includes('encryptWithKey') &&
+      read('standalone/local-backend-entry.js').includes('stateCache'),
+    'M-4: локальный кэш состояния шифруется и доступен через backend.stateCache',
+  );
+  ok(
+    /APP_MODE = 'local';\s*\n\s*clearLegacyStateCache\(\);/.test(mainSource),
+    'M-4: при переходе в локальный режим legacy-кэш очищается',
+  );
+
+  // L-2: Service Worker снимает только собственный scope/URL.
+  const ownReg = {
+    scope: 'https://proshletsov.github.io/kruglik/',
+    active: { scriptURL: 'https://proshletsov.github.io/kruglik/sw.js' },
+    unregistered: false,
+    unregister() {
+      this.unregistered = true;
+      return Promise.resolve(true);
+    },
+  };
+  const foreignReg = {
+    scope: 'https://proshletsov.github.io/other/',
+    active: { scriptURL: 'https://proshletsov.github.io/other/sw.js' },
+    unregistered: false,
+    unregister() {
+      this.unregistered = true;
+      return Promise.resolve(true);
+    },
+  };
+  const rootReg = {
+    scope: 'https://proshletsov.github.io/',
+    active: { scriptURL: 'https://proshletsov.github.io/other-root-sw.js' },
+    unregistered: false,
+    unregister() {
+      this.unregistered = true;
+      return Promise.resolve(true);
+    },
+  };
+  const swSandbox = {
+    window: {
+      Telegram: { WebApp: { platform: 'tdesktop' } },
+      location: {
+        href: 'https://proshletsov.github.io/kruglik/index.html',
+        hash: '',
+        search: '',
+      },
+      addEventListener() {},
+      locationAssign() {},
+    },
+    navigator: {
+      serviceWorker: {
+        getRegistrations: async () => [ownReg, foreignReg, rootReg],
+        addEventListener() {},
+        controller: null,
+      },
+    },
+    document: {
+      readyState: 'complete',
+      addEventListener() {},
+      visibilityState: 'visible',
+    },
+    URL,
+    Promise,
+    console,
+  };
+  vm.runInNewContext(read('webapp/pwa-register.js'), swSandbox);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  ok(ownReg.unregistered, 'L-2: pwa-register снимает свой SW по scope');
+  ok(!foreignReg.unregistered, 'L-2: чужой SW /other/ не снимается');
+  ok(!rootReg.unregistered, 'L-2: чужой SW корня origin не снимается');
+  ok(
+    mainSource.includes('isOwnServiceWorkerRegistration') &&
+      mainSource.includes('.filter(isOwnServiceWorkerRegistration)'),
+    'L-2: main.js тоже снимает только собственный SW',
+  );
+
+  // L-3/L-4/L-5/M-5: AndroidManifest, WebView/CSP APK, подпись, уведомления.
+  const manifestSource = read('android/AndroidManifest.xml');
+  ok(
+    manifestSource.includes(
+      '<uses-feature android:name="android.hardware.camera" android:required="false" />',
+    ) &&
+      manifestSource.includes(
+        '<uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />',
+      ),
+    'L-3: AndroidManifest объявляет камеру/автофокус необязательными',
+  );
+  const mainJavaSource = read('android/java/com/cardminder/app/MainActivity.java');
+  const bridgeJavaSource = read('android/java/com/cardminder/app/WebBridge.java');
+  ok(
+    mainJavaSource.includes('isTrustedWebViewUrl') &&
+      mainJavaSource.includes('setJavaScriptCanOpenWindowsAutomatically(false)') &&
+      mainJavaSource.includes('setSupportMultipleWindows(false)') &&
+      mainJavaSource.includes('setGeolocationEnabled(false)'),
+    'L-4: MainActivity проверяет origin WebView и закрывает лишние настройки',
+  );
+  ok(
+    bridgeJavaSource.includes('ALLOWED_EXTERNAL_HOSTS') &&
+      bridgeJavaSource.includes('oauth.yandex.ru') &&
+      bridgeJavaSource.includes('pay.cloudtips.ru') &&
+      bridgeJavaSource.includes('proshletsov.github.io') &&
+      bridgeJavaSource.includes('isTrustedPage()') &&
+      bridgeJavaSource.includes('activity.isTrustedWebViewUrl()') &&
+      bridgeJavaSource.includes('uri.getUserInfo() != null'),
+    'L-4: WebBridge ограничивает внешние URL allowlist и проверяет origin страницы',
+  );
+  const cspApk = finalizeHtmlCsp(read('webapp/index.html'), {
+    connectUrls: [],
+    noTelegram: true,
+  });
+  ok(
+    !/script-src[^;]*https:\/\/telegram\.org/.test(cspApk),
+    'L-4: CSP APK не разрешает script-src https://telegram.org',
+  );
+  ok(
+    /script-src[^;]*'sha256-/.test(cspApk),
+    'L-4: CSP APK сохраняет sha256-хэши inline-скриптов',
+  );
+  ok(
+    read('scripts/build-apk.sh').includes('--no-telegram'),
+    'L-4: build-apk.sh собирает APK с CSP без telegram.org',
+  );
+  const releaseWorkflow = read('.github/workflows/release-apk.yml');
+  const buildApkScript = read('scripts/build-apk.sh');
+  ok(
+    releaseWorkflow.includes('dry_run') &&
+      releaseWorkflow.includes('exit 1') &&
+      releaseWorkflow.includes('ALLOW_GENERATE_APK_KEY') &&
+      !releaseWorkflow.includes('APK будет подписан новым ключом'),
+    'L-5: workflow не подписывает APK новым ключом без явного dry_run',
+  );
+  ok(
+    buildApkScript.includes('ALLOW_GENERATE_APK_KEY') &&
+      buildApkScript.includes('Verified using v3 scheme') &&
+      buildApkScript.includes('Небезопасная автогенерация ключа отключена'),
+    'L-5: build-apk.sh запрещает неявную генерацию ключа и проверяет v3-подпись',
+  );
+  const notifJavaSource = read(
+    'android/java/com/cardminder/app/LocalNotificationScheduler.java',
+  );
+  ok(
+    notifJavaSource.includes('NEUTRAL_TEXT') &&
+      notifJavaSource.includes('Круглик: проверьте график платежей') &&
+      notifJavaSource.includes('Notification.VISIBILITY_PRIVATE') &&
+      notifJavaSource.includes('setPublicVersion') &&
+      notifJavaSource.includes('setContentTitle(NEUTRAL_TITLE)'),
+    'M-5: Android-уведомления нейтральные, PRIVATE с публичной версией',
+  );
+  const localEntrySource = read('standalone/local-backend-entry.js');
+  ok(
+    localEntrySource.includes("body: 'Круглик: проверьте график платежей'") &&
+      !/ev\.card_name|formatCurrencyAmount/.test(localEntrySource.slice(
+        localEntrySource.indexOf('async function buildNotificationSchedule'),
+        localEntrySource.indexOf('const backend = {'),
+      )),
+    'M-5: local-backend-entry не кладёт карты/суммы в текст уведомлений',
   );
 
   console.log(`ALL SECURITY TESTS PASSED (${checks} assertions)`);

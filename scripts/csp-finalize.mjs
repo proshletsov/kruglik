@@ -27,6 +27,14 @@ export function finalizeHtmlCsp(html, options = {}) {
   }
   const extraConnect = Array.from(origins).join(' ');
   out = out.replace(/\s*__CSP_CONNECT_EXTRA__/g, extraConnect ? ' ' + extraConnect : '');
+  if (options.noTelegram === true) {
+    // APK не загружает telegram-web-app.js (WebView без Telegram), поэтому
+    // внешний script-src https://telegram.org в APK не нужен.
+    out = out.replace(
+      /(script-src\b[^;]*?)\s*https:\/\/telegram\.org(?=\s|'|;)/g,
+      '$1',
+    );
+  }
 
   const hashes = [];
   out = out.replace(/<script(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi, (match, body) => {
@@ -51,19 +59,27 @@ if (isMain) {
   const args = process.argv.slice(2);
   let htmlPath = '';
   let connectUrl = '';
+  let noTelegram = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--connect-url') {
       connectUrl = args[i + 1] || '';
       i++;
+    } else if (args[i] === '--no-telegram') {
+      noTelegram = true;
     } else if (!htmlPath) {
       htmlPath = args[i];
     }
   }
   if (!htmlPath) {
-    console.error('Использование: node scripts/csp-finalize.mjs <index.html> [--connect-url URL]');
+    console.error(
+      'Использование: node scripts/csp-finalize.mjs <index.html> [--connect-url URL] [--no-telegram]',
+    );
     process.exit(1);
   }
   const full = path.resolve(htmlPath);
   const html = fs.readFileSync(full, 'utf8');
-  fs.writeFileSync(full, finalizeHtmlCsp(html, { connectUrls: [connectUrl] }));
+  fs.writeFileSync(
+    full,
+    finalizeHtmlCsp(html, { connectUrls: [connectUrl], noTelegram }),
+  );
 }

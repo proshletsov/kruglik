@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 
 register('./mock-loader.mjs', import.meta.url);
 
-const { kv } = await import('./mock-sdk.mjs');
+const { kv, sentMessages } = await import('./mock-sdk.mjs');
 const cardsLib = await import('../tgcloud/lib/cards.js');
+const notify = await import('../tgcloud/lib/notify.js');
 const { buildIcs, filterIcsEvents } = await import('../tgcloud/lib/ics.js');
 const { REMINDER_TEXT, buildNeutralReminders } = await import('../webapp/src/reminders.js');
 const {
@@ -894,6 +895,72 @@ try {
     subRubAmount.id,
     'cash gap: id очищенной валютной подписки в unconverted',
   );
+
+  /* 8. L-1: подписки в серверном дайджесте notify.js */
+  kv._reset();
+  await cardsLib.saveSubscription({
+    name: 'Подписка за 2 дня',
+    amount: 300,
+    currency: 'RUB',
+    period: 'monthly',
+    next_date: '2026-12-24',
+    owner: 'me',
+  });
+  await cardsLib.saveSubscription({
+    name: 'USD за 1 день',
+    amount: 10,
+    currency: 'USD',
+    exchange_rate: 90,
+    period: 'monthly',
+    next_date: '2026-12-23',
+    owner: 'me',
+  });
+  await cardsLib.saveSubscription({
+    name: 'EUR сегодня',
+    amount: 5,
+    currency: 'EUR',
+    rub_amount: 500,
+    period: 'monthly',
+    next_date: '2026-12-22',
+    owner: 'me',
+  });
+  await cardsLib.saveSubscription({
+    name: 'Пауза не должна прийти',
+    amount: 999,
+    currency: 'RUB',
+    period: 'monthly',
+    next_date: '2026-12-24',
+    paused: true,
+    owner: 'me',
+  });
+  await cardsLib.saveSubscription({
+    name: 'Далёкая не должна прийти',
+    amount: 888,
+    currency: 'RUB',
+    period: 'monthly',
+    next_date: '2026-12-30',
+    owner: 'me',
+  });
+  sentMessages.length = 0;
+  const digestStats = await notify.runDailyNotifications();
+  eq(digestStats.subscription, 3, 'L-1: в дайджест попали 3 активные подписки за 2/1/0 дней');
+  const digestText = sentMessages.map((m) => String(m.text || '')).join('\n');
+  ok(digestText.includes('Подписка за 2 дня'), 'L-1: подписка за 2 дня в дайджесте');
+  ok(digestText.includes('USD за 1 день'), 'L-1: подписка за 1 день в дайджесте');
+  ok(digestText.includes('EUR сегодня'), 'L-1: подписка на сегодня в дайджесте');
+  ok(digestText.includes('$10') && digestText.includes('900 ₽'), 'L-1: сумма USD и рублёвый эквивалент');
+  ok(digestText.includes('€5') && digestText.includes('500 ₽'), 'L-1: сумма EUR и rub_amount');
+  ok(digestText.includes('Списание сегодня') && digestText.includes('Списание завтра'), 'L-1: понятные сроки списания');
+  ok(!digestText.includes('Пауза не должна прийти'), 'L-1: paused-подписка не попадает в дайджест');
+  ok(!digestText.includes('Далёкая не должна прийти'), 'L-1: далёкая подписка не попадает в дайджест');
+  const directSubText = notify.buildSubscriptionReminderText({
+    name: 'Без курса',
+    amount: 7,
+    currency: 'USD',
+    next_date: '2026-12-24',
+    days_left: 1,
+  });
+  ok(directSubText.includes('Рублёвый эквивалент не указан'), 'L-1: валютная подписка без курса явно помечена');
 
   console.log(`ALL SUBSCRIPTION TESTS PASSED (${checks} assertions)`);
 } finally {

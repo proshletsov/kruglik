@@ -1575,6 +1575,134 @@ export function buildNotificationTimeline(cards, today, horizonDays = 90, settin
 
 /* ---------------- Состояние для Mini App ---------------- */
 
+const CARD_STATE_DATE_FIELDS = [
+  'due_date',
+  'next_due_date',
+  'last_statement_date',
+  'last_spend_date',
+];
+const CARD_STATE_NUMERIC_FIELDS = {
+  debt: 0,
+  credit_limit: 0,
+  statement_amount: 0,
+  current_amount: 0,
+  grace_days: 100,
+  grace_start_day: 1,
+  statement_day: 1,
+  due_day: 1,
+  offset_days: 1,
+  min_payment_percent: 5,
+  min_payment_min: 0,
+  min_payment_day: 0,
+  min_payment_reminder_day: 27,
+  grace_cycles: 1,
+  grace_extension_days: 0,
+  grace_extension_cost: 0,
+  default_days: 6,
+  off_schedule_amount: 0,
+};
+
+/**
+ * Нормализует даты/NaN в записи карты перед buildState и возвращает список
+ * исправленных полей, чтобы UI/владелец видели предупреждение, даже если
+ * запись не была отброшена целиком.
+ */
+function normalizeCardStateRecord(rawCard) {
+  const source = rawCard && typeof rawCard === 'object' && !Array.isArray(rawCard) ? rawCard : {};
+  let card;
+  try {
+    card = JSON.parse(JSON.stringify(source));
+  } catch (err) {
+    card = { ...source };
+  }
+  const issues = [];
+  for (const key of CARD_STATE_DATE_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+    const value = source[key];
+    if (value === null || value === undefined || value === '') {
+      if (value !== null && value !== undefined) {
+        card[key] = null;
+        issues.push(key);
+      }
+      continue;
+    }
+    if (!isValidDateOnly(value)) {
+      card[key] = null;
+      issues.push(key);
+    }
+  }
+  for (const [key, fallback] of Object.entries(CARD_STATE_NUMERIC_FIELDS)) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+    const value = source[key];
+    if (value === undefined) continue;
+    if (value === null || value === '') {
+      if (key === 'debt' || key === 'credit_limit') {
+        card[key] = fallback;
+        issues.push(key);
+      } else {
+        // null/пустое значение у необязательных числовых полей — нормальное
+        // состояние (например, min_payment_percent или grace_extension_cost).
+        card[key] = null;
+      }
+      continue;
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) continue;
+    if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
+      card[key] = Number(value);
+      continue;
+    }
+    card[key] = fallback;
+    issues.push(key);
+  }
+  for (const key of ['tranches', 'schedule']) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+    const value = source[key];
+    if (value === null || value === undefined) continue;
+    if (!Array.isArray(value)) {
+      card[key] = [];
+      issues.push(key);
+      continue;
+    }
+    const clean = [];
+    let changed = false;
+    for (const item of value) {
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        Array.isArray(item) ||
+        !isValidDateOnly(item.date) ||
+        !Number.isFinite(Number(item.amount)) ||
+        Number(item.amount) < 0
+      ) {
+        changed = true;
+        continue;
+      }
+      clean.push({ ...item, amount: round2(item.amount) });
+      if (typeof item.amount !== 'number' || !Number.isFinite(item.amount)) changed = true;
+    }
+    if (changed) {
+      card[key] = clean.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      issues.push(key);
+    }
+  }
+  if (source.cash_allowance && typeof source.cash_allowance === 'object' && !Array.isArray(source.cash_allowance)) {
+    for (const key of ['monthly_limit', 'first_month_limit']) {
+      if (!Object.prototype.hasOwnProperty.call(source.cash_allowance, key)) continue;
+      const value = source.cash_allowance[key];
+      if (value === null || value === undefined || value === '') continue;
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        const cfg = card.cash_allowance && typeof card.cash_allowance === 'object'
+          ? { ...card.cash_allowance }
+          : {};
+        cfg[key] = 0;
+        card.cash_allowance = cfg;
+        issues.push('cash_allowance.' + key);
+      }
+    }
+  }
+  return { card, issues: Array.from(new Set(issues)) };
+}
+
 export async function buildState() {
   // ensureSeeded первым: он же чинит повреждённые записи и отдаёт warnings.
   const seeded = await ensureSeeded();
@@ -1609,11 +1737,28 @@ export async function buildState() {
       if (!card || typeof card !== 'object' || Array.isArray(card)) {
         throw new Error('CARD_INVALID');
       }
-      const enrichedCard = enrichCard(card, today);
+      const normalized = normalizeCardStateRecord(card);
+      const normalizedCard = normalized.card;
+      if (normalized.issues.length) {
+        const cardId = Number.isFinite(Number(normalizedCard.id))
+          ? Number(normalizedCard.id)
+          : null;
+        warnings.push({
+          code: 'CARD_FIELDS_NORMALIZED',
+          card_id: cardId,
+          fields: normalized.issues,
+          message: 'Некорректные даты или числовые поля карты нормализованы',
+        });
+        console.warn('buildState: поля карты нормализованы', {
+          card_id: cardId,
+          fields: normalized.issues,
+        });
+      }
+      const enrichedCard = enrichCard(normalizedCard, today);
       if (!enrichedCard || typeof enrichedCard !== 'object') {
         throw new Error('CARD_ENRICH_FAILED');
       }
-      safeCards.push(card);
+      safeCards.push(normalizedCard);
       enrichedCards.push(enrichedCard);
     } catch (err) {
       const cardId =

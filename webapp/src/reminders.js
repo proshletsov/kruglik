@@ -7,6 +7,57 @@ import { getInitData } from './telegram.js';
 export const TG_NOTIFY_KEY = 'cardminder_tg_notify';
 export const REMINDER_TEXT = 'Круглик: приближается плановая дата платежа';
 export const REMINDER_ENDPOINT_FALLBACK = './api/reminders';
+export const REMINDER_FETCH_TIMEOUT_MS = 12000;
+
+async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
+  const limit =
+    Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? Math.round(Number(timeoutMs))
+      : REMINDER_FETCH_TIMEOUT_MS;
+  const options = init && typeof init === 'object' ? { ...init } : {};
+  let controller = null;
+  if (typeof AbortController === 'function') {
+    try {
+      controller = new AbortController();
+      options.signal = controller.signal;
+    } catch (err) {
+      controller = null;
+    }
+  }
+  const request = Promise.resolve().then(function () {
+    return fetchImpl(url, options);
+  });
+  if (typeof setTimeout !== 'function') return request;
+  let timedOut = false;
+  let timer = null;
+  const timeout = new Promise(function (_, reject) {
+    timer = setTimeout(function () {
+      timedOut = true;
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (err) {
+          /* ignore */
+        }
+      }
+      const err = new Error('Сервис уведомлений не ответил вовремя');
+      err.code = 'FETCH_TIMEOUT';
+      reject(err);
+    }, limit);
+  });
+  try {
+    return await Promise.race([request, timeout]);
+  } catch (err) {
+    if (timedOut) {
+      const timeoutErr = new Error('Сервис уведомлений не ответил вовремя');
+      timeoutErr.code = 'FETCH_TIMEOUT';
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+  }
+}
 
 export function getNotifyPref() {
   try {
@@ -150,14 +201,19 @@ export async function postReminders(payload, options = {}) {
   }
   if (!fetchImpl) throw new Error('fetch недоступен');
   // Content-Type: text/plain — simple request без preflight OPTIONS.
-  const res = await fetchImpl(endpoint, {
-    method: 'POST',
-    mode: 'cors',
-    credentials: 'omit',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-    body: JSON.stringify(payload || {}),
-  });
+  const res = await fetchWithTimeout(
+    fetchImpl,
+    endpoint,
+    {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify(payload || {}),
+    },
+    options.timeoutMs,
+  );
   if (!res || !res.ok) {
     throw new Error('HTTP ' + (res ? res.status : '0'));
   }

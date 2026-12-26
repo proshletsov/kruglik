@@ -44,6 +44,10 @@ const IDB_NAME = 'cardminder-pwa';
 const IDB_STORE = 'kv';
 const IDB_RECORD_KEY = 'local_kv_v1';
 const LEGACY_STATE_CACHE_KEY = 'cardminder_state_cache_local_v2';
+const LEGACY_CLOUD_STATE_CACHE_KEY = 'cardminder_state_cache';
+const STATE_CACHE_KEY = 'cardminder_state_cache_local_v3';
+const STATE_CACHE_MAX_BYTES = 2 * 1024 * 1024;
+const STATE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const YANDEX_TOKEN_KEY = 'cardminder_yandex_token_v1';
 const YANDEX_META_KEY = 'cardminder_yandex_sync_v1';
 const VAULT_FAIL_KEY = 'cardminder_vault_fail_v1';
@@ -271,10 +275,17 @@ function cleanupPlaintextArtifacts(mode) {
         localStorage.removeItem(LOCAL_STORAGE_KEY);
       }
       localStorage.removeItem(LEGACY_STATE_CACHE_KEY);
+      localStorage.removeItem(LEGACY_CLOUD_STATE_CACHE_KEY);
     }
   } catch (err) {
     /* noop */
   }
+}
+
+function clearStateCacheStorage() {
+  lsRemove(STATE_CACHE_KEY);
+  lsRemove(LEGACY_STATE_CACHE_KEY);
+  lsRemove(LEGACY_CLOUD_STATE_CACHE_KEY);
 }
 
 function ensureLoaded() {
@@ -461,6 +472,7 @@ async function lockVault() {
   mem = null;
   loadPromise = null;
   writeChain = Promise.resolve();
+  clearStateCacheStorage();
   return { ok: true };
 }
 
@@ -501,6 +513,7 @@ async function changePassphrase(oldPassphrase, newPassphrase) {
     /* noop */
   }
   await reencryptLocalToken(tokenPlain, newKey, newSalt, iterations);
+  clearStateCacheStorage();
   if (unlocked) {
     vaultKey = newKey;
     vaultRawKey = newRawKey;
@@ -528,7 +541,7 @@ async function resetVault() {
   cleanupPlaintextArtifacts(mode);
   lsRemove(YANDEX_TOKEN_KEY);
   lsRemove(YANDEX_META_KEY);
-  lsRemove(LEGACY_STATE_CACHE_KEY);
+  clearStateCacheStorage();
   clearVaultFail();
   pendingNewDevice = null;
   unlocked = false;
@@ -618,6 +631,7 @@ async function importEncryptedVault(rawInput) {
   );
   if (Object.keys(prevMeta).length) saveSyncMetaStore(prevMeta);
   else lsRemove(YANDEX_META_KEY);
+  clearStateCacheStorage();
   return { ok: true, restored: true, key_changed: applied.keyChanged };
 }
 
@@ -653,6 +667,7 @@ async function changePassphraseWithCurrentKey(newPassphrase) {
     /* noop */
   }
   await reencryptLocalToken(tokenPlain, newKey, newSalt, iterations);
+  clearStateCacheStorage();
   vaultKey = newKey;
   vaultRawKey = newRawKey;
   vaultSalt = newSalt;
@@ -781,6 +796,71 @@ function saveSyncMetaStore(meta) {
   lsSet(YANDEX_META_KEY, JSON.stringify(meta || {}));
 }
 
+function clearEncryptedStateCache() {
+  clearStateCacheStorage();
+  return { ok: true };
+}
+
+async function saveEncryptedStateCache(payload) {
+  if (!unlocked || !vaultKey) return { ok: false, code: 'VAULT_LOCKED' };
+  try {
+    lsRemove(LEGACY_STATE_CACHE_KEY);
+    lsRemove(LEGACY_CLOUD_STATE_CACHE_KEY);
+    const text = JSON.stringify(payload && typeof payload === 'object' ? payload : {});
+    if (utf8Encode(text).length > STATE_CACHE_MAX_BYTES) {
+      lsRemove(STATE_CACHE_KEY);
+      return { ok: false, code: 'STATE_CACHE_TOO_LARGE' };
+    }
+    const env = await encryptWithKey(text, vaultKey, {
+      salt: vaultSalt,
+      iterations: vaultIterations,
+      meta: { created_at: vaultCreatedAt || undefined },
+    });
+    const saved = lsSet(STATE_CACHE_KEY, JSON.stringify(env));
+    return { ok: saved };
+  } catch (err) {
+    lsRemove(STATE_CACHE_KEY);
+    return { ok: false, code: err && err.code ? err.code : 'STATE_CACHE_ERROR' };
+  }
+}
+
+async function loadEncryptedStateCache() {
+  lsRemove(LEGACY_STATE_CACHE_KEY);
+  lsRemove(LEGACY_CLOUD_STATE_CACHE_KEY);
+  if (!unlocked || !vaultKey) return null;
+  const raw = lsGet(STATE_CACHE_KEY);
+  if (!raw) return null;
+  try {
+    const env = parseVault(raw);
+    const plaintext = await decryptWithKey(env, vaultKey);
+    const parsed = JSON.parse(plaintext);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      !parsed.data ||
+      typeof parsed.data !== 'object'
+    ) {
+      lsRemove(STATE_CACHE_KEY);
+      return null;
+    }
+    const at = Number(parsed.at);
+    if (!Number.isFinite(at) || at <= 0 || Date.now() - at > STATE_CACHE_TTL_MS) {
+      lsRemove(STATE_CACHE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch (err) {
+    lsRemove(STATE_CACHE_KEY);
+    return null;
+  }
+}
+
+export const stateCache = {
+  save: saveEncryptedStateCache,
+  load: loadEncryptedStateCache,
+  clear: clearEncryptedStateCache,
+};
+
 async function decryptLocalTokenWithKey(key) {
   const raw = lsGet(YANDEX_TOKEN_KEY);
   if (!raw) return null;
@@ -908,6 +988,7 @@ async function applyRemoteVaultText(remoteText, remoteMeta, passphrase, fetchFn)
   const oldTokenPlain = await decryptLocalTokenWithKey(oldKey);
   const mode = await writeRawAsync(trimmed);
   cleanupPlaintextArtifacts(mode);
+  clearStateCacheStorage();
   if (keyChanged) {
     try {
       await disableDeviceKey();
@@ -1496,16 +1577,15 @@ export function htmlToPlain(text) {
 }
 
 let messageSeq = 0;
+const NEUTRAL_NOTIFY_TEXT = 'Круглик: проверьте график платежей';
 
 export const api = {
   async sendMessage(params = {}) {
     messageSeq += 1;
-    const text = String(params.text || '');
-    const plain = htmlToPlain(text);
     const b = bridge();
     if (b && typeof b.notifyNow === 'function') {
       try {
-        b.notifyNow(plain || 'Круглик');
+        b.notifyNow(NEUTRAL_NOTIFY_TEXT);
       } catch (err) {
         /* noop */
       }

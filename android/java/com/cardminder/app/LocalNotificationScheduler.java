@@ -21,6 +21,8 @@ public class LocalNotificationScheduler {
     public static final String ACTION_LOCAL = "com.cardminder.app.LOCAL_NOTIFY";
     private static final String KEY_SCHEDULE = "local_schedule_json";
     private static final String KEY_NEXT_ID = "local_notify_next_id";
+    private static final String NEUTRAL_TITLE = "Круглик";
+    public static final String NEUTRAL_TEXT = "Круглик: проверьте график платежей";
 
     private static List<Integer> parseIds(String json) {
         List<Integer> ids = new ArrayList<>();
@@ -79,8 +81,8 @@ public class LocalNotificationScheduler {
             if (id == 0 || at <= now + 1000L) continue;
             Intent intent = new Intent(context, LocalNotificationReceiver.class).setAction(ACTION_LOCAL);
             intent.putExtra("id", id);
-            intent.putExtra("title", item.optString("title", "Круглик"));
-            intent.putExtra("body", item.optString("body", ""));
+            intent.putExtra("title", NEUTRAL_TITLE);
+            intent.putExtra("body", NEUTRAL_TEXT);
             PendingIntent pi = PendingIntent.getBroadcast(
                     context,
                     id,
@@ -124,9 +126,6 @@ public class LocalNotificationScheduler {
             return;
         }
         PollScheduler.ensureChannel(context);
-        String safeTitle = title == null || title.trim().isEmpty() ? "Круглик" : title.trim();
-        String safeBody = body == null ? "" : body.trim();
-        String shortText = safeBody.length() > 160 ? safeBody.substring(0, 160) + "…" : safeBody;
 
         Intent intent = new Intent(context, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -136,14 +135,26 @@ public class LocalNotificationScheduler {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
+        // Текст уведомления всегда нейтральный: без банков, карт, сумм и остатков,
+        // чтобы данные не попадали на экран блокировки и в публичную версию.
+        Notification publicNotification = new Notification.Builder(context, PollScheduler.CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(NEUTRAL_TITLE)
+                .setContentText(NEUTRAL_TEXT)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .build();
+
         Notification.Builder builder = new Notification.Builder(context, PollScheduler.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(safeTitle)
-                .setContentText(shortText)
-                .setStyle(new Notification.BigTextStyle().bigText(safeBody))
+                .setContentTitle(NEUTRAL_TITLE)
+                .setContentText(NEUTRAL_TEXT)
+                .setStyle(new Notification.BigTextStyle().bigText(NEUTRAL_TEXT))
                 .setAutoCancel(true)
                 .setContentIntent(contentIntent)
                 .setCategory(Notification.CATEGORY_REMINDER)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicNotification)
                 .setShowWhen(true);
 
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -157,6 +168,6 @@ public class LocalNotificationScheduler {
         int id = prefs.getInt(KEY_NEXT_ID, 900000) + 1;
         if (id > 999999) id = 900001;
         prefs.edit().putInt(KEY_NEXT_ID, id).apply();
-        showNotification(app, id, "Круглик", text);
+        showNotification(app, id, NEUTRAL_TITLE, NEUTRAL_TEXT);
     }
 }

@@ -12,7 +12,7 @@ import {
   dateOnly,
   addMonthsParts,
 } from './dates.js';
-import { escapeHtml, formatMoney } from './format.js';
+import { escapeHtml, formatMoney, formatCurrencyAmount, round2 } from './format.js';
 import { buildState, recordSavingsMonth, paymentReminderOffsets } from './cards.js';
 import {
   appendNotificationLog,
@@ -230,6 +230,46 @@ export function buildMinPaymentText(card) {
   return lines.join('\n');
 }
 
+const SUBSCRIPTION_DIGEST_REMIND_OFFSETS = [2, 1, 0];
+
+function subscriptionRubEquivalent(sub) {
+  const rubAmount = Number(sub && sub.rub_amount);
+  if (Number.isFinite(rubAmount) && rubAmount > 0) return round2(rubAmount);
+  const rate = Number(sub && sub.exchange_rate);
+  const amount = Number(sub && sub.amount);
+  if (Number.isFinite(rate) && rate > 0 && Number.isFinite(amount) && amount > 0) {
+    return round2(amount * rate);
+  }
+  return null;
+}
+
+export function buildSubscriptionReminderText(sub) {
+  const s = sub && typeof sub === 'object' ? sub : {};
+  const currency = String(s.currency || 'RUB').toUpperCase();
+  const amountText = formatCurrencyAmount(s.amount, currency);
+  const lines = [
+    `📅 <b>${escapeHtml(s.name || 'Подписка')}</b>` +
+      (s.owner_label ? ` · ${escapeHtml(s.owner_label)}` : ''),
+    `Сумма: <b>${amountText}</b>`,
+  ];
+  if (currency !== 'RUB') {
+    const rub = subscriptionRubEquivalent(s);
+    lines.push(
+      rub !== null
+        ? `В рублях: <b>${formatMoney(rub)}</b>`
+        : 'Рублёвый эквивалент не указан',
+    );
+  }
+  lines.push(`Списание: <b>${formatDateRu(s.next_date)}</b>`);
+  if (s.days_left === 0) lines.push('⚠️ Списание сегодня');
+  else if (s.days_left === 1) lines.push('⏰ Списание завтра');
+  else if (Number.isFinite(Number(s.days_left)) && Number(s.days_left) > 1) {
+    lines.push(`До списания: ${Number(s.days_left)} дн.`);
+  }
+  if (s.is_trial) lines.push('Пробный период');
+  return lines.join('\n');
+}
+
 export function buildMonthlyReportText(state) {
   const s = state.savings;
   const lines = [
@@ -342,6 +382,7 @@ export async function runDailyNotifications() {
     payment: 0,
     limit: 0,
     min_payment: 0,
+    subscription: 0,
     report: false,
     errors: 0,
   };
@@ -418,6 +459,32 @@ export async function runDailyNotifications() {
     }
   }
 
+  // 2b. Напоминания о предстоящих списаниях по активным подпискам (2/1/0 дней
+  // до next_date, плюс пользовательский remind_days, если он задан).
+  for (const sub of Array.isArray(state.subscriptions) ? state.subscriptions : []) {
+    if (!sub || sub.paused || !sub.next_date) continue;
+    const daysLeft = Number(sub.days_left);
+    if (!Number.isInteger(daysLeft) || daysLeft < 0) continue;
+    const customRemind = Number(sub.remind_days);
+    const offsets = SUBSCRIPTION_DIGEST_REMIND_OFFSETS.slice();
+    if (
+      Number.isInteger(customRemind) &&
+      customRemind >= 0 &&
+      customRemind <= 30 &&
+      !offsets.includes(customRemind)
+    ) {
+      offsets.push(customRemind);
+    }
+    if (!offsets.includes(daysLeft)) continue;
+    addEvent(`subscription:${sub.id}:${today}`, 'subscription', {
+      subscriptionId: sub.id != null ? Number(sub.id) : null,
+      cardId: null,
+      cardName: sub.name || null,
+      owner: sub.owner || null,
+      text: buildSubscriptionReminderText(sub),
+    });
+  }
+
   // 3. Ежемесячный отчёт по доходности за 2 дня до конца месяца.
   if (isMonthlyReportDay(today) && state.settings.report_enabled !== false) {
     addEvent(`report:${today}`, 'report', {
@@ -479,6 +546,7 @@ export async function runDailyNotifications() {
       kind: ev.kind,
       date: today,
       cardId: ev.cardId != null ? ev.cardId : null,
+      subscriptionId: ev.subscriptionId != null ? ev.subscriptionId : null,
       cardName: ev.cardName || null,
       owner: ev.owner || null,
       text: ev.text,
@@ -491,6 +559,7 @@ export async function runDailyNotifications() {
       tag: ev.tag,
       kind: ev.kind,
       card_id: ev.cardId != null ? ev.cardId : null,
+      subscription_id: ev.subscriptionId != null ? ev.subscriptionId : null,
       card_name: ev.cardName || null,
       owner: ev.owner || null,
     });
@@ -536,6 +605,7 @@ export async function runDailyNotifications() {
         if (ev.kind === 'payment') stats.payment++;
         else if (ev.kind === 'limit') stats.limit++;
         else if (ev.kind === 'min_payment') stats.min_payment++;
+        else if (ev.kind === 'subscription') stats.subscription++;
         else if (ev.kind === 'report') stats.report = true;
       }
     } catch (err) {

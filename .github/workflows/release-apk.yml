@@ -10,6 +10,11 @@ on:
         description: 'Тег релиза (например v2.2)'
         required: true
         type: string
+      dry_run:
+        description: 'Разрешить временный ключ, если секреты подписи не заданы (только проверка)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -59,6 +64,7 @@ jobs:
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
           KEY_DIR="$RUNNER_TEMP/cardminder-keys"
           mkdir -p "$KEY_DIR"
@@ -68,8 +74,12 @@ jobs:
             printf '%s' "$ANDROID_KEYSTORE_PASS" > "$KEY_DIR/android-keystore.pass"
             chmod 600 "$KEY_DIR/android.keystore" "$KEY_DIR/android-keystore.pass"
             echo "CARDMINDER_KEY_DIR=$KEY_DIR" >> "$GITHUB_ENV"
+          elif [ "$DRY_RUN" = "true" ]; then
+            echo "::warning::Секреты подписи не заданы, dry_run=true — разрешён временный ключ"
+            echo "ALLOW_GENERATE_APK_KEY=1" >> "$GITHUB_ENV"
           else
-            echo "::warning::Секреты ANDROID_KEYSTORE_BASE64/ANDROID_KEYSTORE_PASS не заданы — APK будет подписан новым ключом"
+            echo "::error::Секреты ANDROID_KEYSTORE_BASE64/ANDROID_KEYSTORE_PASS не заданы — подпись новым ключом запрещена (используйте dry_run=true только для проверки)"
+            exit 1
           fi
 
       - name: Resolve version from tag
@@ -99,9 +109,11 @@ jobs:
           APK_VERSION_CODE: ${{ steps.version.outputs.code }}
         run: bash scripts/build-apk.sh
 
-      - name: Verify APK version
+      - name: Verify APK version and signature
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging dist/Kruglik.apk | grep -E '^package:'
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging dist/Kruglik.apk | grep -E '^package:|uses-feature'
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Kruglik.apk | tee /tmp/kruglik-apksigner.log
+          grep -qE 'Verified using v3 scheme.*: true' /tmp/kruglik-apksigner.log
           sha256sum dist/Kruglik.apk > dist/Kruglik.apk.sha256
 
       - name: Publish GitHub Release asset

@@ -113,6 +113,7 @@ const PUBLIC_FILES = [
   'tgcloud/lib/cards.js',
   'tgcloud/lib/dates.js',
   'tgcloud/lib/format.js',
+  'tgcloud/lib/http.js',
   'tgcloud/lib/ics.js',
   'tgcloud/lib/initdata.js',
   'tgcloud/lib/ledger.js',
@@ -239,6 +240,12 @@ check('SW-шаблон и PWA-регистрация', () => {
       reg.includes('tdesktop') &&
       reg.includes('unregister'),
     'pwa-register.js: нет отказа/снятия SW в Telegram Desktop',
+  );
+  assert(
+    reg.includes('isOwnRegistration') &&
+      reg.includes('filter(isOwnRegistration)') &&
+      reg.includes('ownScope'),
+    'pwa-register.js: снятие SW должно быть ограничено своим scope/URL',
   );
   const html = read('webapp/index.html');
   assert(html.includes('viewport-fit=cover'), 'index.html: нет viewport-fit=cover для iOS');
@@ -1068,6 +1075,14 @@ check('GitHub Actions: автосборка APK по тегу', () => {
   assert(wf.includes('APK_VERSION_NAME') && wf.includes('APK_VERSION_CODE'), 'workflow не передаёт версию из тега');
   assert(wf.includes('secrets.ANDROID_KEYSTORE_BASE64') && wf.includes('secrets.ANDROID_KEYSTORE_PASS'), 'не подписывает APK ключом из секретов');
   assert(wf.includes('gh release upload') && wf.includes('dist/Kruglik.apk'), 'APK не прикрепляется к GitHub Release');
+  assert(
+    wf.includes('dry_run') &&
+      wf.includes('ALLOW_GENERATE_APK_KEY') &&
+      wf.includes('exit 1') &&
+      !wf.includes('APK будет подписан новым ключом'),
+    'release-apk.yml: запрещён небезопасный fallback подписи новым ключом',
+  );
+  assert(wf.includes('--no-telegram') || read('scripts/build-apk.sh').includes('--no-telegram'), 'build-apk.sh: APK CSP без telegram.org');
   const build = read('scripts/build-apk.sh');
   assert(
     build.includes('APK_VERSION_NAME') &&
@@ -1075,6 +1090,12 @@ check('GitHub Actions: автосборка APK по тегу', () => {
       build.includes('--replace-version') &&
       build.includes('CARDMINDER_KEY_DIR'),
     'build-apk.sh не умеет версию из env/каталог ключа',
+  );
+  assert(
+    build.includes('ALLOW_GENERATE_APK_KEY') &&
+      build.includes('Verified using v3 scheme') &&
+      !/умолчанию.*сгенериру/i.test(build),
+    'build-apk.sh: нет обязательной проверки v3 и запрета автогенерации ключа',
   );
   return 'тег vX.Y[.Z] → check:pwa → APK с versionName/versionCode → Release (APK + sha256)';
 });

@@ -20,14 +20,29 @@
     }
   }
 
-  function unregisterAll() {
+  function isOwnRegistration(reg) {
+    try {
+      if (!reg) return false;
+      var ownScope = new URL('./', window.location.href).href;
+      var ownScript = new URL('./sw.js', window.location.href).href;
+      if (ownScope && String(reg.scope || '') === ownScope) return true;
+      var workers = [reg.active, reg.waiting, reg.installing].filter(Boolean);
+      return workers.some(function (worker) {
+        return String((worker && worker.scriptURL) || '') === ownScript;
+      });
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function unregisterOwn() {
     try {
       if (typeof navigator.serviceWorker.getRegistrations !== 'function') return;
       navigator.serviceWorker
         .getRegistrations()
         .then(function (regs) {
           return Promise.all(
-            (regs || []).map(function (reg) {
+            (regs || []).filter(isOwnRegistration).map(function (reg) {
               try {
                 return reg.unregister().catch(function () {});
               } catch (err) {
@@ -43,7 +58,7 @@
   }
 
   if (isTelegramDesktop()) {
-    unregisterAll();
+    unregisterOwn();
     return;
   }
 
@@ -61,7 +76,7 @@
     if (started) return;
     // Платформа могла появиться из асинхронно загруженного telegram-web-app.js.
     if (isTelegramDesktop()) {
-      unregisterAll();
+      unregisterOwn();
       return;
     }
     started = true;

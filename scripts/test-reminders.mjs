@@ -115,4 +115,45 @@ ok(skipped.skipped, 'без initData отправка должна пропус�
 const disabled = await sendTelegramReminders({ enabled: false, data, initData: 'x', fetchImpl: fakeFetch });
 ok(disabled.skipped, 'при выключенном переключателе отправка пропускается');
 
+// M-2: таймаут fetch для уведомлений (AbortController и fallback Promise.race).
+let abortTriggered = false;
+const abortFetch = (url, opts) =>
+  new Promise((_, reject) => {
+    if (opts && opts.signal) {
+      opts.signal.addEventListener('abort', () => {
+        abortTriggered = true;
+        reject(new Error('aborted'));
+      });
+    }
+  });
+const abortStart = Date.now();
+const abortErr = await postReminders(payload, {
+  endpoint: 'https://example.test/api/reminders',
+  fetchImpl: abortFetch,
+  timeoutMs: 30,
+}).then(() => null, (err) => err);
+ok(abortErr && abortErr.code === 'FETCH_TIMEOUT', 'таймаут напоминаний возвращает FETCH_TIMEOUT');
+ok(abortTriggered, 'таймаут напоминаний прерывает запрос через AbortController');
+ok(Date.now() - abortStart < 1000, 'таймаут напоминаний срабатывает быстро');
+
+const savedAbort = globalThis.AbortController;
+try {
+  globalThis.AbortController = undefined;
+  const delayedFetch = () =>
+    new Promise((resolve) => setTimeout(() => resolve({ ok: true, json: async () => ({ ok: true }) }), 250));
+  const fallbackStart = Date.now();
+  const fallbackErr = await postReminders(payload, {
+    endpoint: 'https://example.test/api/reminders',
+    fetchImpl: delayedFetch,
+    timeoutMs: 30,
+  }).then(() => null, (err) => err);
+  ok(
+    fallbackErr && fallbackErr.code === 'FETCH_TIMEOUT',
+    'fallback Promise.race: таймаут без AbortController возвращает FETCH_TIMEOUT',
+  );
+  ok(Date.now() - fallbackStart < 1000, 'fallback Promise.race срабатывает быстро');
+} finally {
+  globalThis.AbortController = savedAbort;
+}
+
 console.log(`ALL REMINDERS TESTS PASSED (${checks} assertions)`);

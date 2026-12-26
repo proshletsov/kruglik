@@ -9,6 +9,13 @@
 import { fetch as sdkFetch, EndpointError } from 'sdk';
 import { buildBackup } from './cards.js';
 import { getSettings, mutateSettings, withKvLock } from './store.js';
+import {
+  DEFAULT_FETCH_TIMEOUT_MS,
+  MAX_ERROR_RESPONSE_BYTES,
+  MAX_JSON_RESPONSE_BYTES,
+  fetchWithTimeout,
+  readResponseTextLimited,
+} from './http.js';
 
 export const YANDEX_API_BASE = 'https://cloud-api.yandex.net/v1/disk';
 export const YANDEX_TG_SYNC_BACKUP_DIR = 'app:/backups';
@@ -17,6 +24,8 @@ export const MAX_YANDEX_BACKUP_TOKEN_LENGTH = 512;
 export const MAX_YANDEX_ERROR_LENGTH = 300;
 export const MAX_YANDEX_HREF_LENGTH = 2048;
 export const YANDEX_BACKUP_MODES = ['telegram', 'yandex_disk'];
+export const YANDEX_FETCH_TIMEOUT_MS = DEFAULT_FETCH_TIMEOUT_MS;
+export const MAX_YANDEX_API_RESPONSE_BYTES = MAX_JSON_RESPONSE_BYTES;
 
 function bad(description, code) {
   return new EndpointError(description, { code });
@@ -221,23 +230,32 @@ function validateToken(token) {
   return trimmed;
 }
 
-async function yandexRequest(fetchFn, url, options) {
+async function yandexRequest(fetchFn, url, options, config) {
   let res;
   try {
-    res = await fetchFn(url, {
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      redirect: 'error',
-      ...(options || {}),
-    });
+    res = await fetchWithTimeout(
+      fetchFn,
+      url,
+      {
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        redirect: 'error',
+        ...(options || {}),
+      },
+      { timeoutMs: config && config.timeoutMs ? config.timeoutMs : YANDEX_FETCH_TIMEOUT_MS },
+    );
   } catch (err) {
+    if (err && err.code === 'FETCH_TIMEOUT') {
+      throw bad('Яндекс Диск не ответил вовремя', 'TIMEOUT');
+    }
     throw bad('Нет связи с Яндекс Диском', 'NETWORK');
   }
   if (res && res.ok) return res;
   const status = Number(res && res.status) || 0;
   let detail = '';
   try {
-    const text = res && typeof res.text === 'function' ? await res.text() : '';
+    const read = await readResponseTextLimited(res, MAX_ERROR_RESPONSE_BYTES);
+    const text = read.tooLarge ? '' : read.text || '';
     if (text) {
       try {
         const parsed = JSON.parse(text);
@@ -280,13 +298,18 @@ async function yandexRequest(fetchFn, url, options) {
   );
 }
 
-async function ensureYandexFolder(fetchFn, token, path) {
+async function ensureYandexFolder(fetchFn, token, path, config) {
   const url = YANDEX_API_BASE + '/resources?path=' + encodeURIComponent(path);
   try {
-    await yandexRequest(fetchFn, url, {
-      method: 'PUT',
-      headers: { Authorization: 'OAuth ' + token, Accept: 'application/json' },
-    });
+    await yandexRequest(
+      fetchFn,
+      url,
+      {
+        method: 'PUT',
+        headers: { Authorization: 'OAuth ' + token, Accept: 'application/json' },
+      },
+      config,
+    );
   } catch (err) {
     const code = err && err.parameters && err.parameters.code;
     if (code === 'YANDEX_CONFLICT') return;
@@ -295,35 +318,55 @@ async function ensureYandexFolder(fetchFn, token, path) {
 }
 
 /** Загружает готовый JSON-бэкап в app:/backups/cardminder-tg-sync.json (overwrite=true). */
-export async function uploadBackupToYandex(token, jsonText, fetchFn) {
+export async function uploadBackupToYandex(token, jsonText, fetchFn, options) {
   const trimmed = validateToken(token);
   const content = String(jsonText == null ? '' : jsonText);
   if (!content) throw bad('Пустой JSON-бэкап', 'EMPTY_BACKUP');
   const f = fetchFn || sdkFetch;
   if (typeof f !== 'function') throw bad('fetch недоступен', 'NO_FETCH');
-  await ensureYandexFolder(f, trimmed, YANDEX_TG_SYNC_BACKUP_DIR);
+  const opts = options && typeof options === 'object' ? options : {};
+  const config = {
+    timeoutMs:
+      Number.isFinite(Number(opts.timeoutMs)) && Number(opts.timeoutMs) > 0
+        ? Number(opts.timeoutMs)
+        : YANDEX_FETCH_TIMEOUT_MS,
+  };
+  await ensureYandexFolder(f, trimmed, YANDEX_TG_SYNC_BACKUP_DIR, config);
   const uploadMetaUrl =
     YANDEX_API_BASE +
     '/resources/upload?path=' +
     encodeURIComponent(YANDEX_TG_SYNC_BACKUP_PATH) +
     '&overwrite=true';
-  const metaRes = await yandexRequest(f, uploadMetaUrl, {
-    method: 'GET',
-    headers: { Authorization: 'OAuth ' + trimmed, Accept: 'application/json' },
-  });
-  let metaText = '';
+  const metaRes = await yandexRequest(
+    f,
+    uploadMetaUrl,
+    {
+      method: 'GET',
+      headers: { Authorization: 'OAuth ' + trimmed, Accept: 'application/json' },
+    },
+    config,
+  );
+  let metaRead = { tooLarge: false, text: '' };
   try {
-    metaText = (await metaRes.text()) || '';
+    metaRead = await readResponseTextLimited(metaRes, MAX_YANDEX_API_RESPONSE_BYTES);
   } catch (err) {
-    metaText = '';
+    metaRead = { tooLarge: false, text: '' };
   }
+  const metaStatus = Number(metaRes && metaRes.status) || 0;
+  if (metaRead.tooLarge) {
+    throw bad(
+      'Ответ Яндекс Диска на запрос загрузки слишком большой' +
+        (metaStatus ? ' (статус ' + metaStatus + ')' : ''),
+      'YANDEX_API_BAD_RESPONSE',
+    );
+  }
+  const metaText = metaRead.text || '';
   let meta = null;
   try {
     meta = JSON.parse(metaText || '{}');
   } catch (err) {
     meta = null;
   }
-  const metaStatus = Number(metaRes && metaRes.status) || 0;
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
     throw bad(
       'Яндекс Диск вернул некорректный ответ на запрос загрузки' +
@@ -342,11 +385,16 @@ export async function uploadBackupToYandex(token, jsonText, fetchFn) {
   }
   const href = assertYandexHttpsUrl(meta.href);
   const method = String(meta.method || 'PUT').toUpperCase() === 'POST' ? 'POST' : 'PUT';
-  await yandexRequest(f, href, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: content,
-  });
+  await yandexRequest(
+    f,
+    href,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: content,
+    },
+    config,
+  );
   return { ok: true, path: YANDEX_TG_SYNC_BACKUP_PATH };
 }
 
@@ -389,7 +437,9 @@ export async function syncBackupToYandex(options) {
       const json = JSON.stringify(backup, null, 2);
       const at = new Date().toISOString();
       try {
-        const uploaded = await uploadBackupToYandex(checkedToken, json, opts.fetch);
+        const uploaded = await uploadBackupToYandex(checkedToken, json, opts.fetch, {
+          timeoutMs: opts.timeoutMs,
+        });
         const summary = {
           at,
           ok: true,
@@ -446,7 +496,7 @@ export async function maybeSyncBackupToYandex(options) {
     return { ok: true, skipped: true, reason: 'NO_TOKEN' };
   }
   try {
-    const res = await syncBackupToYandex({ fetch: opts.fetch });
+    const res = await syncBackupToYandex({ fetch: opts.fetch, timeoutMs: opts.timeoutMs });
     return { ...res, skipped: false };
   } catch (err) {
     const code =

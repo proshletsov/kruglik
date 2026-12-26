@@ -5,6 +5,7 @@ import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -41,6 +42,7 @@ public class MainActivity extends Activity {
     private String pendingVaultAuthId = null;
     private PermissionRequest pendingWebPermission = null;
     private boolean vaultKeyAccessGranted = false;
+    private volatile String trustedPageUrl = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,11 +68,19 @@ public class MainActivity extends Activity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setGeolocationEnabled(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setTextZoom(100);
         WebView.setWebContentsDebuggingEnabled(false);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                trustedPageUrl = url == null ? "" : url;
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 try {
@@ -188,6 +198,21 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(webBridge, "CardMinderAndroid");
         setContentView(webView);
         webView.loadUrl(START_URL);
+    }
+
+    /** Проверяет, что JS-мост вызывается только со страницы локальных assets. */
+    public boolean isTrustedWebViewUrl() {
+        String url = trustedPageUrl;
+        if (url == null || !url.startsWith(APP_ORIGIN + ASSET_PREFIX)) {
+            try {
+                url = webView != null ? webView.getUrl() : "";
+            } catch (Exception err) {
+                url = "";
+            }
+        }
+        return url != null
+                && url.startsWith(APP_ORIGIN + ASSET_PREFIX)
+                && !url.contains("..");
     }
 
     /** Запускает системное подтверждение личности (PIN/графический ключ/биометрия) перед быстрым входом. */

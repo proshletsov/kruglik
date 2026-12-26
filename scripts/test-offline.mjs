@@ -334,7 +334,11 @@ async function main() {
   const testRes = await app1.backend.invoke('testNotify', {});
   eq(testRes.sent, true, 'testNotify: sent');
   ok(app1.notifications.length >= 1, 'testNotify вызвал системное уведомление');
-  ok(app1.notifications[0].includes('Тестовое уведомление'), 'текст тестового уведомления');
+  eq(
+    app1.notifications[0],
+    'Круглик: проверьте график платежей',
+    'M-5: локальное уведомление нейтральное (без карт/сумм)',
+  );
   ok(!/<[a-z]/i.test(app1.notifications[0]), 'в уведомлении нет HTML-тегов');
 
   await app1.backend.invoke('saveSettings', { notification_hour_msk: 10 });
@@ -344,16 +348,31 @@ async function main() {
   ok(schedule.every((x) => Number.isInteger(x.id) && x.id > 0), 'у всех уведомлений целочисленный id');
   const sortedOk = schedule.every((x, i) => i === 0 || schedule[i - 1].at <= x.at);
   ok(sortedOk, 'расписание отсортировано по времени');
+  ok(
+    schedule.every(
+      (x) =>
+        x.title === 'Круглик' &&
+        x.body === 'Круглик: проверьте график платежей',
+    ),
+    'M-5: все локальные уведомления нейтральные (без банков/карт/сумм)',
+  );
+  const scheduleText = JSON.stringify(schedule);
+  ok(
+    !/Альфа|ВТБ|Сбер|Т-Банк|Секретная|\d+[ \u00a0]?₽|\$\d|\u20ac\d/.test(scheduleText),
+    'M-5: в расписании нет названий карт и сумм',
+  );
   const vtbDay = schedule.find((x) => {
     const d = new Date(x.at + 3 * 3600 * 1000).toISOString().slice(0, 10);
-    return d === '2027-01-12' && x.body.includes('ВТБ');
+    return d === '2027-01-12';
   });
-  ok(vtbDay, 'есть напоминание по ВТБ за 3 дня до 15.01.2027');
+  ok(vtbDay, 'есть напоминание на 12.01.2027 (за 3 дня до дедлайна ВТБ)');
   eq(new Date(vtbDay.at).toISOString(), '2027-01-12T07:00:00.000Z', 'время уведомления 10:00 МСК');
-  const todayItem = schedule.find((x) => x.body.includes('23.12.2026'));
+  const todayItem = schedule.find((x) => x.at <= FIXED_NOW + 2000);
   ok(!todayItem, 'уведомление на сегодня (уже после 10:00 МСК) не планируется');
-  const report = schedule.find((x) => x.body.includes('отчёт по доходности'));
-  ok(report, 'в расписании есть ежемесячный отчёт');
+  const report = schedule.find(
+    (x) => x.at === Date.parse('2026-12-29T07:00:00.000Z'),
+  );
+  ok(report, 'в расписании есть слот ежемесячного отчёта (29.12.2026 10:00 МСК)');
   ok(schedule.length <= 95, 'расписание ограничено горизонтом ~90 дней');
 
   /* 7. Персистентность и шифрование между перезапусками WebView */

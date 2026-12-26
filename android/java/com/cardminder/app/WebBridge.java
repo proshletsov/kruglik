@@ -21,6 +21,9 @@ import org.json.JSONObject;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -30,8 +33,20 @@ import javax.crypto.spec.GCMParameterSpec;
 public class WebBridge {
     private static final String VAULT_KEY_ALIAS = "cardminder_vault_wrap";
     private static final String PREF_WRAPPED_KEY = "vault_wrapped_key";
+    private static final Set<String> ALLOWED_EXTERNAL_HOSTS = new HashSet<>(Arrays.asList(
+            "oauth.yandex.ru",
+            "pay.cloudtips.ru",
+            "proshletsov.github.io"));
 
     private final MainActivity activity;
+
+    private boolean isTrustedPage() {
+        try {
+            return activity.isTrustedWebViewUrl();
+        } catch (Exception err) {
+            return false;
+        }
+    }
 
     public WebBridge(MainActivity activity) {
         this.activity = activity;
@@ -39,6 +54,7 @@ public class WebBridge {
 
     @JavascriptInterface
     public void setSystemBars(String colorHex, boolean light) {
+        if (!isTrustedPage()) return;
         activity.applySystemBars(colorHex, light);
     }
 
@@ -46,12 +62,18 @@ public class WebBridge {
     @JavascriptInterface
     public void openExternalUrl(String url) {
         try {
+            if (!isTrustedPage()) return;
             if (url == null || url.trim().isEmpty() || url.length() > 4096) return;
             Uri uri = Uri.parse(url.trim());
             String scheme = uri.getScheme();
-            if (scheme == null || !"https".equalsIgnoreCase(scheme) || uri.getHost() == null) {
+            String host = uri.getHost();
+            if (scheme == null || !"https".equalsIgnoreCase(scheme) || host == null) {
                 return;
             }
+            if (uri.getUserInfo() != null) return;
+            int port = uri.getPort();
+            if (port != -1 && port != 443) return;
+            if (!ALLOWED_EXTERNAL_HOSTS.contains(host.toLowerCase())) return;
             Intent intent = new Intent(Intent.ACTION_VIEW, uri);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(intent);
@@ -62,26 +84,31 @@ public class WebBridge {
 
     @JavascriptInterface
     public String kvLoad() {
+        if (!isTrustedPage()) return "{}";
         return LocalStore.load(activity);
     }
 
     @JavascriptInterface
     public boolean kvSave(String json) {
+        if (!isTrustedPage()) return false;
         return LocalStore.save(activity, json);
     }
 
     @JavascriptInterface
     public void scheduleLocalNotifications(String json) {
+        if (!isTrustedPage()) return;
         LocalNotificationScheduler.replaceSchedule(activity, json);
     }
 
     @JavascriptInterface
     public void notifyNow(String text) {
+        if (!isTrustedPage()) return;
         LocalNotificationScheduler.showNow(activity, text);
     }
 
     @JavascriptInterface
     public boolean vaultKeySave(String rawKeyBase64) {
+        if (!isTrustedPage()) return false;
         try {
             byte[] raw = Base64.decode(rawKeyBase64, Base64.DEFAULT);
             if (raw == null || raw.length != 32) return false;
@@ -123,6 +150,7 @@ public class WebBridge {
 
     @JavascriptInterface
     public String vaultKeyLoad() {
+        if (!isTrustedPage()) return "";
         try {
             if (activity.isDeviceSecure() && !activity.consumeVaultKeyAccess()) {
                 return "";
@@ -151,6 +179,7 @@ public class WebBridge {
 
     @JavascriptInterface
     public boolean vaultKeyAuthRequired() {
+        if (!isTrustedPage()) return false;
         try {
             KeyguardManager km = (KeyguardManager) activity.getSystemService(Context.KEYGUARD_SERVICE);
             return km != null && km.isDeviceSecure();
@@ -161,11 +190,13 @@ public class WebBridge {
 
     @JavascriptInterface
     public void vaultKeyRequestAuth(String requestId) {
+        if (!isTrustedPage()) return;
         activity.startVaultKeyAuth(requestId == null ? "" : requestId);
     }
 
     @JavascriptInterface
     public boolean vaultKeyAvailable() {
+        if (!isTrustedPage()) return false;
         try {
             String encoded = activity.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
                     .getString(PREF_WRAPPED_KEY, "");
@@ -177,6 +208,7 @@ public class WebBridge {
 
     @JavascriptInterface
     public boolean vaultKeyClear() {
+        if (!isTrustedPage()) return false;
         try {
             activity.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
                     .edit()
@@ -193,6 +225,7 @@ public class WebBridge {
 
     @JavascriptInterface
     public String saveFile(String filename, String mime, String content) {
+        if (!isTrustedPage()) return "Не удалось сохранить файл";
         try {
             String safe = filename == null || filename.trim().isEmpty()
                     ? "cardminder.txt"

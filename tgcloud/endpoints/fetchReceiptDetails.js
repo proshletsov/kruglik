@@ -9,29 +9,26 @@ import {
   MAX_RECEIPT_API_RESPONSE_BYTES,
 } from '../lib/receipts.js';
 import { getSettings } from '../lib/store.js';
-import { utf8Encode } from '../lib/format.js';
+import { readResponseTextLimited } from '../lib/http.js';
 
 async function readResponsePayload(res) {
-  if (res && typeof res.text === 'function') {
-    const text = await res.text();
-    if (utf8Encode(String(text || '')).length > MAX_RECEIPT_API_RESPONSE_BYTES) {
-      return { tooLarge: true, payload: null };
-    }
-    if (!text) return { tooLarge: false, payload: null };
-    try {
-      return { tooLarge: false, payload: JSON.parse(text) };
-    } catch (err) {
-      return { tooLarge: false, payload: null };
-    }
+  let read = { tooLarge: false, text: '' };
+  try {
+    read = await readResponseTextLimited(res, MAX_RECEIPT_API_RESPONSE_BYTES);
+  } catch (err) {
+    return { tooLarge: false, payload: null };
   }
-  if (res && typeof res.json === 'function') {
-    try {
-      return { tooLarge: false, payload: await res.json() };
-    } catch (err) {
-      return { tooLarge: false, payload: null };
-    }
+  if (read.tooLarge) return { tooLarge: true, payload: null };
+  if (Object.prototype.hasOwnProperty.call(read, 'json')) {
+    return { tooLarge: false, payload: read.json == null ? null : read.json };
   }
-  return { tooLarge: false, payload: null };
+  const text = read.text;
+  if (!text) return { tooLarge: false, payload: null };
+  try {
+    return { tooLarge: false, payload: JSON.parse(text) };
+  } catch (err) {
+    return { tooLarge: false, payload: null };
+  }
 }
 
 // POST /api/fetchReceiptDetails — опциональное получение товаров чека по QR
@@ -65,17 +62,10 @@ export default async function (input, ctx) {
         code: err.code,
       });
     }
+    if (err && err.code === 'FETCH_TIMEOUT') {
+      throw new EndpointError('API проверки чеков не ответил вовремя', { code: 'TIMEOUT' });
+    }
     throw new EndpointError('Нет связи с API проверки чеков', { code: 'NETWORK' });
-  }
-  const contentLength = Number(
-    res && res.headers && typeof res.headers.get === 'function'
-      ? res.headers.get('content-length')
-      : 0,
-  );
-  if (Number.isFinite(contentLength) && contentLength > MAX_RECEIPT_API_RESPONSE_BYTES) {
-    throw new EndpointError('Ответ API проверки чеков слишком большой', {
-      code: 'RECEIPT_API_TOO_LARGE',
-    });
   }
   let read = { tooLarge: false, payload: null };
   try {

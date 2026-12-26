@@ -65,7 +65,7 @@ if (injections.length) {
 }
 NODE
 
-node "$ROOT/scripts/csp-finalize.mjs" "$BUILD/assets/www/index.html" --connect-url "${REMINDER_ENDPOINT_URL:-}"
+node "$ROOT/scripts/csp-finalize.mjs" "$BUILD/assets/www/index.html" --connect-url "${REMINDER_ENDPOINT_URL:-}" --no-telegram
 
 echo "== aapt2 compile/link =="
 "$TOOL/aapt2" compile --dir "$ROOT/android/res" -o "$BUILD/res.zip"
@@ -103,6 +103,12 @@ PASSFILE="$KS_DIR/android-keystore.pass"
 mkdir -p "$KS_DIR"
 chmod 700 "$KS_DIR"
 if [ ! -f "$KEYSTORE" ]; then
+  if [ "${ALLOW_GENERATE_APK_KEY:-0}" != "1" ]; then
+    echo "Ошибка: keystore не найден: $KEYSTORE" >&2
+    echo "Небезопасная автогенерация ключа отключена. Укажите существующий CARDMINDER_KEY_DIR или явно задайте ALLOW_GENERATE_APK_KEY=1 для локальной временной подписи." >&2
+    exit 1
+  fi
+  echo "ВНИМАНИЕ: ALLOW_GENERATE_APK_KEY=1 — генерируется новый временный ключ подписи" >&2
   umask 077
   PASS="$(openssl rand -hex 16)"
   printf '%s' "$PASS" > "$PASSFILE"
@@ -118,6 +124,10 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=Круглик, O=Personal, C=RU" >/dev/null 2>&1
   chmod 600 "$KEYSTORE"
 fi
+if [ ! -f "$PASSFILE" ]; then
+  echo "Ошибка: нет файла пароля keystore: $PASSFILE" >&2
+  exit 1
+fi
 PASS="$(cat "$PASSFILE")"
 
 "$TOOL/apksigner" sign \
@@ -127,6 +137,11 @@ PASS="$(cat "$PASSFILE")"
   --key-pass "pass:$PASS" \
   --out "$ROOT/dist/Kruglik.apk" \
   "$BUILD/aligned.apk"
-"$TOOL/apksigner" verify --verbose "$ROOT/dist/Kruglik.apk"
+VERIFY_OUT="$("$TOOL/apksigner" verify --verbose "$ROOT/dist/Kruglik.apk" 2>&1)"
+printf '%s\n' "$VERIFY_OUT"
+if ! printf '%s\n' "$VERIFY_OUT" | grep -qE 'Verified using v3 scheme.*: true'; then
+  echo "Ошибка: APK не подтверждён подписью APK Signature Scheme v3" >&2
+  exit 1
+fi
 echo "APK version: ${APK_VERSION_NAME:-из AndroidManifest.xml} (versionCode ${APK_VERSION_CODE:-из AndroidManifest.xml})"
 ls -lh "$ROOT/dist/Kruglik.apk"

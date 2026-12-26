@@ -2,8 +2,10 @@
 // и эвристическое определение категории расхода по позициям/магазину.
 
 import { sanitizeText } from './format.js';
+import { fetchWithTimeout, DEFAULT_FETCH_TIMEOUT_MS } from './http.js';
 
 export const PROVERKACHEKA_URL = 'https://proverkacheka.com/api/v1/check/get';
+export const RECEIPT_API_FETCH_TIMEOUT_MS = DEFAULT_FETCH_TIMEOUT_MS;
 export const MAX_RECEIPT_QR_LENGTH = 4096;
 export const MAX_RECEIPT_API_TOKEN_LENGTH = 512;
 export const MAX_RECEIPT_API_RESPONSE_BYTES = 512 * 1024;
@@ -285,7 +287,7 @@ export function suggestReceiptCategory(items, merchant) {
 }
 
 /** Тело запроса к proverkacheka.com (токен не попадает в URL/логи). */
-export function buildProverkachekaRequest(qrRaw, token, fetchFn) {
+export function buildProverkachekaRequest(qrRaw, token, fetchFn, options) {
   const f = fetchFn || (typeof fetch === 'function' ? fetch : null);
   if (!f) throw Object.assign(new Error('fetch недоступен'), { code: 'NO_FETCH' });
   const qr = String(qrRaw || '').trim();
@@ -299,15 +301,25 @@ export function buildProverkachekaRequest(qrRaw, token, fetchFn) {
       code: 'INVALID_TOKEN',
     });
   }
-  return f(PROVERKACHEKA_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ token: tok, qrraw: qr }),
-    credentials: 'omit',
-    cache: 'no-store',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
-  });
+  const opts = options && typeof options === 'object' ? options : {};
+  const timeoutMs =
+    Number.isFinite(Number(opts.timeoutMs)) && Number(opts.timeoutMs) > 0
+      ? Number(opts.timeoutMs)
+      : RECEIPT_API_FETCH_TIMEOUT_MS;
+  return fetchWithTimeout(
+    f,
+    PROVERKACHEKA_URL,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ token: tok, qrraw: qr }),
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+    },
+    { timeoutMs },
+  );
 }
 
 /** Нормализует ответ proverkacheka.com; бросает Error с code при ошибке API. */

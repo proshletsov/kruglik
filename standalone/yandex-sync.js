@@ -2,11 +2,20 @@
 // Приложение работает в папке приложения: app:/vault.enc и app:/backups/.
 // Токен передаётся только в заголовке Authorization: OAuth <token> и не логируется.
 
+import {
+  DEFAULT_FETCH_TIMEOUT_MS,
+  fetchWithTimeout,
+  readResponseBytesLimited,
+  readResponseTextLimited,
+} from '../tgcloud/lib/http.js';
+
 export const YANDEX_API_BASE = 'https://cloud-api.yandex.net/v1/disk';
 export const SYNC_VAULT_PATH = 'app:/vault.enc';
 export const SYNC_BACKUPS_DIR = 'app:/backups';
 export const SYNC_RECEIPTS_DIR = 'app:/receipts';
 export const SYNC_BACKUP_KEEP = 12;
+export const SYNC_FETCH_TIMEOUT_MS = DEFAULT_FETCH_TIMEOUT_MS;
+export const MAX_SYNC_TEXT_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 export class SyncError extends Error {
   constructor(message, code, status) {
@@ -155,11 +164,17 @@ function sleep(ms) {
   });
 }
 
-async function fetchWithRetry(fetchFn, url, options) {
+function timeoutMsOf(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : SYNC_FETCH_TIMEOUT_MS;
+}
+
+async function fetchWithRetry(fetchFn, url, options, timeoutMs) {
   let lastErr = null;
+  const limitMs = timeoutMsOf(timeoutMs);
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await fetchFn(url, options);
+      const res = await fetchWithTimeout(fetchFn, url, options, { timeoutMs: limitMs });
       if ((res.status === 429 || res.status >= 500) && attempt < 2) {
         await sleep(300 * (attempt + 1));
         continue;
@@ -167,6 +182,7 @@ async function fetchWithRetry(fetchFn, url, options) {
       return res;
     } catch (err) {
       lastErr = err;
+      if (err && err.code === 'FETCH_TIMEOUT') throw err;
       if (attempt < 2) {
         await sleep(300 * (attempt + 1));
         continue;
@@ -177,15 +193,33 @@ async function fetchWithRetry(fetchFn, url, options) {
   throw lastErr || new SyncError('Нет связи с Яндекс Диском', 'NETWORK');
 }
 
-async function request(fetchFn, url, options, token) {
+async function request(fetchFn, url, options, token, timeoutMs) {
   let res;
   try {
-    res = await fetchWithRetry(fetchFn, url, { referrerPolicy: 'no-referrer', ...(options || {}) });
+    res = await fetchWithRetry(
+      fetchFn,
+      url,
+      { referrerPolicy: 'no-referrer', ...(options || {}) },
+      timeoutMs,
+    );
   } catch (err) {
+    if (err && err.code === 'FETCH_TIMEOUT') {
+      throw new SyncError('Яндекс Диск не ответил вовремя', 'TIMEOUT');
+    }
     throw new SyncError('Нет связи с Яндекс Диском', 'NETWORK');
   }
   const status = Number(res.status) || 0;
-  const text = await res.text().catch(() => '');
+  let text = '';
+  try {
+    const read = await readResponseTextLimited(res, MAX_SYNC_TEXT_RESPONSE_BYTES);
+    if (read.tooLarge) {
+      throw new SyncError('Ответ Яндекс Диска слишком большой', 'TOO_LARGE', status);
+    }
+    text = read.text || '';
+  } catch (err) {
+    if (err instanceof SyncError) throw err;
+    text = '';
+  }
   if (res.ok) return { status, text, headers: res.headers };
   let detail = '';
   try {
@@ -257,8 +291,15 @@ export async function getResourceMeta(token, path, fetchFn) {
 
 async function downloadResourceInternal(token, path, fetchFn, binary, options) {
   const f = getFetch(fetchFn);
+  const timeoutMs = timeoutMsOf(options && options.timeoutMs);
   const url = YANDEX_API_BASE + '/resources/download?path=' + encodeURIComponent(path);
-  const r = await request(f, url, { method: 'GET', headers: authHeaders(token) }, token);
+  const r = await request(
+    f,
+    url,
+    { method: 'GET', headers: authHeaders(token) },
+    token,
+    timeoutMs,
+  );
   const info = r.text ? JSON.parse(r.text) : {};
   if (!info || !info.href) {
     throw new SyncError(
@@ -270,31 +311,36 @@ async function downloadResourceInternal(token, path, fetchFn, binary, options) {
   const maxBytes = Number(options && options.maxBytes) > 0 ? Number(options.maxBytes) : 0;
   let res;
   try {
-    res = await fetchWithRetry(f, href, {
-      method: 'GET',
-      headers: authHeaders(token),
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-    });
+    res = await fetchWithRetry(
+      f,
+      href,
+      {
+        method: 'GET',
+        headers: authHeaders(token),
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+      },
+      timeoutMs,
+    );
   } catch (err) {
+    if (err && err.code === 'FETCH_TIMEOUT') {
+      throw new SyncError('Яндекс Диск не ответил вовремя при скачивании', 'TIMEOUT');
+    }
     throw new SyncError('Нет связи с Яндекс Диском при скачивании', 'NETWORK');
   }
   if (!res.ok) throw new SyncError('Не удалось скачать файл с Яндекс Диска (' + res.status + ')', 'API', res.status);
   if (binary) {
-    const lengthHeader = Number(
-      res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-length') : 0,
-    );
-    if (maxBytes > 0 && Number.isFinite(lengthHeader) && lengthHeader > maxBytes) {
+    const read = await readResponseBytesLimited(res, maxBytes);
+    if (read.tooLarge) {
       throw new SyncError('Файл с Яндекс Диска слишком большой', 'TOO_LARGE');
     }
-    const buf = typeof res.arrayBuffer === 'function' ? await res.arrayBuffer() : null;
-    if (!buf) throw new SyncError('Не удалось прочитать бинарный файл с Яндекс Диска', 'API');
-    if (maxBytes > 0 && Number(buf.byteLength) > maxBytes) {
-      throw new SyncError('Файл с Яндекс Диска слишком большой', 'TOO_LARGE');
-    }
-    return new Uint8Array(buf);
+    return read.bytes;
   }
-  return await res.text();
+  const read = await readResponseTextLimited(res, MAX_SYNC_TEXT_RESPONSE_BYTES);
+  if (read.tooLarge) {
+    throw new SyncError('Файл с Яндекс Диска слишком большой', 'TOO_LARGE');
+  }
+  return read.text || '';
 }
 
 export async function downloadResource(token, path, fetchFn) {
@@ -305,14 +351,21 @@ export async function downloadResourceBytes(token, path, fetchFn, options) {
   return downloadResourceInternal(token, path, fetchFn, true, options || null);
 }
 
-export async function uploadResource(token, path, content, fetchFn) {
+export async function uploadResource(token, path, content, fetchFn, options) {
   const f = getFetch(fetchFn);
+  const timeoutMs = timeoutMsOf(options && options.timeoutMs);
   const url =
     YANDEX_API_BASE +
     '/resources/upload?path=' +
     encodeURIComponent(path) +
     '&overwrite=true';
-  const r = await request(f, url, { method: 'GET', headers: authHeaders(token) }, token);
+  const r = await request(
+    f,
+    url,
+    { method: 'GET', headers: authHeaders(token) },
+    token,
+    timeoutMs,
+  );
   const info = r.text ? JSON.parse(r.text) : {};
   if (!info || !info.href) {
     throw new SyncError(
@@ -323,13 +376,21 @@ export async function uploadResource(token, path, content, fetchFn) {
   const href = assertYandexHttpsUrl(info.href);
   let res;
   try {
-    res = await fetchWithRetry(f, href, {
-      method: info.method === 'POST' ? 'POST' : 'PUT',
-      body: content,
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-    });
+    res = await fetchWithRetry(
+      f,
+      href,
+      {
+        method: info.method === 'POST' ? 'POST' : 'PUT',
+        body: content,
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+      },
+      timeoutMs,
+    );
   } catch (err) {
+    if (err && err.code === 'FETCH_TIMEOUT') {
+      throw new SyncError('Яндекс Диск не ответил вовремя при загрузке', 'TIMEOUT');
+    }
     throw new SyncError('Нет связи с Яндекс Диском при загрузке', 'NETWORK');
   }
   if (!res.ok) {

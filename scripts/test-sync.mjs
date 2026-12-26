@@ -1189,6 +1189,62 @@ async function main() {
     'H-3: meta.warning содержит байты и лимит KV',
   );
 
+  /* 10. M-2 / L-6: таймауты и потоковый лимит standalone/yandex-sync */
+  const yandexSync = await import('../standalone/yandex-sync.js');
+  const streamState = { pulled: 0, cancelled: false };
+  const streamResponse = {
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    body: {
+      getReader() {
+        return {
+          async read() {
+            if (streamState.pulled >= 3) return { done: true };
+            streamState.pulled++;
+            return { done: false, value: new Uint8Array(60) };
+          },
+          async cancel() {
+            streamState.cancelled = true;
+          },
+          releaseLock() {},
+        };
+      },
+    },
+    text() {
+      throw new Error('полное чтение потока не должно вызываться');
+    },
+  };
+  const streamFetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/resources/download?')) {
+      return response(200, { href: 'https://downloader.disk.yandex.ru/file' });
+    }
+    if (u.includes('downloader.disk.yandex.ru')) return streamResponse;
+    return response(404, { message: 'unexpected' });
+  };
+  const streamErr = await yandexSync
+    .downloadResourceBytes('tok', 'app:/vault.enc', streamFetch, { maxBytes: 100 })
+    .then(() => null, (err) => err);
+  eq(streamErr && streamErr.code, 'TOO_LARGE', 'L-6: потоковый ответ > maxBytes отклонён');
+  ok(streamState.cancelled, 'L-6: чтение потока прервано (cancel) при превышении лимита');
+  ok(streamState.pulled <= 2, 'L-6: лишние чанки не читались после превышения лимита');
+
+  const hangFetch = () => new Promise(() => {});
+  const timeoutStart = Date.now();
+  const downloadTimeoutErr = await yandexSync
+    .downloadResourceBytes('tok', 'app:/vault.enc', hangFetch, {
+      maxBytes: 100,
+      timeoutMs: 25,
+    })
+    .then(() => null, (err) => err);
+  eq(downloadTimeoutErr && downloadTimeoutErr.code, 'TIMEOUT', 'M-2: standalone download timeout → TIMEOUT');
+  ok(Date.now() - timeoutStart < 1000, 'M-2: standalone download timeout срабатывает быстро');
+  const uploadTimeoutErr = await yandexSync
+    .uploadResource('tok', 'app:/vault.enc', 'data', hangFetch, { timeoutMs: 25 })
+    .then(() => null, (err) => err);
+  eq(uploadTimeoutErr && uploadTimeoutErr.code, 'TIMEOUT', 'M-2: standalone upload timeout → TIMEOUT');
+
   console.log(`ALL SYNC TESTS PASSED (${checks} assertions)`);
 }
 

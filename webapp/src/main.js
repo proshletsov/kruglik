@@ -626,6 +626,30 @@ import {
     }
   }
 
+  function isOwnServiceWorkerRegistration(reg) {
+    try {
+      if (!reg) return false;
+      let ownScope = '';
+      let ownScript = '';
+      try {
+        ownScope = new URL('./', window.location.href).href;
+        ownScript = new URL('./sw.js', window.location.href).href;
+      } catch (err) {
+        return false;
+      }
+      if (ownScope && String(reg.scope || '') === ownScope) return true;
+      const workers = [reg.active, reg.waiting, reg.installing].filter(Boolean);
+      return Boolean(
+        ownScript &&
+          workers.some(function (w) {
+            return String((w && w.scriptURL) || '') === ownScript;
+          }),
+      );
+    } catch (err) {
+      return false;
+    }
+  }
+
   function unregisterServiceWorkersForDesktop() {
     if (!isTelegramDesktopEnv()) return false;
     try {
@@ -636,13 +660,15 @@ import {
         navigator.serviceWorker
           .getRegistrations()
           .then(function (regs) {
-            (regs || []).forEach(function (reg) {
-              try {
-                reg.unregister().catch(function () {});
-              } catch (err) {
-                /* ignore */
-              }
-            });
+            (regs || [])
+              .filter(isOwnServiceWorkerRegistration)
+              .forEach(function (reg) {
+                try {
+                  reg.unregister().catch(function () {});
+                } catch (err) {
+                  /* ignore */
+                }
+              });
           })
           .catch(function () {});
       }
@@ -889,7 +915,20 @@ import {
     return backendLoadPromise;
   }
 
-  function callEndpoint(name, payload) {
+  function isCasConflictError(err) {
+    try {
+      if (!err) return false;
+      const params =
+        err.parameters && typeof err.parameters === 'object' ? err.parameters : {};
+      const code = params.code || err.code || '';
+      const status = Number(params.status || params.http_status || err.status || 0);
+      return code === 'CAS_CONFLICT' || status === 409;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function callEndpointOnce(name, payload) {
     if (APP_MODE === 'local') {
       return ensureLocalBackend()
         .then(function () {
@@ -916,6 +955,24 @@ import {
         resolve(result);
       });
     });
+  }
+
+  async function callEndpoint(name, payload) {
+    const maxAttempts = 3;
+    let lastError = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        return await callEndpointOnce(name, payload);
+      } catch (err) {
+        lastError = err;
+        if (!isCasConflictError(err) || attempt >= maxAttempts - 1) throw err;
+        const delay = 120 * Math.pow(2, attempt) + Math.floor(Math.random() * 80);
+        await new Promise(function (resolve) {
+          setTimeout(resolve, delay);
+        });
+      }
+    }
+    throw lastError;
   }
 
   function isIosDevice() {
@@ -1362,17 +1419,48 @@ import {
 
   /* ---------------- Загрузка ---------------- */
 
-  function stateCacheKey() {
-    if (APP_MODE === 'local') return 'cardminder_state_cache_local_v2';
-    return 'cardminder_state_cache';
+  const LEGACY_STATE_CACHE_KEYS = [
+    'cardminder_state_cache_local_v2',
+    'cardminder_state_cache',
+  ];
+
+  function clearLegacyStateCache() {
+    try {
+      LEGACY_STATE_CACHE_KEYS.forEach(function (key) {
+        localStorage.removeItem(key);
+      });
+    } catch (err) {
+      debugLog('clearLegacyStateCache', err);
+    }
   }
 
-  function loadStateCache() {
-    if (APP_MODE === 'local') return null;
+  function cleanStateForCache(data) {
+    if (
+      data &&
+      data.settings &&
+      (data.settings.receipt_api_token || data.settings.yandex_backup_token)
+    ) {
+      const cleanSettings = { ...data.settings };
+      delete cleanSettings.receipt_api_token;
+      delete cleanSettings.yandex_backup_token;
+      return { ...data, settings: cleanSettings };
+    }
+    return data;
+  }
+
+  async function loadStateCache() {
+    clearLegacyStateCache();
+    // В Telegram Mini App открытый дамп финансовых данных в localStorage не храним.
+    if (APP_MODE !== 'local') return null;
     try {
-      const raw = localStorage.getItem(stateCacheKey());
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
+      if (
+        !window.CardMinderBackend ||
+        !window.CardMinderBackend.stateCache ||
+        typeof window.CardMinderBackend.stateCache.load !== 'function'
+      ) {
+        return null;
+      }
+      const parsed = await window.CardMinderBackend.stateCache.load();
       if (parsed && parsed.data && typeof parsed.data === 'object') return parsed;
     } catch (err) {
       debugLog('loadStateCache', err);
@@ -1380,26 +1468,25 @@ import {
     return null;
   }
 
-  function saveStateCache(data) {
-    // Локальный/PWA-режим: единственный источник — зашифрованный сейф,
-    // открытый кэш состояния в localStorage не храним.
-    if (APP_MODE === 'local') return;
+  async function saveStateCache(data) {
+    clearLegacyStateCache();
+    // В Telegram Mini App кэш состояния не сохраняется в открытом localStorage.
+    if (APP_MODE !== 'local') return;
     try {
-      let safeData = data;
       if (
-        data &&
-        data.settings &&
-        (data.settings.receipt_api_token || data.settings.yandex_backup_token)
+        !window.CardMinderBackend ||
+        !window.CardMinderBackend.stateCache ||
+        typeof window.CardMinderBackend.stateCache.save !== 'function'
       ) {
-        const cleanSettings = { ...data.settings };
-        delete cleanSettings.receipt_api_token;
-        delete cleanSettings.yandex_backup_token;
-        safeData = { ...data, settings: cleanSettings };
+        return;
       }
-      localStorage.setItem(
-        stateCacheKey(),
-        JSON.stringify({ at: Date.now(), data: safeData }),
-      );
+      const result = await window.CardMinderBackend.stateCache.save({
+        at: Date.now(),
+        data: cleanStateForCache(data),
+      });
+      if (result && result.ok === false) {
+        debugLog('saveStateCache', result.code || result);
+      }
     } catch (err) {
       debugLog('saveStateCache', err);
     }
@@ -1424,6 +1511,7 @@ import {
     if (opts.remember !== false) setTelegramLocalModeFlag(true);
     closeModal();
     APP_MODE = 'local';
+    clearLegacyStateCache();
     state.data = null;
     state.error = null;
     state.offline = false;
@@ -1477,7 +1565,7 @@ import {
       state.error = null;
       state.offline = false;
       state.cachedAt = null;
-      saveStateCache(data);
+      await saveStateCache(data);
       queueTelegramNotifications();
       if (APP_MODE === 'local') {
         syncLocalNotifications();
@@ -1497,7 +1585,7 @@ import {
         return;
       }
       state.error = err && err.message ? err.message : String(err);
-      const cached = loadStateCache();
+      const cached = await loadStateCache();
       if (cached) {
         state.data = cached.data;
         state.cachedAt = cached.at || null;
@@ -1935,7 +2023,7 @@ import {
       state.pendingImport = null;
       state.pendingSyncInput = null;
       try {
-        localStorage.removeItem('cardminder_state_cache_local_v2');
+        clearLegacyStateCache();
       } catch (err) {
         debugLog('resetVaultFromUi', err);
       }
@@ -2010,7 +2098,7 @@ import {
     state.deepLinkHandled = false;
     state.pendingImport = null;
     try {
-      localStorage.removeItem('cardminder_state_cache_local_v2');
+      clearLegacyStateCache();
     } catch (err) {
       debugLog('onVaultUnlocked', err);
     }
@@ -2209,7 +2297,7 @@ import {
         localStorage.removeItem('cardminder_owner_filter');
         localStorage.removeItem(PAYMENTS_VIEW_STORAGE_KEY);
         localStorage.removeItem('cardminder_onboarding_seen_v1');
-        localStorage.removeItem('cardminder_state_cache_local_v2');
+        clearLegacyStateCache();
       } catch (err) {
         debugLog('performLogoutKruglik', err);
       }
@@ -2235,6 +2323,7 @@ import {
     } catch (err) {
       debugLog('lockVaultNow', err);
     }
+    clearLegacyStateCache();
     closeModal();
     state.data = null;
     state.loading = false;
@@ -6084,7 +6173,7 @@ import {
       state.pendingSyncInput = null;
       state.onboardingChecked = false;
       try {
-        localStorage.removeItem('cardminder_state_cache_local_v2');
+        clearLegacyStateCache();
         localStorage.removeItem('cardminder_owner_filter');
         localStorage.removeItem(PAYMENTS_VIEW_STORAGE_KEY);
       } catch (err) {
@@ -6174,11 +6263,11 @@ import {
       state.pendingImport = null;
       state.pendingSyncInput = null;
       try {
-        localStorage.removeItem('cardminder_state_cache_local_v2');
+        clearLegacyStateCache();
       } catch (err) {
         debugLog('checkOwnerCloudAccess', err);
       }
-      saveStateCache(data);
+      await saveStateCache(data);
       queueTelegramNotifications();
       closeModal();
       setAppModeUi();
