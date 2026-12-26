@@ -1999,7 +1999,7 @@ test('Smart Card Picker: выбор карты, лимит, «Не подход�
 });
 
 
-test('Бэкап: «Сохранить в Файлы / iCloud» — JSON и .enc через navigator.share', async ({
+test('Бэкап: «Сохранить в Файлы» — JSON и .enc через navigator.share', async ({
   page,
 }) => {
   await page.addInitScript(function () {
@@ -2049,7 +2049,7 @@ test('Бэкап: «Сохранить в Файлы / iCloud» — JSON и .enc
   await page.click('[data-action="download-backup"]');
   const shareJsonBtn = page.locator('[data-modal-action="share-backup-json"]');
   await expect(shareJsonBtn).toBeVisible();
-  await expect(shareJsonBtn).toContainText('📤 Сохранить в Файлы / iCloud');
+  await expect(shareJsonBtn).toContainText('📤 Сохранить в Файлы');
   await shareJsonBtn.click();
   await page.waitForFunction(function () {
     return window.__shareCalls.length === 1;
@@ -2063,13 +2063,13 @@ test('Бэкап: «Сохранить в Файлы / iCloud» — JSON и .enc
   expect(jsonShare.files[0].type).toBe('application/json');
   const jsonBackup = JSON.parse(jsonShare.texts[0]);
   expect(Array.isArray(jsonBackup.cards)).toBe(true);
-  await expect(page.locator('#toast')).toContainText('Бэкап передан в «Файлы» / iCloud');
+  await expect(page.locator('#toast')).toContainText('Бэкап передан в «Файлы»');
 
   // Зашифрованный сейф .enc.
   await page.click('[data-action="download-backup"]');
   const shareEncBtn = page.locator('[data-modal-action="share-backup-encrypted"]');
   await expect(shareEncBtn).toBeVisible();
-  await expect(shareEncBtn).toContainText('Сохранить в Файлы / iCloud (.enc)');
+  await expect(shareEncBtn).toContainText('Сохранить в Файлы (.enc)');
   await shareEncBtn.click();
   await page.waitForFunction(function () {
     return window.__shareCalls.length === 2;
@@ -3682,6 +3682,12 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
               }
               if (
                 input &&
+                Object.prototype.hasOwnProperty.call(input, 'tg_auto_backup')
+              ) {
+                payload.settings.tg_auto_backup = input.tg_auto_backup !== false;
+              }
+              if (
+                input &&
                 Object.prototype.hasOwnProperty.call(input, 'yandex_backup_token')
               ) {
                 payload.settings.yandex_backup_token_set = Boolean(
@@ -3733,6 +3739,31 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
     'Данные автоматически доступны на всех ваших устройствах внутри Telegram. Раз в неделю бот присылает резервный JSON-файл в личный чат. Чтобы перенести данные в PWA или APK, используйте ручной экспорт/импорт',
   );
   await expect(page.locator('#yandex-backup-token')).toHaveCount(0);
+
+  // Автобэкап в Telegram включён по умолчанию и переключается в настройках.
+  const autoBackupToggle = page.locator('#tg-auto-backup');
+  await expect(autoBackupToggle).toBeVisible();
+  await expect(autoBackupToggle).toBeChecked();
+  await expect(settingsView).toContainText('Автоматический бэкап в Telegram');
+  await expect(settingsView).toContainText('по понедельникам в 11:00 МСК');
+  await autoBackupToggle.uncheck();
+  await expect(autoBackupToggle).not.toBeChecked();
+  await expect(settingsView).toContainText('Отправка отключена');
+  let autoBackupCalls = await page.evaluate(function () {
+    return window.__serverlessLog.filter(function (c) {
+      return c.name === 'saveSettings' && c.input && 'tg_auto_backup' in c.input;
+    });
+  });
+  expect(autoBackupCalls.length).toBeGreaterThan(0);
+  expect(autoBackupCalls[autoBackupCalls.length - 1].input.tg_auto_backup).toBe(false);
+  await autoBackupToggle.check();
+  await expect(autoBackupToggle).toBeChecked();
+  autoBackupCalls = await page.evaluate(function () {
+    return window.__serverlessLog.filter(function (c) {
+      return c.name === 'saveSettings' && c.input && 'tg_auto_backup' in c.input;
+    });
+  });
+  expect(autoBackupCalls[autoBackupCalls.length - 1].input.tg_auto_backup).toBe(true);
 
   // Вариант Б: подсказка и блок токена раскрываются.
   await modeYandex.click();

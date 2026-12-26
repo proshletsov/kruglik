@@ -430,9 +430,17 @@ function stripLegacyGoogleSettings(settings) {
   return out;
 }
 
+// Автобэкап в Telegram включён по умолчанию; отключает только явное false.
+function parseTgAutoBackupFlag(value) {
+  if (value === false || value === 0) return false;
+  if (typeof value === 'string' && /^(?:false|0|off|no)$/i.test(value.trim())) return false;
+  return true;
+}
+
 // Наружу (UI/API) отдаём только признак наличия токена, не сам секрет.
 function sanitizeSettingsForClient(settings) {
   const out = stripLegacyGoogleSettings(settings);
+  out.tg_auto_backup = parseTgAutoBackupFlag(out.tg_auto_backup);
   const token = typeof out.receipt_api_token === 'string' ? out.receipt_api_token.trim() : '';
   delete out.receipt_api_token;
   out.receipt_api_token_set = Boolean(token);
@@ -3634,6 +3642,9 @@ export async function updateSettings(rawInput) {
     if (hasOwn(input, 'report_enabled')) {
       next.report_enabled = Boolean(input.report_enabled);
     }
+    if (hasOwn(input, 'tg_auto_backup')) {
+      next.tg_auto_backup = parseTgAutoBackupFlag(input.tg_auto_backup);
+    }
     if (hasOwn(input, 'receipt_api_token')) {
       const rawToken = String(input.receipt_api_token == null ? '' : input.receipt_api_token).trim();
       if (rawToken.length > 512) {
@@ -4012,6 +4023,9 @@ export async function restoreBackup(rawInput) {
   const settings = {
     rate: Number.isFinite(rateNum) && rateNum >= 0 && rateNum <= 100 ? rateNum : 16.5,
     savings_override: overrideNum,
+    tg_auto_backup: hasOwn(settingsIn, 'tg_auto_backup')
+      ? parseTgAutoBackupFlag(settingsIn.tg_auto_backup)
+      : parseTgAutoBackupFlag(existingSettingsForRestore.tg_auto_backup),
     yandex_backup_mode: preservedYandexBackupMode,
     yandex_backup_last_sync: preservedYandexBackupLastSync,
   };

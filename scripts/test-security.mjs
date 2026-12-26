@@ -2105,6 +2105,33 @@ try {
   }
 
   kv._reset();
+  await kv.set('cardminder:settings', { rate: 16.5 });
+  eq(
+    (await cardsLib.buildState()).settings.tg_auto_backup,
+    true,
+    'tg_auto_backup: отсутствует в старых настройках → включён',
+  );
+  const autoOff = await cardsLib.updateSettings({ tg_auto_backup: false });
+  eq(autoOff.settings.tg_auto_backup, false, 'tg_auto_backup: false сохраняется');
+  eq(
+    (await cardsLib.buildState()).settings.tg_auto_backup,
+    false,
+    'tg_auto_backup: false отражается в state',
+  );
+  const autoBackupOff = await cardsLib.buildBackup();
+  eq(autoBackupOff.settings.tg_auto_backup, false, 'tg_auto_backup: false попадает в бэкап');
+  const autoOn = await cardsLib.updateSettings({ tg_auto_backup: true });
+  eq(autoOn.settings.tg_auto_backup, true, 'tg_auto_backup: true сохраняется');
+  const autoKept = await cardsLib.updateSettings({ rate: 12 });
+  eq(autoKept.settings.tg_auto_backup, true, 'tg_auto_backup: не сбрасывается другим сохранением');
+  const restoredOff = await cardsLib.restoreBackup({
+    ...(await cardsLib.buildBackup()),
+    settings: { ...(await cardsLib.buildBackup()).settings, tg_auto_backup: false },
+  });
+  eq(restoredOff.settings.tg_auto_backup, false, 'tg_auto_backup: false восстанавливается из бэкапа');
+  await cardsLib.updateSettings({ tg_auto_backup: true });
+
+  kv._reset();
   const weirdName = 'Счёт\u0000<script>alert(1)</script>\uD800';
   const weirdAcc = (
     await ledger.saveAccount({ name: weirdName, type: 'debit', balance: 100 })

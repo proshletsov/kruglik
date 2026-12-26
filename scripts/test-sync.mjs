@@ -541,7 +541,7 @@ async function main() {
   /* 7. Серверная автовыгрузка JSON-бэкапа на Яндекс Диск (Mini App) */
   const { setMockFetch } = await import('./mock-sdk.mjs');
   const { OWNER_ID } = await import('./mock-config.mjs');
-  const { kv } = await import('./mock-sdk.mjs');
+  const { kv, sentDocuments } = await import('./mock-sdk.mjs');
   const cardsLib = await import('../tgcloud/lib/cards.js');
   const store = await import('../tgcloud/lib/store.js');
   const yandexBackup = await import('../tgcloud/lib/yandex-backup.js');
@@ -687,6 +687,25 @@ async function main() {
       'runDaily: режим telegram пропускает выгрузку',
     );
     eq(serverRequests.length, 0, 'runDaily: при режиме telegram нет запросов');
+
+    // tg_auto_backup=false: пропускаем бэкап в Telegram, Яндекс-выгрузка продолжает работать.
+    await cardsLib.updateSettings({ tg_auto_backup: false, yandex_backup_mode: 'yandex_disk' });
+    serverRequests.length = 0;
+    sentDocuments.length = 0;
+    const backupDisabled = await autoBackupTask({}, {});
+    eq(
+      backupDisabled.skipped,
+      true,
+      'autoBackup: tg_auto_backup=false пропускает бэкап в Telegram',
+    );
+    eq(sentDocuments.length, 0, 'autoBackup: документ в Telegram не отправлен при false');
+    eq(
+      backupDisabled.yandex_backup && backupDisabled.yandex_backup.ok,
+      true,
+      'autoBackup: выгрузка на Яндекс Диск работает при tg_auto_backup=false',
+    );
+    eq(serverRequests.length, 2, 'autoBackup: 2 запроса на Яндекс Диск при отключённом Telegram-бэкапе');
+    await cardsLib.updateSettings({ tg_auto_backup: true });
   }
   setMockFetch(null);
 

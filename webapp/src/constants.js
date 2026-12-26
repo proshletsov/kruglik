@@ -833,15 +833,15 @@ export const SUBSCRIPTION_TEMPLATES = [
   },
   {
     key: 'apple_one',
-    name: 'Apple One / iCloud+',
-    label: 'Apple One / iCloud+',
+    name: 'Apple One',
+    label: 'Apple One',
     category: 'Экосистемы',
     amount: 20,
     currency: 'USD',
     period: 'monthly',
     period_days: null,
     hint: '$20/мес · Экосистемы · зарубежная подписка',
-    tags: ['apple', 'apple one', 'icloud', 'айклауд', 'эпл'],
+    tags: ['apple', 'apple one', 'эпл'],
   },
   {
     key: 'netflix',

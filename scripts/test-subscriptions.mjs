@@ -74,7 +74,7 @@ try {
     'GitHub Copilot',
     'Spotify',
     'YouTube Premium',
-    'Apple One / iCloud+',
+    'Apple One',
     'Netflix',
     'PlayStation Plus',
     'Xbox Game Pass',

@@ -720,6 +720,33 @@ import {
     }
   }
 
+  async function setTelegramAutoBackup(enabled) {
+    if (state.busy) return;
+    const nextValue = Boolean(enabled);
+    state.busy = true;
+    let saved = false;
+    try {
+      await callEndpoint('saveSettings', { tg_auto_backup: nextValue });
+      if (state.data && state.data.settings) {
+        state.data.settings.tg_auto_backup = nextValue;
+      }
+      haptic('success');
+      toast(
+        nextValue
+          ? '⏱ Автоматический бэкап в Telegram включён'
+          : '⏱ Автоматический бэкап в Telegram отключён',
+      );
+      saved = true;
+    } catch (err) {
+      haptic('error');
+      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+    } finally {
+      state.busy = false;
+    }
+    if (saved) await refresh();
+    else if (state.tab === 'backup' && !state.vaultGate) render();
+  }
+
   async function setTelegramNotifyEnabled(enabled) {
     setNotifyPref(Boolean(enabled));
     haptic('selection');
@@ -1609,7 +1636,7 @@ import {
       '<div class="field"><label for="vault-pass">Парольная фраза</label><input id="vault-pass" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" minlength="8" placeholder="не короче 8 символов"></div>' +
       '<div class="field"><label for="vault-pass2">Повторите парольную фразу</label><input id="vault-pass2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="ещё раз"></div>' +
       '<div class="error-box">⚠️ <b>Восстановить забытую парольную фразу невозможно.</b> Мы её не храним и не можем сбросить. Если забыть фразу, данные на устройстве и в облаке не расшифровать — останется только начать с нового сейфа или импортировать старый JSON-бэкап.</div>' +
-      '<div class="field-hint">💡 Сразу сохраните фразу в менеджере паролей (например, «Пароли iCloud» или «Google Пароли») или другом надёжном месте.</div>' +
+      '<div class="field-hint">💡 Сразу сохраните фразу в менеджере паролей (например, «Google Пароли» или «Пароли» на iPhone) или другом надёжном месте.</div>' +
       '<div class="field-hint" id="vault-strength">Надёжность фразы: — (минимум 8 символов)</div>' +
       '<div class="field-hint">После создания включится быстрый вход на этом устройстве (Face ID / Android Keystore / защищённый ключ браузера), если он поддерживается.</div>' +
       '<div class="setup-error" id="vault-error">' +
@@ -2207,7 +2234,7 @@ import {
     const html =
       '<div class="modal-header"><div class="modal-title">🔑 Новая парольная фраза</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
-      '<div class="field-hint">Сейф уже разблокирован. Задайте новую парольную фразу — старая перестанет работать. Новая фраза не хранится и не восстанавливается: сразу сохраните её в менеджере паролей (Пароли iCloud / Google Пароли).</div>' +
+      '<div class="field-hint">Сейф уже разблокирован. Задайте новую парольную фразу — старая перестанет работать. Новая фраза не хранится и не восстанавливается: сразу сохраните её в менеджере паролей (Google Пароли / Пароли на iPhone).</div>' +
       '<div class="field"><label for="setnew-pass">Новая фраза</label><input id="setnew-pass" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="не короче 8 символов"></div>' +
       '<div class="field"><label for="setnew-pass2">Повторите новую фразу</label><input id="setnew-pass2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></div>' +
       '<div class="field-hint" id="setnew-strength">Надёжность фразы: — (минимум 8 символов)</div>' +
@@ -3158,6 +3185,7 @@ import {
       'Данные автоматически доступны на всех ваших устройствах внутри Telegram. Раз в неделю бот присылает резервный JSON-файл в личный чат. Чтобы перенести данные в PWA или APK, используйте ручной экспорт/импорт';
     const hintYandex =
       'Сервер бота будет автоматически сохранять актуальный JSON-бэкап на ваш Яндекс Диск (<b>Приложения/CardMinder/backups/cardminder-tg-sync.json</b>) при ежедневном/недельном задании и по кнопке, чтобы вы могли легко импортировать его в автономный PWA или Android APK';
+    const autoBackupEnabled = settings.tg_auto_backup !== false;
     const disabled = state.busy ? ' disabled' : '';
     return (
       '<div class="section-card">' +
@@ -3181,6 +3209,14 @@ import {
       '</div>' +
       '<div class="field-hint sync-mode-hint">' +
       (isYandex ? hintYandex : esc(hintTelegram)) +
+      '</div>' +
+      '<div class="checkbox-row"><input type="checkbox" id="tg-auto-backup"' +
+      (autoBackupEnabled ? ' checked' : '') +
+      '><label for="tg-auto-backup">Автоматический бэкап в Telegram</label></div>' +
+      '<div class="field-hint" id="tg-auto-backup-hint">Резервная копия JSON приходит в чат с ботом по понедельникам в 11:00 МСК. ' +
+      (autoBackupEnabled
+        ? 'Отправка включена.'
+        : 'Отправка отключена; уведомления и синхронизация с Яндекс Диском работают как обычно.') +
       '</div>' +
       (isYandex
         ? '<div class="yandex-backup-box">' +
@@ -5339,7 +5375,7 @@ import {
       (APP_MODE === 'local'
         ? 'Файл JSON или зашифрованный .enc сохранится в «Загрузки».'
         : 'Файл придёт документом в чат с ботом (как команда /export).') +
-      ' Автобэкап — каждый понедельник в 11:00 МСК. Импорт полностью заменит текущие данные.</div>' +
+      ' Автобэкап в Telegram — каждый понедельник в 11:00 МСК (переключатель в «Синхронизация и бэкапы»). Импорт полностью заменит текущие данные.</div>' +
       '<div class="field-hint">Последний бэкап: ' +
       esc(lastBackupText) +
       (s.last_backup_error ? ' · ошибка: ' + esc(s.last_backup_error) : '') +
@@ -5396,7 +5432,7 @@ import {
       '</div>' +
       '<div class="field-hint">Круглик 2.5 — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (APP_MODE === 'local'
-        ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве; синхронизация с Яндекс Диском или локальный экспорт/импорт доступны в «Настройках».'
+        ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'
         : ' ☁️ Telegram Mini App: бот @kruglikapp, владелец ' +
           esc(d.owner_id) +
           '. Данные шифруются локально (AES-256-GCM), в облако передаются только зашифрованные файлы.') +
@@ -9894,10 +9930,10 @@ import {
       '<div class="error-box">JSON-файл содержит все карты, суммы и историю <b>в открытом виде</b>. Не пересылайте его в мессенджерах и не храните в облаке без защиты. Для хранения и переноса лучше скачать зашифрованный сейф.</div>' +
       '<div class="field-hint">Зашифрованный файл <b>.enc</b> — это конверт <b>cardminder-vault-v1</b>; для его открытия понадобится ваша парольная фраза.</div>' +
       '<button type="button" class="btn btn-primary" data-modal-action="export-backup-encrypted">🔐 Скачать зашифрованный сейф (.enc)</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="share-backup-encrypted">📤 Сохранить в Файлы / iCloud (.enc)</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="share-backup-encrypted">📤 Сохранить в Файлы (.enc)</button>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="export-backup-json">📄 Скачать JSON (не зашифрован)</button>' +
-      '<button type="button" class="btn btn-ghost" data-modal-action="share-backup-json">📤 Сохранить в Файлы / iCloud</button>' +
-      '<div class="field-hint">На iPhone кнопка «Сохранить в Файлы / iCloud» открывает системное меню «Поделиться»: выберите «Сохранить в Файлы» → iCloud Drive. Если меню недоступно, файл скачается обычным способом.</div>' +
+      '<button type="button" class="btn btn-ghost" data-modal-action="share-backup-json">📤 Сохранить в Файлы</button>' +
+      '<div class="field-hint">На iPhone кнопка «Сохранить в Файлы» открывает системное меню «Поделиться»: выберите «Сохранить в Файлы». Если меню недоступно, файл скачается обычным способом.</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button></div>';
     openModal(html);
   }
@@ -9956,7 +9992,7 @@ import {
       }
       haptic('success');
       toast(
-        (result.shared ? '📤 Бэкап передан в «Файлы» / iCloud: ' : '💾 Бэкап сохранён: ') +
+        (result.shared ? '📤 Бэкап передан в «Файлы»: ' : '💾 Бэкап сохранён: ') +
           filename +
           ' (' +
           (res.cards != null ? res.cards : 15) +
@@ -9994,7 +10030,7 @@ import {
       haptic('success');
       toast(
         (result.shared
-          ? '📤 Зашифрованный сейф передан в «Файлы» / iCloud: '
+          ? '📤 Зашифрованный сейф передан в «Файлы»: '
           : '🔐 Зашифрованный сейф сохранён: ') + filename,
       );
     } catch (err) {
@@ -10932,6 +10968,9 @@ import {
     viewEl.addEventListener('change', function (e) {
       if (e.target && e.target.id === 'tg-notify-toggle') {
         setTelegramNotifyEnabled(Boolean(e.target.checked));
+      }
+      if (e.target && e.target.id === 'tg-auto-backup') {
+        setTelegramAutoBackup(Boolean(e.target.checked));
       }
       if (e.target && e.target.getAttribute && e.target.getAttribute('data-month-target')) {
         setMoneyMonth(e.target.getAttribute('data-month-target'), e.target.value);

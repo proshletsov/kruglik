@@ -782,6 +782,11 @@ check('Скрипты сборки и публичные тесты', () => {
     assert(app.includes(marker), `app.js: нет UI-хука сейфа ${marker}`);
   }
   assert(app.includes('openVaultGate(false)'), 'app.js: «Заблокировать сейчас» не отключает авто-разблокировку по устройству');
+  assert(!/icloud/i.test(app), 'UI: остались упоминания iCloud');
+  assert(
+    app.includes('Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках»'),
+    'UI: «О приложении» не содержит актуальную формулировку резервного копирования',
+  );
   for (const marker of [
     'navigator.share',
     'navigator.canShare',
@@ -795,7 +800,11 @@ check('Скрипты сборки и публичные тесты', () => {
     'ics-export-card',
     'Сохранить в календарь (.ics)',
     'Восстановить забытую парольную фразу невозможно',
-    'Пароли iCloud',
+    'Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках»',
+    'tg_auto_backup',
+    'tg-auto-backup',
+    'Автоматический бэкап в Telegram',
+    'по понедельникам в 11:00 МСК',
     'Google Пароли',
     'ownersList',
     'openOwnersEditorModal',
@@ -821,7 +830,7 @@ check('Скрипты сборки и публичные тесты', () => {
     'shareBackupFile',
     'new File([jsonString], filename, { type: \'application/json\' })',
     "title: 'Круглик Backup'",
-    'Сохранить в Файлы / iCloud',
+    'Сохранить в Файлы',
     'downloadEncryptedBackup',
     'JSON-файл содержит все карты, суммы и историю',
     'exportEncrypted',

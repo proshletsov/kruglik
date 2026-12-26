@@ -140,14 +140,15 @@ try {
     appJs.includes('shareBackupFile') &&
       appJs.includes('new File([jsonString], filename, { type: \'application/json\' })') &&
       appJs.includes("title: 'Круглик Backup'"),
-    'app.js: нет shareBackupFile для Файлы / iCloud',
+    'app.js: нет shareBackupFile для сохранения в Файлы',
   );
   ok(
     appJs.includes('share-backup-json') &&
       appJs.includes('share-backup-encrypted') &&
-      appJs.includes('Сохранить в Файлы / iCloud'),
-    'app.js: нет кнопок «Сохранить в Файлы / iCloud»',
+      appJs.includes('Сохранить в Файлы'),
+    'app.js: нет кнопок «Сохранить в Файлы»',
   );
+  ok(!/icloud/i.test(appJs), 'app.js: остались упоминания iCloud');
   ok(
     (html.match(/data-tab="/g) || []).length === 4 &&
       ['cards', 'operations', 'accounts', 'analytics'].every((t) =>
@@ -192,7 +193,14 @@ try {
   ok(appJs.includes('data:text/calendar;charset=utf-8,') && appJs.includes('window.location.href = dataUrl'), 'app.js: iOS .ics не открывается прямым data:text/calendar');
   ok(appJs.includes('iosCalendar: true') && appJs.includes('allowShare: false'), 'app.js: .ics не отключён от navigator.share');
   ok(appJs.includes('ics-export-card') && appJs.includes('Сохранить в календарь (.ics)'), 'app.js: нет кнопок сохранения .ics по областям');
-  ok(appJs.includes('Восстановить забытую парольную фразу невозможно') && appJs.includes('Пароли iCloud'), 'app.js: нет предупреждения о мастер-фразе');
+  ok(appJs.includes('Восстановить забытую парольную фразу невозможно') && appJs.includes('Google Пароли'), 'app.js: нет предупреждения о мастер-фразе');
+  ok(
+    appJs.includes('tg_auto_backup') &&
+      appJs.includes('tg-auto-backup') &&
+      appJs.includes('Автоматический бэкап в Telegram') &&
+      appJs.includes('по понедельникам в 11:00 МСК'),
+    'app.js: нет переключателя автобэкапа в Telegram',
+  );
 
   /* 3. manifest: относительные пути под /<repo>/ */
   const manifest = JSON.parse(read(outA, 'manifest.webmanifest'));
