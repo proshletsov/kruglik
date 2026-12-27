@@ -232,6 +232,26 @@ function validateToken(token) {
   return trimmed;
 }
 
+function assertFinalResponseUrl(res, initialUrl) {
+  const finalUrl = res && typeof res.url === 'string' ? res.url.trim() : '';
+  if (!finalUrl || finalUrl === initialUrl) return;
+  try {
+    assertYandexHttpsUrl(finalUrl);
+  } catch (err) {
+    const detail =
+      err && err.description
+        ? String(err.description)
+        : err && err.message
+          ? String(err.message)
+          : '';
+    throw bad(
+      'Яндекс Диск перенаправил запрос на недопустимый адрес' +
+        (detail ? ': ' + detail : ''),
+      'INVALID_URL',
+    );
+  }
+}
+
 async function yandexRequest(fetchFn, url, options, config) {
   let res;
   try {
@@ -252,6 +272,7 @@ async function yandexRequest(fetchFn, url, options, config) {
     }
     throw bad('Нет связи с Яндекс Диском', 'NETWORK');
   }
+  assertFinalResponseUrl(res, url);
   if (res && res.ok) return res;
   const status = Number(res && res.status) || 0;
   if (status === 404 && config && config.allowNotFound === true) return res;
@@ -395,6 +416,7 @@ export async function uploadBackupToYandex(token, jsonText, fetchFn, options) {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: content,
+      redirect: 'follow',
     },
     config,
   );
@@ -523,7 +545,7 @@ export async function downloadRemoteYandexBackup(token, fetchFn, options) {
   const fileRes = await yandexRequest(
     f,
     href,
-    { method: 'GET', headers: { Accept: 'application/json' } },
+    { method: 'GET', headers: { Accept: 'application/json' }, redirect: 'follow' },
     { timeoutMs },
   );
   let fileRead;

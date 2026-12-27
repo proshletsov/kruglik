@@ -641,6 +641,7 @@ async function main() {
       method,
       auth,
       body: options.body == null ? '' : String(options.body),
+      redirect: options.redirect == null ? null : options.redirect,
     });
     if (u.origin === 'https://cloud-api.yandex.net') {
       if (auth !== 'OAuth ' + SERVER_TOKEN) {
@@ -679,6 +680,7 @@ async function main() {
     'syncBackupToYandex: PUT /v1/disk/resources?path=app%3A%2Fbackups',
   );
   eq(folderReq.auth, 'OAuth ' + SERVER_TOKEN, 'syncBackupToYandex: папка создаётся с OAuth-токеном');
+  eq(folderReq.redirect, 'error', 'syncBackupToYandex: API-запрос папки не следует редиректам');
   ok(!folderReq.url.includes(SERVER_TOKEN), 'syncBackupToYandex: токен не в URL запроса папки');
   const metaReq = serverRequests[1];
   eq(metaReq.method, 'GET', 'syncBackupToYandex: GET метаданных');
@@ -689,9 +691,11 @@ async function main() {
     'syncBackupToYandex: path и overwrite=true в запросе',
   );
   eq(metaReq.auth, 'OAuth ' + SERVER_TOKEN, 'syncBackupToYandex: Authorization OAuth');
+  eq(metaReq.redirect, 'error', 'syncBackupToYandex: API-запрос ссылки не следует редиректам');
   ok(!metaReq.url.includes(SERVER_TOKEN), 'syncBackupToYandex: токен не в URL');
   const putReq = serverRequests[2];
   eq(putReq.method, 'PUT', 'syncBackupToYandex: PUT файла на upload.disk.yandex.ru');
+  eq(putReq.redirect, 'follow', 'syncBackupToYandex: загрузка по href следует редиректам Яндекса');
   ok(
     putReq.url.startsWith('https://upload.disk.yandex.ru/'),
     'syncBackupToYandex: загрузка на разрешённый хост',
@@ -1177,6 +1181,65 @@ async function main() {
     const autoConflict = await yandexBackup.maybeSyncBackupToYandex();
     eq(autoConflict.ok, false, 'maybeSyncBackupToYandex: конфликт → ok false');
     eq(autoConflict.code, 'SYNC_CONFLICT', 'maybeSyncBackupToYandex: код конфликта');
+
+    // Скачивание с Яндекс Диска: downloader.disk.yandex.ru отдаёт 302 на
+    // mds.storage.yandex.net; fetch должен следовать редиректу (redirect:'follow'),
+    // а итоговый URL — проходить allowlist Яндекса.
+    bmock.putFile(bpath, JSON.stringify(remoteFileBackup(), null, 2));
+    const downloadRedirects = [];
+    const allowedRedirectFetch = async (url, opts = {}) => {
+      const u = new URL(String(url));
+      if (u.hostname === 'downloader.disk.yandex.ru') {
+        downloadRedirects.push(opts.redirect || null);
+        const base = await bmock.fetch(url, {
+          ...opts,
+          headers: { ...(opts.headers || {}), Authorization: 'OAuth ' + SERVER_TOKEN },
+        });
+        return { ...base, url: 'https://mds.storage.yandex.net/rdisk/final-file?sig=1', redirected: true };
+      }
+      return bmock.fetch(url, opts);
+    };
+    const redirectedDownload = await yandexBackup.downloadRemoteYandexBackup(
+      SERVER_TOKEN,
+      allowedRedirectFetch,
+      { timeoutMs: 5000 },
+    );
+    ok(
+      redirectedDownload && Array.isArray(redirectedDownload.backup.cards),
+      'download: редирект downloader → mds.storage.yandex.net принят',
+    );
+    eq(downloadRedirects[0], 'follow', 'download: запрос файла идёт с redirect:follow');
+
+    const badRedirectFetch = async (url, opts = {}) => {
+      const u = new URL(String(url));
+      if (u.hostname === 'downloader.disk.yandex.ru') {
+        const base = await bmock.fetch(url, {
+          ...opts,
+          headers: { ...(opts.headers || {}), Authorization: 'OAuth ' + SERVER_TOKEN },
+        });
+        return { ...base, url: 'https://evil.example/file', redirected: true };
+      }
+      return bmock.fetch(url, opts);
+    };
+    const badRedirectErr = await yandexBackup
+      .downloadRemoteYandexBackup(SERVER_TOKEN, badRedirectFetch, { timeoutMs: 5000 })
+      .then(() => null, (err) => err);
+    eq(
+      errCode(badRedirectErr),
+      'INVALID_URL',
+      'download: редирект на не-яндексовый хост отклонён',
+    );
+    ok(
+      badRedirectErr &&
+        String(badRedirectErr.description || badRedirectErr.message || '').includes(
+          'недопустимый адрес',
+        ),
+      'download: ошибка недопустимого редиректа понятна',
+    );
+    ok(
+      !String(badRedirectErr && (badRedirectErr.description || badRedirectErr.message)).includes(SERVER_TOKEN),
+      'download: ошибка редиректа без токена',
+    );
     setMockFetch(null);
   }
 
