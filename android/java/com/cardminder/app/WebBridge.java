@@ -107,7 +107,12 @@ public class WebBridge {
         activity.applySystemBars(colorHex, light);
     }
 
-    /** Открывает OAuth-страницу во внешнем браузере (PWA/APK без client_secret). */
+    /**
+     * Открывает OAuth-страницу во внешнем браузере (для доната/ссылок).
+     * Вход через Яндекс в APK идёт через встроенный YandexOAuthActivity
+     * (см. startYandexOAuthFlow в MainActivity) — здесь остаётся только
+     * разрешённый allowlist для внешних ссылок.
+     */
     @JavascriptInterface
     public void openExternalUrl(String url) {
         try {
@@ -129,6 +134,17 @@ public class WebBridge {
         } catch (Exception err) {
             toast("Не удалось открыть браузер");
         }
+    }
+
+    /** Встроенный OAuth-вход Яндекс Диска: только authorize-URL Яндекса. */
+    @JavascriptInterface
+    public void startYandexOAuth(String url) {
+        if (!isTrustedPage()) return;
+        if (!YandexOAuthActivity.isAllowedAuthorizeUrl(url)) {
+            toast("Некорректная ссылка Яндекс OAuth");
+            return;
+        }
+        activity.startYandexOAuthFlow(url);
     }
 
     @JavascriptInterface

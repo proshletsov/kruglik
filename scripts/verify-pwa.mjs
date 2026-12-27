@@ -165,6 +165,7 @@ const PUBLIC_FILES = [
   'android/java/com/cardminder/app/MainActivity.java',
   'android/java/com/cardminder/app/PollScheduler.java',
   'android/java/com/cardminder/app/WebBridge.java',
+  'android/java/com/cardminder/app/YandexOAuthActivity.java',
   'android/res/mipmap-anydpi-v26/ic_launcher.xml',
   'android/res/drawable-nodpi/ic_launcher_foreground.png',
   'android/res/values/colors.xml',

@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 1002;
     private static final int REQ_VAULT_AUTH = 1003;
     private static final int REQ_CAMERA = 1004;
+    private static final int REQ_YANDEX_OAUTH = 1005;
     private static final String APP_ORIGIN = "https://appassets.androidplatform.net";
     private static final String ASSET_PREFIX = "/assets/www/";
     private static final String START_URL = APP_ORIGIN + ASSET_PREFIX + "index.html";
@@ -43,6 +44,9 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingWebPermission = null;
     private boolean vaultKeyAccessGranted = false;
     private volatile String trustedPageUrl = "";
+    private String pendingYandexOAuthResult = null;
+    private int pendingYandexOAuthAttempts = 0;
+    private boolean pageReady = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -78,7 +82,14 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                pageReady = false;
                 trustedPageUrl = url == null ? "" : url;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                deliverPendingYandexOAuthResult();
             }
 
             @Override
@@ -226,6 +237,63 @@ public class MainActivity extends Activity {
         return granted;
     }
 
+    /** Запускает встроенный OAuth-вход Яндекса; результат вернётся в WebView. */
+    public void startYandexOAuthFlow(final String url) {
+        runOnUiThread(() -> {
+            try {
+                if (!YandexOAuthActivity.isAllowedAuthorizeUrl(url)) {
+                    deliverYandexOAuthResult("", "Некорректная ссылка Яндекс OAuth", "");
+                    return;
+                }
+                Intent intent = new Intent(this, YandexOAuthActivity.class);
+                intent.putExtra(YandexOAuthActivity.EXTRA_URL, url);
+                startActivityForResult(intent, REQ_YANDEX_OAUTH);
+            } catch (Exception err) {
+                deliverYandexOAuthResult("", "Не удалось открыть вход через Яндекс", "");
+            }
+        });
+    }
+
+    /** Передаёт результат OAuth в JS (с очередью до готовности страницы). */
+    public void deliverYandexOAuthResult(
+            final String token, final String error, final String state) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("token", token == null ? "" : token);
+            payload.put("error", error == null ? "" : error);
+            payload.put("state", state == null ? "" : state);
+            pendingYandexOAuthResult = payload.toString();
+        } catch (Exception err) {
+            pendingYandexOAuthResult = "{\"token\":\"\",\"error\":\"OAuth error\",\"state\":\"\"}";
+        }
+        pendingYandexOAuthAttempts = 0;
+        runOnUiThread(this::deliverPendingYandexOAuthResult);
+    }
+
+    private void deliverPendingYandexOAuthResult() {
+        final WebView view = webView;
+        final String payload = pendingYandexOAuthResult;
+        if (view == null || !pageReady || payload == null) return;
+        pendingYandexOAuthResult = null;
+        String js = "(function(){var r="
+                + payload
+                + ";if(typeof window.__onYandexOAuthResult==='function')"
+                + "{window.__onYandexOAuthResult(r);return true;}return false;})()";
+        view.evaluateJavascript(js, value -> {
+            if (!"true".equals(value)) {
+                if (pendingYandexOAuthResult == null && pageReady && pendingYandexOAuthAttempts < 20) {
+                    pendingYandexOAuthAttempts++;
+                    pendingYandexOAuthResult = payload;
+                    if (webView != null) {
+                        webView.postDelayed(this::deliverPendingYandexOAuthResult, 250);
+                    }
+                }
+            } else {
+                pendingYandexOAuthAttempts = 0;
+            }
+        });
+    }
+
     public boolean isDeviceSecure() {
         try {
             KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
@@ -334,6 +402,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_YANDEX_OAUTH) {
+            if (resultCode == RESULT_OK && data != null) {
+                deliverYandexOAuthResult(
+                        data.getStringExtra(YandexOAuthActivity.EXTRA_TOKEN),
+                        data.getStringExtra(YandexOAuthActivity.EXTRA_ERROR),
+                        data.getStringExtra(YandexOAuthActivity.EXTRA_STATE));
+            } else {
+                deliverYandexOAuthResult("", "cancelled", "");
+            }
+            return;
+        }
         if (requestCode == REQ_VAULT_AUTH) {
             String id = pendingVaultAuthId == null ? "" : pendingVaultAuthId;
             pendingVaultAuthId = null;

@@ -1099,6 +1099,57 @@ try {
     'AndroidManifest: cleartext/debuggable/backup отключены',
   );
 
+  // Android OAuth Яндекс Диска: встроенный WebView-вход вместо блокируемой навигации.
+  const yandexOAuthActivity = read('android/java/com/cardminder/app/YandexOAuthActivity.java');
+  for (const marker of [
+    'startYandexOAuthFlow',
+    'deliverYandexOAuthResult',
+    '__onYandexOAuthResult',
+    'REQ_YANDEX_OAUTH',
+    'YandexOAuthActivity',
+  ]) {
+    ok(mainActivity.includes(marker), `MainActivity OAuth: ${marker}`);
+  }
+  ok(
+    webBridge.includes('public void startYandexOAuth(String url)') &&
+      webBridge.includes('YandexOAuthActivity.isAllowedAuthorizeUrl(url)'),
+    'WebBridge OAuth: мост startYandexOAuth проверяет authorize-URL',
+  );
+  for (const marker of [
+    'isAllowedAuthorizeUrl',
+    'isAllowedNavigation',
+    'isRedirectUri',
+    'REDIRECT_URI',
+    'oauth.yandex.ru',
+    'shouldOverrideUrlLoading',
+    'getEncodedFragment',
+    'access_token',
+    'setAllowFileAccess(false)',
+    'setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW)',
+    'WebView.setWebContentsDebuggingEnabled(false)',
+  ]) {
+    ok(yandexOAuthActivity.includes(marker), `YandexOAuthActivity: ${marker}`);
+  }
+  ok(
+    !yandexOAuthActivity.includes('addJavascriptInterface') &&
+      !yandexOAuthActivity.includes('setJavaScriptCanOpenWindowsAutomatically(true)'),
+    'YandexOAuthActivity: без JS-моста и новых окон',
+  );
+  ok(
+    manifest.includes('android:name=".YandexOAuthActivity"') &&
+      /YandexOAuthActivity[\s\S]{0,160}android:exported="false"/.test(manifest),
+    'AndroidManifest: YandexOAuthActivity не экспортирован',
+  );
+  const mainOAuthAndroid = read('webapp/src/main.js');
+  for (const marker of [
+    '__onYandexOAuthResult',
+    'handleExternalYandexOAuthResult',
+    'normalizeExternalOAuthResult',
+    'ANDROID_BRIDGE.startYandexOAuth(url)',
+  ]) {
+    ok(mainOAuthAndroid.includes(marker), `main.js Android OAuth: ${marker}`);
+  }
+
   const vaultSrc = read('standalone/vault-crypto.js');
   ok(
     vaultSrc.includes('DEFAULT_PBKDF2_ITERATIONS = 310000') &&

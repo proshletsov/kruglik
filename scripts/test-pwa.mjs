@@ -717,6 +717,12 @@ try {
       css.includes('.donate-btn'),
     'style.css: нет стилей карточки поддержки на CSS-переменных',
   );
+  ok(
+    appJs.includes('__onYandexOAuthResult') &&
+      appJs.includes('handleExternalYandexOAuthResult') &&
+      appJs.includes('ANDROID_BRIDGE.startYandexOAuth(url)'),
+    'app.js: Android OAuth-мост и обработчик результата на месте',
+  );
   ok(appJs.includes('applyStandaloneViewportHeight') && appJs.includes('--app-height'), 'app.js: нет JS-высоты standalone');
   ok(html.includes('name="cardminder-version"'), 'index.html: нет meta версии');
   const icsBundlePart = bundle;

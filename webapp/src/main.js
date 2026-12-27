@@ -10,6 +10,9 @@ import {
   parseYandexOAuthHash,
   YANDEX_CLIENT_ID_STORAGE,
   YANDEX_OAUTH_STATE_KEY,
+  YANDEX_OAUTH_TOKEN_MAX_LENGTH,
+  YANDEX_OAUTH_ERROR_MAX_LENGTH,
+  YANDEX_OAUTH_STATE_MAX_LENGTH,
   NEW_DEVICE_OAUTH_FLAG,
   AUTO_LOCK_BG_MS,
   AUTO_LOCK_IDLE_MS,
@@ -349,6 +352,102 @@ import {
     }
   }
   captureOAuthRedirect();
+
+  function hasControlChars(value) {
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (code <= 0x1f || code === 0x7f) return true;
+    }
+    return false;
+  }
+
+  function cleanOAuthText(value, maxLength) {
+    const source = String(value == null ? '' : value);
+    let out = '';
+    for (let i = 0; i < source.length && out.length < maxLength; i++) {
+      const code = source.charCodeAt(i);
+      if (code >= 0x20 && code !== 0x7f) out += source.charAt(i);
+    }
+    return out.trim();
+  }
+
+  function normalizeExternalOAuthResult(result) {
+    const source = result && typeof result === 'object' ? result : {};
+    const rawToken = String(source.token == null ? '' : source.token).trim();
+    const token =
+      rawToken.length > YANDEX_OAUTH_TOKEN_MAX_LENGTH || hasControlChars(rawToken)
+        ? ''
+        : rawToken;
+    const error = cleanOAuthText(source.error, YANDEX_OAUTH_ERROR_MAX_LENGTH);
+    const state = cleanOAuthText(source.state, YANDEX_OAUTH_STATE_MAX_LENGTH);
+    return { token: token, error: error, state: state };
+  }
+
+  function handleExternalYandexOAuthResult(result) {
+    const parsed = normalizeExternalOAuthResult(result);
+    const token = parsed.token;
+    const error = parsed.error;
+    const returnedState = parsed.state;
+    let stored = null;
+    try {
+      const raw = localStorage.getItem(YANDEX_OAUTH_STATE_KEY);
+      stored = raw ? JSON.parse(raw) : null;
+    } catch (err) {
+      stored = null;
+    }
+    const storedState = stored && stored.state ? String(stored.state) : '';
+    try {
+      localStorage.removeItem(YANDEX_OAUTH_STATE_KEY);
+    } catch (err) {
+      debugLog('handleExternalYandexOAuthResult', err);
+    }
+    let pendingError = '';
+    if (error) {
+      pendingError = error === 'cancelled' ? 'Вход через Яндекс отменён' : error;
+    } else if (!token) {
+      pendingError = 'Яндекс OAuth не вернул токен';
+    } else if (storedState && storedState !== returnedState) {
+      pendingError = 'Проверка state не пройдена — повторите вход через Яндекс';
+    }
+    if (pendingError) {
+      pendingOAuthToken = null;
+      pendingOAuthError = pendingError;
+      pendingYandexManualToken = null;
+    } else {
+      pendingOAuthToken = token;
+      pendingOAuthError = null;
+      pendingYandexManualToken = token;
+    }
+    let hasRestoreFlag = false;
+    try {
+      hasRestoreFlag = sessionStorage.getItem(NEW_DEVICE_OAUTH_FLAG) === '1';
+    } catch (err) {
+      hasRestoreFlag = false;
+    }
+    if (hasRestoreFlag) {
+      maybeResumeNewDeviceRestore();
+      return;
+    }
+    if (pendingError) {
+      const message = pendingError;
+      pendingOAuthError = null;
+      haptic('error');
+      toast('⚠️ Яндекс OAuth: ' + message, 'error');
+      return;
+    }
+    processPendingOAuth()
+      .then(function () {
+        return refreshSyncState();
+      })
+      .then(function () {
+        if (!state.vaultGate) render();
+      })
+      .catch(function (err) {
+        debugLog('handleExternalYandexOAuthResult', err);
+      });
+  }
+
+  window.__onYandexOAuthResult = handleExternalYandexOAuthResult;
 
   function ownersList() {
     if (state.data && Array.isArray(state.data.owners) && state.data.owners.length) {
@@ -2698,6 +2797,24 @@ import {
       encodeURIComponent(yandexRedirectUri()) +
       '&state=' +
       encodeURIComponent(state);
+    if (ANDROID_BRIDGE && typeof ANDROID_BRIDGE.startYandexOAuth === 'function') {
+      try {
+        ANDROID_BRIDGE.startYandexOAuth(url);
+        haptic('selection');
+        return;
+      } catch (err) {
+        debugLog('startYandexOAuth.android', err);
+      }
+    }
+    if (ANDROID_BRIDGE && typeof ANDROID_BRIDGE.openExternalUrl === 'function') {
+      try {
+        ANDROID_BRIDGE.openExternalUrl(url);
+        haptic('selection');
+        return;
+      } catch (err) {
+        debugLog('startYandexOAuth.androidExternal', err);
+      }
+    }
     window.location.href = url;
   }
 

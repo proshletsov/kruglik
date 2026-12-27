@@ -3564,6 +3564,164 @@ test('Поддержка проекта: Telegram Mini App — openLink(url, { t
   expect(calls.webOpen).toBe(0);
 });
 
+test('Android APK: OAuth Яндекса из восстановления и настроек через встроенный мост', async ({
+  page,
+  context,
+}) => {
+  await context.route('https://telegram.org/**', function (route) {
+    return route.abort();
+  });
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, PUT, POST, DELETE, OPTIONS',
+    'access-control-allow-headers': 'Authorization, Content-Type, Accept',
+  };
+  await context.route('https://cloud-api.yandex.net/**', async function (route) {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    const u = new URL(req.url());
+    if (
+      u.pathname.startsWith('/v1/disk/resources') &&
+      u.searchParams.get('path') === 'app:/vault.enc'
+    ) {
+      await route.fulfill({
+        status: 404,
+        headers: { ...cors, 'content-type': 'application/json' },
+        body: JSON.stringify({ error: 'DiskNotFoundError', description: 'not found' }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: { ...cors, 'content-type': 'application/json' },
+      body: '{}',
+    });
+  });
+  await page.addInitScript(function () {
+    try {
+      localStorage.setItem('cardminder_onboarding_seen_v1', '1');
+    } catch (e) {}
+    window.__oauthUrls = [];
+    window.__openExternalUrls = [];
+    window.CardMinderAndroid = {
+      startYandexOAuth: function (url) {
+        window.__oauthUrls.push(url);
+      },
+      openExternalUrl: function (url) {
+        window.__openExternalUrls.push(url);
+      },
+      saveFile: function () {
+        return 'Файл сохранён';
+      },
+      setSystemBars: function () {},
+      installApkUpdate: function () {},
+    };
+  });
+  const pageErrors = [];
+  page.on('pageerror', function (err) {
+    pageErrors.push(String(err && err.message ? err.message : err));
+  });
+
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+
+  // 1. «Восстановить с Яндекс Диска» открывает модалку, «Войти через Яндекс» вызывает мост.
+  await page.click('[data-action="vault-new-device-restore"]');
+  const modal = page.locator('#modal-root .modal');
+  await expect(modal).toBeVisible({ timeout: 10000 });
+  await expect(modal).toContainText('Восстановление с Яндекс Диска');
+  await modal.locator('[data-modal-action="new-device-oauth"]').click();
+  let oauthState = await page.evaluate(function () {
+    const raw = localStorage.getItem('cardminder_yandex_oauth_state');
+    return {
+      urls: window.__oauthUrls.slice(),
+      external: window.__openExternalUrls.slice(),
+      stored: raw ? JSON.parse(raw) : null,
+      flag: sessionStorage.getItem('cardminder_restore_after_oauth'),
+    };
+  });
+  expect(oauthState.urls).toHaveLength(1);
+  expect(oauthState.urls[0]).toMatch(
+    /^https:\/\/oauth\.yandex\.ru\/authorize\?response_type=token&client_id=/,
+  );
+  expect(oauthState.urls[0]).toContain(
+    'redirect_uri=' + encodeURIComponent('https://proshletsov.github.io/kruglik/'),
+  );
+  expect(oauthState.external).toEqual([]);
+  expect(oauthState.flag).toBe('1');
+  expect(oauthState.stored && oauthState.stored.state).toBeTruthy();
+
+  // 2. Неверный state отклоняется.
+  await page.evaluate(function () {
+    window.__onYandexOAuthResult({
+      token: 'yandex-token-bad-state',
+      error: '',
+      state: 'wrong-state',
+    });
+  });
+  await expect(modal).toContainText('Проверка state не пройдена', { timeout: 10000 });
+
+  // 3. Отмена входа показывается понятной ошибкой.
+  await modal.locator('[data-modal-action="new-device-oauth"]').click();
+  oauthState = await page.evaluate(function () {
+    return JSON.parse(localStorage.getItem('cardminder_yandex_oauth_state') || 'null');
+  });
+  expect(oauthState && oauthState.state).toBeTruthy();
+  await page.evaluate(function () {
+    window.__onYandexOAuthResult({ token: '', error: 'cancelled', state: '' });
+  });
+  await expect(modal).toContainText('Вход через Яндекс отменён', { timeout: 10000 });
+
+  // 4. Успешный токен продолжает восстановление (идёт запрос сейфа к Яндекс Диску).
+  await modal.locator('[data-modal-action="new-device-oauth"]').click();
+  oauthState = await page.evaluate(function () {
+    return JSON.parse(localStorage.getItem('cardminder_yandex_oauth_state') || 'null');
+  });
+  await page.evaluate(function (state) {
+    window.__onYandexOAuthResult({
+      token: 'yandex-token-restore',
+      error: '',
+      state: state,
+    });
+  }, oauthState.state);
+  await expect(modal).toContainText('В облаке нет сейфа app:/vault.enc', { timeout: 15000 });
+  await modal.locator('.modal-close[data-modal-action="close"]').click();
+
+  // 5. В настройках локального сейфа «Войти через Яндекс» сохраняет токен.
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  await expect(page.locator('[data-action="add-card"]')).toBeVisible({ timeout: 25000 });
+  await openSecondary(page, 'backup');
+  const yandexConnect = page.locator('[data-action="yandex-oauth"]');
+  await expect(yandexConnect).toBeVisible({ timeout: 10000 });
+  await yandexConnect.click();
+  oauthState = await page.evaluate(function () {
+    const raw = localStorage.getItem('cardminder_yandex_oauth_state');
+    return {
+      urls: window.__oauthUrls.slice(),
+      stored: raw ? JSON.parse(raw) : null,
+      flag: sessionStorage.getItem('cardminder_restore_after_oauth'),
+    };
+  });
+  expect(oauthState.urls).toHaveLength(4);
+  expect(oauthState.urls[3]).toContain('redirect_uri=');
+  expect(oauthState.flag).toBeNull();
+  await page.evaluate(function (state) {
+    window.__onYandexOAuthResult({
+      token: 'yandex-token-settings',
+      error: '',
+      state: state,
+    });
+  }, oauthState.stored.state);
+  await expect(page.locator('#toast')).toContainText('Яндекс Диск подключён', { timeout: 15000 });
+  await expect(page.locator('#view')).toContainText('Статус: подключено', { timeout: 15000 });
+  expect(pageErrors).toEqual([]);
+});
+
 test('Поддержка проекта: Android APK — CardMinderAndroid.openExternalUrl(url)', async ({
   page,
   context,
