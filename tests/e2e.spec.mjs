@@ -1968,7 +1968,7 @@ test('Долг/Уведомления/Настройки: статистика �
     'Ежедневная проверка идёт в выбранное время МСК',
   );
   await expect(page.locator('body')).toContainText('О приложении');
-  await expect(page.locator('body')).toContainText('Круглик 2.5.3 —');
+  await expect(page.locator('body')).toContainText('Круглик 2.5.4 —');
   await expect(page.locator('[data-action="screen-diagnostics"]')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Диагностика экрана');
   // Тап по логотипу больше не открывает скрытую диагностику.
@@ -1977,7 +1977,7 @@ test('Долг/Уведомления/Настройки: статистика �
   // Онбординг ссылается на «Настройки», а не на «Бэкап».
   await page.click('[data-action="show-onboarding"]');
   const onboarding = page.locator('#modal-root .modal');
-  await expect(onboarding).toContainText('Круглик 2.5.3');
+  await expect(onboarding).toContainText('Круглик 2.5.4');
   await expect(onboarding).toContainText('Умный выбор карты и кредитная карусель');
   await expect(onboarding).toContainText('Единый учёт счетов, операций и подписок');
   await expect(onboarding).toContainText('Сканер QR-чеков и архив');
@@ -2978,6 +2978,198 @@ test('Финансовый трекер: 4 вкладки, счета, опер�
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
+test('Операции: три кнопки быстрого действия, предвыбор типа, автофокус и адаптив', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+
+  // Счета и кредитная карта, чтобы у всех типов операций были доступные источники.
+  await page.click('[data-tab="accounts"]');
+  await page.click('[data-action="add-account"]');
+  await page.fill('#account-name', 'Дебетовая');
+  await page.fill('#account-balance', '10000');
+  await page.click('#account-form button[type="submit"]');
+  await expect(page.locator('.account-card', { hasText: 'Дебетовая' })).toBeVisible();
+
+  await page.click('[data-action="add-account"]');
+  await page.fill('#account-name', 'Копилка');
+  await page.selectOption('#account-type', 'savings');
+  await page.fill('#account-balance', '50000');
+  await page.click('#account-form button[type="submit"]');
+  await expect(page.locator('.account-card', { hasText: 'Копилка' })).toBeVisible();
+
+  await page.click('[data-tab="cards"]');
+  await page.click('[data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await page.fill('#card-form input[name="name"]', 'Кредитка');
+  await page.fill('#card-form input[name="debt"]', '5000');
+  await page.fill('#card-form input[name="due_date"]', '2027-02-01');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+
+  await page.click('[data-tab="operations"]');
+  const expenseBtn = page.locator('#view .quick-action-expense');
+  const incomeBtn = page.locator('#view .quick-action-income');
+  const transferBtn = page.locator('#view .quick-action-transfer');
+  await expect(page.locator('#view .quick-actions .quick-action-btn')).toHaveCount(3);
+  await expect(expenseBtn).toHaveText('− Расход');
+  await expect(incomeBtn).toHaveText('+ Доход');
+  await expect(transferBtn).toHaveText('⇄ Перевод');
+  await expect(page.locator('#view')).not.toContainText('+ Операция');
+
+  // Разные цветовые акценты у трёх кнопок.
+  const accents = await page.evaluate(function () {
+    return ['.quick-action-expense', '.quick-action-income', '.quick-action-transfer'].map(
+      function (sel) {
+        const el = document.querySelector('#view ' + sel);
+        const cs = el ? getComputedStyle(el) : null;
+        return cs ? { bg: cs.backgroundColor, color: cs.color } : null;
+      },
+    );
+  });
+  expect(accents.every(Boolean)).toBe(true);
+  expect(new Set(accents.map((a) => a.bg)).size).toBe(3);
+
+  // Мобильный 390×844: ряд из трёх равных кнопок под строкой выбора месяца, без overflow.
+  const mobileLayout = await page.evaluate(function () {
+    const topbar = document.querySelector('#view .money-topbar');
+    const nav = topbar.querySelector('.month-nav');
+    const qa = topbar.querySelector('.quick-actions');
+    const qaRect = qa.getBoundingClientRect();
+    const navRect = nav.getBoundingClientRect();
+    const topbarRect = topbar.getBoundingClientRect();
+    const cs = getComputedStyle(qa);
+    const buttons = Array.from(qa.querySelectorAll('.quick-action-btn')).map(function (btn) {
+      const r = btn.getBoundingClientRect();
+      return {
+        top: r.top,
+        width: r.width,
+        clientWidth: btn.clientWidth,
+        scrollWidth: btn.scrollWidth,
+      };
+    });
+    return {
+      display: cs.display,
+      columns: cs.gridTemplateColumns.split(' ').filter(Boolean).length,
+      qaTop: qaRect.top,
+      qaWidth: qaRect.width,
+      topbarWidth: topbarRect.width,
+      navBottom: navRect.bottom,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      buttons: buttons,
+    };
+  });
+  expect(mobileLayout.display).toBe('grid');
+  expect(mobileLayout.columns).toBe(3);
+  expect(mobileLayout.qaTop).toBeGreaterThanOrEqual(mobileLayout.navBottom - 1);
+  expect(Math.abs(mobileLayout.qaWidth - mobileLayout.topbarWidth)).toBeLessThanOrEqual(2);
+  expect(mobileLayout.overflow).toBeLessThanOrEqual(1);
+  expect(mobileLayout.buttons).toHaveLength(3);
+  const rowTop = mobileLayout.buttons[0].top;
+  for (const btn of mobileLayout.buttons) {
+    expect(Math.abs(btn.top - rowTop)).toBeLessThanOrEqual(1);
+    expect(btn.scrollWidth).toBeLessThanOrEqual(btn.clientWidth + 1);
+  }
+  expect(Math.abs(mobileLayout.buttons[0].width - mobileLayout.buttons[1].width)).toBeLessThanOrEqual(2);
+  expect(Math.abs(mobileLayout.buttons[1].width - mobileLayout.buttons[2].width)).toBeLessThanOrEqual(2);
+
+  // «− Расход»: expense, категории расходов, фокус в сумме, переключатель типа остаётся.
+  await expenseBtn.click();
+  await expect(page.locator('#transaction-form')).toBeVisible();
+  await expect(page.locator('#tx-type')).toHaveValue('expense');
+  await expect(page.locator('#tx-category-field')).toBeVisible();
+  await expect(page.locator('#tx-category')).toHaveValue('Продукты');
+  await expect(page.locator('#tx-amount')).toBeFocused();
+  await page.selectOption('#tx-type', 'income');
+  await expect(page.locator('#tx-category')).toHaveValue('Зарплата');
+  await expect(page.locator('#tx-source-label')).toContainText('зачисления');
+  await page.click('#modal-root .modal-close');
+  await expect(page.locator('#transaction-form')).toHaveCount(0);
+
+  // «+ Доход»: income, счёт зачисления и доходные категории, фокус в сумме.
+  await incomeBtn.click();
+  await expect(page.locator('#transaction-form')).toBeVisible();
+  await expect(page.locator('#tx-type')).toHaveValue('income');
+  await expect(page.locator('#tx-category-field')).toBeVisible();
+  await expect(page.locator('#tx-category')).toHaveValue('Зарплата');
+  await expect(page.locator('#tx-source-label')).toContainText('Счёт / Карта зачисления');
+  expect(await page.locator('#tx-source').inputValue()).toMatch(/^account:/);
+  await expect(page.locator('#tx-amount')).toBeFocused();
+  await page.click('#modal-root .modal-close');
+  await expect(page.locator('#transaction-form')).toHaveCount(0);
+
+  // «⇄ Перевод»: transfer, поля «Откуда/Куда», категория скрыта, фокус в сумме.
+  await transferBtn.click();
+  await expect(page.locator('#transaction-form')).toBeVisible();
+  await expect(page.locator('#tx-type')).toHaveValue('transfer');
+  await expect(page.locator('#tx-category-field')).toBeHidden();
+  await expect(page.locator('#tx-to-field')).toBeVisible();
+  await expect(page.locator('#tx-source-label')).toContainText('Откуда');
+  const transferPair = await page.evaluate(function () {
+    const from = document.querySelector('#tx-source').value;
+    const to = document.querySelector('#tx-to').value;
+    return { from: from, to: to };
+  });
+  expect(transferPair.from).toBeTruthy();
+  expect(transferPair.to).toBeTruthy();
+  expect(transferPair.from).not.toBe(transferPair.to);
+  await expect(page.locator('#tx-amount')).toBeFocused();
+  await page.click('#modal-root .modal-close');
+  await expect(page.locator('#transaction-form')).toHaveCount(0);
+
+  // На «Аналитике» тот же ряд из трёх кнопок и открытие нужного режима.
+  await page.click('[data-tab="analytics"]');
+  await expect(page.locator('#view .quick-action-btn')).toHaveCount(3);
+  await page.locator('#view .quick-action-transfer').click();
+  await expect(page.locator('#tx-type')).toHaveValue('transfer');
+  await expect(page.locator('#tx-to-field')).toBeVisible();
+  await page.click('#modal-root .modal-close');
+
+  // Десктоп 1024px: кнопки в одной строке с выбором месяца справа, без overflow.
+  await page.click('[data-tab="operations"]');
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(page.locator('#view .quick-action-btn')).toHaveCount(3);
+  const desktopLayout = await page.evaluate(function () {
+    const topbar = document.querySelector('#view .money-topbar');
+    const nav = topbar.querySelector('.month-nav');
+    const qa = topbar.querySelector('.quick-actions');
+    const topbarRect = topbar.getBoundingClientRect();
+    const navRect = nav.getBoundingClientRect();
+    const qaRect = qa.getBoundingClientRect();
+    const buttons = Array.from(qa.querySelectorAll('.quick-action-btn')).map(function (btn) {
+      const r = btn.getBoundingClientRect();
+      return { top: r.top };
+    });
+    return {
+      display: getComputedStyle(qa).display,
+      navRight: navRect.right,
+      qaLeft: qaRect.left,
+      qaRight: qaRect.right,
+      topbarRight: topbarRect.right,
+      sameRow:
+        qaRect.top < navRect.bottom &&
+        qaRect.bottom > navRect.top &&
+        qaRect.left > navRect.right,
+      buttonsSameRow: buttons.every(function (b) {
+        return Math.abs(b.top - buttons[0].top) <= 1;
+      }),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  expect(desktopLayout.display).toBe('flex');
+  expect(desktopLayout.sameRow).toBe(true);
+  expect(desktopLayout.buttonsSameRow).toBe(true);
+  expect(Math.abs(desktopLayout.qaRight - desktopLayout.topbarRight)).toBeLessThanOrEqual(2);
+  expect(desktopLayout.overflow).toBeLessThanOrEqual(1);
+});
+
 test('Операции: пополнение кредитки (income) и перевод со счёта на карту (transfer) с откатом', async ({
   page,
 }) => {
@@ -3346,7 +3538,7 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('Чек: вставка QR в + Операция, проверка товаров по токену и карточка чека', async ({
+test('Чек: вставка QR в форму операции, проверка товаров по токену и карточка чека', async ({
   page,
 }) => {
   await page.goto('/', { waitUntil: 'load' });
@@ -4970,7 +5162,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
       }
     });
 
-    let currentRelease = androidReleasePayload('v2.5.3');
+    let currentRelease = androidReleasePayload('v2.5.4');
     await page.route('https://api.github.com/**', async function (route) {
       const req = route.request();
       if (req.method() === 'OPTIONS') {
@@ -5002,7 +5194,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
 
     const updateCard = page.locator('#android-update-card');
     await expect(updateCard).toBeVisible({ timeout: 10000 });
-    await expect(updateCard).toContainText('Текущая версия: 2.5.3');
+    await expect(updateCard).toContainText('Текущая версия: 2.5.4');
     await expect(updateCard).toContainText('Проверить обновления');
     await expect(updateCard).not.toContainText('Установить обновление');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
@@ -5011,9 +5203,9 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     expect(githubRequests).toEqual([]);
 
     // Актуальная версия: статус без кнопки установки.
-    currentRelease = androidReleasePayload('v2.5.3');
+    currentRelease = androidReleasePayload('v2.5.4');
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.3)');
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.4)');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
     expect(githubRequests).toEqual([
       'https://api.github.com/repos/proshletsov/kruglik/releases/latest',
@@ -5022,14 +5214,14 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     // Старая версия (ниже текущей по semver) не предлагается к установке.
     currentRelease = androidReleasePayload('v2.5.1');
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.3)');
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.4)');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
     await expect.poll(function () {
       return githubRequests.length;
     }).toBe(2);
 
     // Новая версия без обязательного .sha256 не предлагается к установке.
-    currentRelease = androidReleasePayload('v2.5.4', { sha: false });
+    currentRelease = androidReleasePayload('v2.5.5', { sha: false });
     await updateCard.locator('[data-action="check-android-update"]').click();
     await expect(updateCard).toContainText(
       'В релизе отсутствуют проверенные ассеты Kruglik.apk и Kruglik.apk.sha256',
@@ -5037,14 +5229,14 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
 
     // Новая версия с обоими ассетами: описание и кнопка установки.
-    currentRelease = androidReleasePayload('v2.5.4', {
+    currentRelease = androidReleasePayload('v2.5.5', {
       body: 'Что нового:\n- двухшаговое обновление APK\n- проверка SHA-256',
     });
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Доступна новая версия 2.5.4');
+    await expect(updateCard).toContainText('Доступна новая версия 2.5.5');
     await expect(updateCard).toContainText('двухшаговое обновление APK');
     const installBtn = updateCard.locator('[data-action="install-android-update"]');
-    await expect(installBtn).toHaveText('Установить обновление (2.5.4)');
+    await expect(installBtn).toHaveText('Установить обновление (2.5.5)');
     await installBtn.click();
 
     await expect(updateCard).toContainText('Скачивание: 0%...');
@@ -5086,7 +5278,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     await expect(updateCard).toContainText('Разрешите установку из этого источника');
     const retryInstallBtn = updateCard.locator('[data-action="install-android-update"]');
     await expect(retryInstallBtn).toBeEnabled();
-    await expect(retryInstallBtn).toHaveText('Установить обновление (2.5.4)');
+    await expect(retryInstallBtn).toHaveText('Установить обновление (2.5.5)');
 
     // Ошибка целостности от нативного загрузчика отображается в UI.
     await page.evaluate(function () {
@@ -5105,9 +5297,9 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     });
     expect(installCalls).toEqual([
       {
-        apkUrl: 'https://github.com/proshletsov/kruglik/releases/download/v2.5.4/Kruglik.apk',
+        apkUrl: 'https://github.com/proshletsov/kruglik/releases/download/v2.5.5/Kruglik.apk',
         sha256Url:
-          'https://github.com/proshletsov/kruglik/releases/download/v2.5.4/Kruglik.apk.sha256',
+          'https://github.com/proshletsov/kruglik/releases/download/v2.5.5/Kruglik.apk.sha256',
       },
     ]);
   });

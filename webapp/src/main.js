@@ -6511,7 +6511,7 @@ import {
       '<div class="section-title">' +
       (APP_MODE === 'local' ? 'ℹ️ О приложении' : 'ℹ️ О боте') +
       '</div>' +
-      // Версия приложения: 2.5.3 (отображается из APP_VERSION).
+      // Версия приложения: 2.5.4 (отображается из APP_VERSION).
       '<div class="field-hint">Круглик ' + esc(APP_VERSION) + ' — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (APP_MODE === 'local'
         ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'
@@ -6815,10 +6815,20 @@ import {
     );
   }
 
+  function renderQuickActionsHtml() {
+    return (
+      '<div class="quick-actions" role="group" aria-label="Быстрое добавление операции">' +
+      '<button type="button" class="quick-action-btn quick-action-expense" data-action="add-transaction" data-type="expense" aria-label="Добавить расход">− Расход</button>' +
+      '<button type="button" class="quick-action-btn quick-action-income" data-action="add-transaction" data-type="income" aria-label="Добавить доход">+ Доход</button>' +
+      '<button type="button" class="quick-action-btn quick-action-transfer" data-action="add-transaction" data-type="transfer" aria-label="Добавить перевод">⇄ Перевод</button>' +
+      '</div>'
+    );
+  }
+
   function renderTransactionsListHtml(list) {
     if (!list.length) {
       return (
-        '<div class="section-card"><div class="section-subtitle" style="margin:0">За этот месяц операций пока нет. Нажмите «+ Операция», чтобы добавить расход, доход или перевод.</div></div>'
+        '<div class="section-card"><div class="section-subtitle" style="margin:0">За этот месяц операций пока нет. Нажмите «− Расход», «+ Доход» или «⇄ Перевод», чтобы добавить операцию.</div></div>'
       );
     }
     const groups = new Map();
@@ -6855,7 +6865,7 @@ import {
     return (
       '<div class="money-topbar">' +
       renderMonthNav('operations', month) +
-      '<button type="button" class="payments-quick-btn" data-action="add-transaction">+ Операция</button>' +
+      renderQuickActionsHtml() +
       '</div>' +
       '<div class="money-summary-grid">' +
       '<div class="money-stat income"><span>Доходы</span><b>' +
@@ -7022,12 +7032,12 @@ import {
             )
           : '<div class="section-card"><div class="section-subtitle" style="margin:0">За ' +
             esc(formatMonthRu(month)) +
-            ' пока нет доходов и расходов.</div><button type="button" class="btn btn-ghost" data-action="add-transaction">+ Добавить операцию</button></div>');
+            ' пока нет доходов и расходов.</div><button type="button" class="btn btn-ghost" data-action="add-transaction" data-type="expense">Добавить расход</button></div>');
     }
     return (
       '<div class="money-topbar">' +
       renderMonthNav('analytics', month) +
-      '<button type="button" class="payments-quick-btn" data-action="add-transaction">+ Операция</button>' +
+      renderQuickActionsHtml() +
       '</div>' +
       analysisBody +
       renderSubscriptionsSection({ showAdd: true })
@@ -8581,7 +8591,7 @@ import {
     return result;
   }
 
-  function openTransactionModal(existing) {
+  function openTransactionModal(existing, opts) {
     if (!state.data) return;
     stopReceiptScanner();
     state.pendingReceipt = null;
@@ -8590,7 +8600,9 @@ import {
     const editing = Boolean(existing && existing.id);
     const accounts = Array.isArray(state.data.accounts) ? state.data.accounts : [];
     const cards = Array.isArray(state.data.cards) ? state.data.cards : [];
-    const rawType = editing ? String(existing.type || 'expense') : 'expense';
+    const requestedType =
+      opts && typeof opts === 'object' ? String(opts.type || '').trim().toLowerCase() : '';
+    const rawType = editing ? String(existing.type || 'expense') : requestedType;
     const initialType =
       rawType === 'income' || rawType === 'transfer' || rawType === 'expense' ? rawType : 'expense';
     let defaultSource = '';
@@ -8605,12 +8617,19 @@ import {
       }
     }
     if (!defaultSource) {
-      defaultSource =
-        cards.length > 0
-          ? 'card:' + cards[0].id
-          : accounts.length > 0
-            ? 'account:' + accounts[0].id
-            : '';
+      const preferAccounts = initialType === 'income';
+      if (preferAccounts && accounts.length > 0) {
+        defaultSource = 'account:' + accounts[0].id;
+      } else if (preferAccounts && cards.length > 0) {
+        defaultSource = 'card:' + cards[0].id;
+      } else {
+        defaultSource =
+          cards.length > 0
+            ? 'card:' + cards[0].id
+            : accounts.length > 0
+              ? 'account:' + accounts[0].id
+              : '';
+      }
     }
     let defaultTo = '';
     if (editing && initialType === 'transfer') {
@@ -8742,6 +8761,16 @@ import {
         '</button></div>' +
         '</form>',
     );
+    if (!editing && (!opts || opts.focusAmount !== false)) {
+      const amountInput = modalRoot.querySelector('#tx-amount');
+      if (amountInput) {
+        try {
+          amountInput.focus();
+        } catch (err) {
+          debugLog('openTransactionModal.focus', err);
+        }
+      }
+    }
   }
 
   function openAccountModal(id) {
@@ -11443,7 +11472,12 @@ import {
     if (action === 'refresh') {
       refresh();
     } else if (action === 'add-transaction') {
-      openTransactionModal();
+      const quickType = String(btn.dataset.type || '').trim().toLowerCase();
+      const type =
+        quickType === 'income' || quickType === 'transfer' || quickType === 'expense'
+          ? quickType
+          : 'expense';
+      openTransactionModal(null, { type: type, focusAmount: true });
     } else if (action === 'edit-transaction') {
       const tx = findTransactionById(btn.dataset.id, btn.dataset.month || '');
       if (tx) openTransactionModal(tx);

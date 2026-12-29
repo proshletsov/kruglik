@@ -216,20 +216,62 @@ check('Иконки PNG (размеры и apple-touch-icon)', () => {
   return '180/192/512/512 OK';
 });
 
-check('Версия релиза 2.5.3 согласована', () => {
+check('Версия релиза 2.5.4 согласована', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert(pkg.version === '2.5.3', 'package.json version должна быть 2.5.3');
+  assert(pkg.version === '2.5.4', 'package.json version должна быть 2.5.4');
   const lock = JSON.parse(read('package-lock.json'));
-  assert(lock.version === '2.5.3' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.3', 'package-lock.json version должна быть 2.5.3');
+  assert(lock.version === '2.5.4' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.4', 'package-lock.json version должна быть 2.5.4');
   const manifest = read('android/AndroidManifest.xml');
-  assert(manifest.includes('android:versionCode="20503"') && manifest.includes('android:versionName="2.5.3"'), 'AndroidManifest.xml не обновлён до 2.5.3/20503');
+  assert(manifest.includes('android:versionCode="20504"') && manifest.includes('android:versionName="2.5.4"'), 'AndroidManifest.xml не обновлён до 2.5.4/20504');
   const constants = read('webapp/src/constants.js');
-  assert(constants.includes("APP_VERSION = '2.5.3'"), 'constants.js: APP_VERSION должен быть 2.5.3');
+  assert(constants.includes("APP_VERSION = '2.5.4'"), 'constants.js: APP_VERSION должен быть 2.5.4');
   const main = read('webapp/src/main.js');
   assert(main.includes('APP_VERSION') && main.includes('Круглик'), 'main.js: экран «О приложении» должен использовать APP_VERSION');
   const entry = read('standalone/local-backend-entry.js');
-  assert(entry.includes("version: '2.5.3'"), 'local-backend-entry.js: version должен быть 2.5.3');
-  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.3 / 20503';
+  assert(entry.includes("version: '2.5.4'"), 'local-backend-entry.js: version должен быть 2.5.4');
+  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.4 / 20504';
+});
+
+check('Операции: три кнопки быстрого действия «Расход / Доход / Перевод»', () => {
+  const main = readAppSrc();
+  for (const marker of [
+    'renderQuickActionsHtml',
+    'quick-actions',
+    'quick-action-btn',
+    'quick-action-expense',
+    'quick-action-income',
+    'quick-action-transfer',
+    'data-type="expense"',
+    'data-type="income"',
+    'data-type="transfer"',
+    '− Расход',
+    '+ Доход',
+    '⇄ Перевод',
+    'focusAmount: true',
+    'const requestedType =',
+    'amountInput.focus()',
+  ]) {
+    assert(main.includes(marker), `main.js: нет быстрых действий ${marker}`);
+  }
+  assert(!main.includes('>+ Операция<'), 'main.js: осталась старая кнопка «+ Операция»');
+  assert(
+    main.includes("renderMonthNav('operations', month) +\n      renderQuickActionsHtml()") &&
+      main.includes("renderMonthNav('analytics', month) +\n      renderQuickActionsHtml()"),
+    'main.js: три кнопки не встроены в шапки «Операции» и «Аналитика»',
+  );
+  const css = read('webapp/style.css');
+  for (const marker of [
+    '.quick-actions',
+    '.quick-action-btn',
+    '.quick-action-expense',
+    '.quick-action-income',
+    '.quick-action-transfer',
+    'grid-template-columns: repeat(3, 1fr)',
+    '@media (max-width: 759px)',
+  ]) {
+    assert(css.includes(marker), `style.css: нет стилей быстрых действий ${marker}`);
+  }
+  return 'три кнопки, предвыбор типа, автофокус суммы, адаптив и цвета для двух тем';
 });
 
 check('Android: двухшаговое обновление APK (allowlist, провайдер, SHA-256, UI)', () => {

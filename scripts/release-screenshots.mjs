@@ -2,7 +2,7 @@
 // Запуск:
 //   node scripts/release-screenshots.mjs [--scene=sync|subscriptions|quick-actions|cards|analytics]
 //        [--out=notes/release-preview/collage.png] [--frames-dir=notes/release-preview/frames]
-//        [--version=2.5.3] [--title="Круглик v2.5.3"]
+//        [--version=2.5.4] [--title="Круглик v2.5.4"]
 //
 // Скрипт поднимает локальный сервер dist-pwa, открывает приложение в Playwright
 // с deviceScaleFactor: 2, принудительно включает тёмную тему, загружает только
@@ -32,7 +32,7 @@ function argValue(name) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = argValue('version') || pkg.version || '2.5.3';
+const version = argValue('version') || pkg.version || '2.5.4';
 const title = argValue('title') || `Круглик v${version}`;
 const scene = String(argValue('scene') || 'sync').trim().toLowerCase();
 const outPath = path.resolve(ROOT, argValue('out') || 'notes/release-preview/collage.png');
@@ -83,17 +83,22 @@ const SCENE_META = {
     ],
   },
   'quick-actions': {
-    subtitle: 'Быстрые действия: выбор карты и новая операция в пару касаний',
+    subtitle: 'Быстрый ввод в один клик: «− Расход», «+ Доход» и «⇄ Перевод» — на десктопе в шапке, на смартфоне компактной сеткой',
     frames: [
       {
-        key: '01-quick-picker',
-        heading: 'Какой картой платить?',
-        caption: 'Smart Card Picker учитывает грейс, лимиты и выгоду накопительного счёта',
+        key: '01-quick-desktop',
+        heading: 'Три кнопки на десктопе',
+        caption: '«− Расход», «+ Доход» и «⇄ Перевод» в правой части верхней панели',
       },
       {
-        key: '02-quick-transaction',
-        heading: 'Новая операция',
-        caption: 'Расход, доход или перевод — с категорией, картой и счётом',
+        key: '02-quick-mobile',
+        heading: 'Компактная сетка на смартфоне',
+        caption: 'Ряд из трёх равных кнопок на всю ширину сразу под выбором месяца',
+      },
+      {
+        key: '03-quick-transfer-form',
+        heading: 'Перевод в один клик',
+        caption: 'Форма открывается с выбранным типом, счетами и автофокусом в поле суммы',
       },
     ],
   },
@@ -455,6 +460,13 @@ function ensureDistBuilt() {
     stdio: 'inherit',
   });
   if (res.status !== 0) throw new Error('Не удалось собрать dist-pwa');
+}
+
+async function expectCount(page, selector, expected) {
+  const count = await page.locator(selector).count();
+  if (count !== expected) {
+    throw new Error(`Ожидалось элементов ${selector}: ${expected}, найдено ${count}`);
+  }
 }
 
 async function unlockIfNeeded(page) {
@@ -895,20 +907,127 @@ async function main() {
       });
       await shootFrame('03-subs-sort-menu', 320);
     } else if (scene === 'quick-actions') {
-      await page.click('[data-action="open-payment-picker"]');
-      await page.waitForSelector('#picker-amount', { timeout: 15000 });
-      await page.fill('#picker-amount', '15000');
-      await page.waitForSelector('.picker-card', { timeout: 15000 });
-      await shootFrame('01-quick-picker', 420);
-      await page.click('#modal-root .modal .modal-close');
-      await page.waitForTimeout(250);
       await page.click('[data-tab="operations"]');
-      await page.waitForSelector('[data-action="add-transaction"]', { timeout: 15000 });
-      await page.click('[data-action="add-transaction"]');
+      await page.waitForSelector('#view .quick-actions', { timeout: 15000 });
+      await expectCount(page, '#view .quick-action-btn', 3);
+
+      // 1. Десктопная верхняя панель: три цветные кнопки справа в одной строке с месяцем.
+      await page.setViewportSize({ width: 1100, height: 640 });
+      await page.waitForTimeout(350);
+      await page.evaluate(function () {
+        const view = document.getElementById('view');
+        if (view) view.scrollTop = 0;
+      });
+      await page.waitForTimeout(180);
+      const desktopLayout = await page.evaluate(function () {
+        const topbar = document.querySelector('#view .money-topbar');
+        const nav = topbar && topbar.querySelector('.month-nav');
+        const qa = topbar && topbar.querySelector('.quick-actions');
+        if (!topbar || !nav || !qa) return null;
+        const tb = topbar.getBoundingClientRect();
+        const nr = nav.getBoundingClientRect();
+        const qr = qa.getBoundingClientRect();
+        const colors = Array.from(qa.querySelectorAll('.quick-action-btn')).map(function (btn) {
+          const cs = getComputedStyle(btn);
+          return cs.backgroundColor + '|' + cs.color;
+        });
+        return {
+          sameRow: qr.left > nr.right && qr.top < nr.bottom && qr.bottom > nr.top,
+          rightAligned: Math.abs(qr.right - tb.right) <= 2,
+          colors: colors,
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      if (
+        !desktopLayout ||
+        !desktopLayout.sameRow ||
+        !desktopLayout.rightAligned ||
+        desktopLayout.overflow > 1
+      ) {
+        throw new Error(
+          'Десктопная панель быстрых действий: ' + JSON.stringify(desktopLayout),
+        );
+      }
+      if (new Set(desktopLayout.colors).size !== 3) {
+        throw new Error('У кнопок быстрых действий должны быть три разных акцента');
+      }
+      await shootFrame('01-quick-desktop', 320);
+
+      // 2. Смартфон 390×844: компактная сетка из трёх равных кнопок под выбором месяца.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(350);
+      await page.evaluate(function () {
+        const view = document.getElementById('view');
+        if (view) view.scrollTop = 0;
+      });
+      await page.waitForTimeout(180);
+      const mobileLayout = await page.evaluate(function () {
+        const topbar = document.querySelector('#view .money-topbar');
+        const nav = topbar && topbar.querySelector('.month-nav');
+        const qa = topbar && topbar.querySelector('.quick-actions');
+        if (!topbar || !nav || !qa) return null;
+        const nr = nav.getBoundingClientRect();
+        const qr = qa.getBoundingClientRect();
+        const cs = getComputedStyle(qa);
+        const rects = Array.from(qa.querySelectorAll('.quick-action-btn')).map(function (btn) {
+          const r = btn.getBoundingClientRect();
+          return {
+            top: r.top,
+            width: r.width,
+            clipped: btn.scrollWidth > btn.clientWidth + 1,
+          };
+        });
+        return {
+          display: cs.display,
+          columns: cs.gridTemplateColumns.split(' ').filter(Boolean).length,
+          belowMonth: qr.top >= nr.bottom - 1,
+          sameWidth: Math.abs(qr.width - topbar.getBoundingClientRect().width) <= 2,
+          rects: rects,
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      if (
+        !mobileLayout ||
+        mobileLayout.display !== 'grid' ||
+        mobileLayout.columns !== 3 ||
+        !mobileLayout.belowMonth ||
+        !mobileLayout.sameWidth ||
+        mobileLayout.overflow > 1 ||
+        mobileLayout.rects.some(function (r) {
+          return r.clipped;
+        })
+      ) {
+        throw new Error(
+          'Мобильная сетка быстрых действий: ' + JSON.stringify(mobileLayout),
+        );
+      }
+      await shootFrame('02-quick-mobile', 320);
+
+      // 3. Форма перевода: тип предвыбран, сумма в фокусе.
+      await page.click('#view .quick-action-transfer');
       await page.waitForSelector('#transaction-form', { timeout: 15000 });
-      await page.fill('#tx-amount', '1290');
-      await page.fill('#tx-merchant', 'Кофемания');
-      await shootFrame('02-quick-transaction', 320);
+      const transferState = await page.evaluate(function () {
+        const type = document.querySelector('#tx-type');
+        const toField = document.querySelector('#tx-to-field');
+        const amount = document.querySelector('#tx-amount');
+        return {
+          type: type ? type.value : '',
+          toVisible: Boolean(toField && !toField.classList.contains('hidden')),
+          focusedId: document.activeElement ? document.activeElement.id : '',
+          amountId: amount ? amount.id : '',
+        };
+      });
+      if (
+        transferState.type !== 'transfer' ||
+        !transferState.toVisible ||
+        transferState.focusedId !== transferState.amountId
+      ) {
+        throw new Error('Форма перевода открылась не в том режиме: ' + JSON.stringify(transferState));
+      }
+      await page.fill('#tx-amount', '15000');
+      const toOption = await page.locator('#tx-to option[value="account:2"]').count();
+      if (toOption > 0) await page.selectOption('#tx-to', 'account:2');
+      await shootFrame('03-quick-transfer-form', 320);
     } else if (scene === 'cards') {
       await page.evaluate(function () {
         const view = document.getElementById('view');
