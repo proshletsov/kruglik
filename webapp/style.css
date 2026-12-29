@@ -23,6 +23,14 @@
   --yellow: #f5b942;
   --yellow-soft: rgba(245, 185, 66, 0.15);
   --yellow-border: rgba(245, 185, 66, 0.4);
+  --orange: #f08a4b;
+  --orange-soft: rgba(240, 138, 75, 0.15);
+  --orange-border: rgba(240, 138, 75, 0.45);
+  --orange-text: #ffb27d;
+  --sync-newer-text: #06231f;
+  --sync-older-text: #2b1406;
+  --sync-newer-shadow: 0 4px 14px rgba(52, 199, 123, 0.28);
+  --sync-older-shadow: 0 4px 14px rgba(240, 138, 75, 0.22);
   --red: #ff5c5c;
   --red-soft: rgba(255, 92, 92, 0.15);
   --red-border: rgba(255, 92, 92, 0.35);
@@ -87,6 +95,14 @@ html[data-theme="light"] {
   --yellow: #c47f00;
   --yellow-soft: rgba(196, 127, 0, 0.14);
   --yellow-border: rgba(196, 127, 0, 0.4);
+  --orange: #c96a17;
+  --orange-soft: rgba(201, 106, 23, 0.13);
+  --orange-border: rgba(201, 106, 23, 0.4);
+  --orange-text: #9a4c0d;
+  --sync-newer-text: #ffffff;
+  --sync-older-text: #ffffff;
+  --sync-newer-shadow: 0 4px 14px rgba(31, 157, 97, 0.25);
+  --sync-older-shadow: 0 4px 14px rgba(201, 106, 23, 0.22);
   --red: #d94141;
   --red-soft: rgba(217, 65, 65, 0.12);
   --red-border: rgba(217, 65, 65, 0.35);
@@ -143,6 +159,14 @@ html[data-theme="light"] {
     --yellow: #c47f00;
     --yellow-soft: rgba(196, 127, 0, 0.14);
     --yellow-border: rgba(196, 127, 0, 0.4);
+    --orange: #c96a17;
+    --orange-soft: rgba(201, 106, 23, 0.13);
+    --orange-border: rgba(201, 106, 23, 0.4);
+    --orange-text: #9a4c0d;
+    --sync-newer-text: #ffffff;
+    --sync-older-text: #ffffff;
+    --sync-newer-shadow: 0 4px 14px rgba(31, 157, 97, 0.25);
+    --sync-older-shadow: 0 4px 14px rgba(201, 106, 23, 0.22);
     --red: #d94141;
     --red-soft: rgba(217, 65, 65, 0.12);
     --red-border: rgba(217, 65, 65, 0.35);
@@ -872,6 +896,21 @@ button {
   color: var(--primary-btn-text);
   border: 1px solid transparent;
   box-shadow: var(--primary-btn-shadow);
+}
+
+/* Конфликт синхронизации: новее — зелёная, старее — оранжевая. */
+.btn.sync-choice-newer {
+  background: var(--green);
+  color: var(--sync-newer-text);
+  border: 1px solid var(--green-border-soft);
+  box-shadow: var(--sync-newer-shadow);
+}
+
+.btn.sync-choice-older {
+  background: var(--orange);
+  color: var(--sync-older-text);
+  border: 1px solid var(--orange-border);
+  box-shadow: var(--sync-older-shadow);
 }
 
 .btn-ghost {

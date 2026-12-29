@@ -3751,6 +3751,66 @@ test('Поддержка проекта: Android APK — CardMinderAndroid.openE
   expect(calls.webOpen).toBe(0);
 });
 
+test('Конфликт синхронизации PWA: новее — зелёная кнопка, старее — оранжевая', async ({
+  page,
+  context,
+}) => {
+  const pageErrors = [];
+  page.on('pageerror', function (err) {
+    pageErrors.push(String(err && err.message ? err.message : err));
+  });
+  await openLocalDonateSettings(page, context);
+  await page.evaluate(async function () {
+    await window.CardMinderBackend.sync.setToken({ token: 'conflict-token', validate: false });
+    window.CardMinderBackend.telegramBridge.now = async function () {
+      return { ok: true, status: 'up_to_date' };
+    };
+    window.__conflictDates = {
+      local: '2026-12-29T15:37:00.000Z',
+      remote: '2026-12-29T15:34:00.000Z',
+    };
+    window.CardMinderBackend.sync.now = async function () {
+      return {
+        ok: true,
+        status: 'conflict',
+        local: { cards: 2, updated_at: window.__conflictDates.local },
+        remote: {
+          cards: 2,
+          updated_at: window.__conflictDates.remote,
+          size: 22000,
+          md5: 'abcdef0123456789abcdef0123456789',
+        },
+      };
+    };
+  });
+  await page.click('#refresh-btn');
+  const syncBtn = page.locator('[data-action="yandex-sync-now"]');
+  await expect(syncBtn).toBeVisible({ timeout: 10000 });
+  await syncBtn.click();
+  const modal = page.locator('#modal-root .modal');
+  await expect(modal).toContainText('Конфликт синхронизации');
+  await expect(modal.locator('[data-modal-action="sync-conflict-upload"]')).toHaveClass(
+    /sync-choice-newer/,
+  );
+  await expect(modal.locator('[data-modal-action="sync-conflict-download"]')).toHaveClass(
+    /sync-choice-older/,
+  );
+  await modal.locator('.modal-close[data-modal-action="close"]').click();
+  await page.evaluate(function () {
+    window.__conflictDates.local = '2026-12-29T15:30:00.000Z';
+    window.__conflictDates.remote = '2026-12-29T15:40:00.000Z';
+  });
+  await syncBtn.click();
+  await expect(modal).toContainText('Конфликт синхронизации');
+  await expect(modal.locator('[data-modal-action="sync-conflict-download"]')).toHaveClass(
+    /sync-choice-newer/,
+  );
+  await expect(modal.locator('[data-modal-action="sync-conflict-upload"]')).toHaveClass(
+    /sync-choice-older/,
+  );
+  expect(pageErrors).toEqual([]);
+});
+
 test('Telegram Mini App: режим синхронизации/бэкапов и автовыгрузка на Яндекс Диск', async ({
   page,
   context,
@@ -4108,6 +4168,13 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   await expect(yandexConflictModal).toContainText('Яндекс-бэкап');
   await expect(yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-download"]')).toBeVisible();
   await expect(yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-upload"]')).toBeVisible();
+  // Облако Telegram новее (20:15 vs 20:14): загрузка зелёная, скачивание оранжевое.
+  await expect(
+    yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-upload"]'),
+  ).toHaveClass(/sync-choice-newer/);
+  await expect(
+    yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-download"]'),
+  ).toHaveClass(/sync-choice-older/);
   await page.evaluate(function () {
     window.__yandexSyncResult = {
       ok: true,
@@ -4125,6 +4192,32 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
     return window.__serverlessLog.filter(function (c) { return c.name === 'syncYandexBackup'; });
   });
   expect(conflictCalls[conflictCalls.length - 1].input.conflictChoice).toBe('download');
+  // Обратный случай: Яндекс-бэкап новее облака Telegram.
+  await page.evaluate(function () {
+    window.__yandexSyncResult = {
+      ok: true,
+      synced: false,
+      status: 'conflict',
+      at: '2026-12-25T20:17:00.000Z',
+      path: 'app:/backups/kruglik-tg-sync.json',
+      local: { cards: 1, exported_at: '2026-12-25T20:13:00.000Z' },
+      remote: {
+        cards: 2,
+        modified: '2026-12-25T20:16:00.000Z',
+        size: 12345,
+        md5: 'abcdef0123456789abcdef0123456789',
+      },
+    };
+  });
+  await page.locator('[data-action="sync-yandex-backup-now"]').click();
+  await expect(yandexConflictModal).toBeVisible();
+  await expect(
+    yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-download"]'),
+  ).toHaveClass(/sync-choice-newer/);
+  await expect(
+    yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-upload"]'),
+  ).toHaveClass(/sync-choice-older/);
+  await yandexConflictModal.locator('.modal-close[data-modal-action="close"]').click();
   await page.evaluate(function () {
     window.__yandexSyncResult = null;
   });

@@ -1137,6 +1137,7 @@ async function main() {
     bmock.putFile(bpath, JSON.stringify(remoteConflict, null, 2));
     sres = await syncYandexEndpoint({}, OWNER_CTX);
     eq(sres.status, 'conflict', 'syncYandexBackup: конфликт без выбора');
+    ok(sres.local && sres.local.updated_at, 'syncYandexBackup: локальная дата данных в конфликте');
     ok(!JSON.stringify(sres).includes(SERVER_TOKEN), 'syncYandexBackup: конфликт без токена');
     sres = await syncYandexEndpoint({ conflictChoice: 'download' }, OWNER_CTX);
     eq(sres.action, 'downloaded', 'syncYandexBackup: конфликт → download');

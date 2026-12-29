@@ -723,6 +723,17 @@ try {
       appJs.includes('ANDROID_BRIDGE.startYandexOAuth(url)'),
     'app.js: Android OAuth-мост и обработчик результата на месте',
   );
+  ok(
+    appJs.includes('syncConflictChoiceClasses') &&
+      appJs.includes('sync-choice-newer') &&
+      appJs.includes('sync-choice-older') &&
+      css.includes('--orange: #f08a4b') &&
+      css.includes('.btn.sync-choice-newer') &&
+      css.includes('.btn.sync-choice-older') &&
+      css.includes('background: var(--green)') &&
+      css.includes('background: var(--orange)'),
+    'app.js/style.css: подсветка кнопок конфликта (новее зелёная, старее оранжевая)',
+  );
   ok(appJs.includes('applyStandaloneViewportHeight') && appJs.includes('--app-height'), 'app.js: нет JS-высоты standalone');
   ok(html.includes('name="cardminder-version"'), 'index.html: нет meta версии');
   const icsBundlePart = bundle;

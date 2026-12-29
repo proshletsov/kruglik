@@ -587,6 +587,37 @@ async function applyRemoteBackup(remote) {
   }
 }
 
+function backupLatestUpdatedAt(backup, fallback) {
+  let bestMs = NaN;
+  let bestIso = '';
+  const consider = (value) => {
+    if (typeof value !== 'string' || !value.trim()) return;
+    const ms = Date.parse(value);
+    if (!Number.isFinite(ms)) return;
+    if (!Number.isFinite(bestMs) || ms > bestMs) {
+      bestMs = ms;
+      bestIso = value;
+    }
+  };
+  const scan = (list) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      consider(item.updated_at);
+      consider(item.created_at);
+    }
+  };
+  if (backup && typeof backup === 'object') {
+    scan(backup.cards);
+    scan(backup.accounts);
+    scan(backup.transactions);
+    scan(backup.subscriptions);
+    scan(backup.history);
+    scan(backup.savings_history);
+  }
+  return Number.isFinite(bestMs) ? bestIso : fallback || null;
+}
+
 /**
  * Двусторонняя синхронизация облачного профиля Telegram с JSON-бэкапом
  * app:/backups/kruglik-tg-sync.json на Яндекс Диске. Используется ручной
@@ -782,6 +813,7 @@ export async function syncBackupWithYandex(options) {
           local: {
             cards: localSummary.cards,
             transactions: localSummary.transactions,
+            updated_at: backupLatestUpdatedAt(backup, localSummary.exported_at),
             exported_at: localSummary.exported_at,
             last_synced_at: last && last.at ? last.at : null,
           },

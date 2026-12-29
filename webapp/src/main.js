@@ -3149,6 +3149,31 @@ import {
     await runYandexSync({}, { auto: true });
   }
 
+  function syncConflictTimeMs(value) {
+    if (value === null || value === undefined || value === '') return NaN;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+    const ms = Date.parse(String(value));
+    return Number.isFinite(ms) ? ms : NaN;
+  }
+
+  /**
+   * Классы кнопок конфликта синхронизации: более новая версия — зелёная,
+   * более старая — оранжевая. Если даты равны/не распознаны — обе нейтральные.
+   */
+  function syncConflictChoiceClasses(localValue, remoteValue) {
+    const localMs = syncConflictTimeMs(localValue);
+    const remoteMs = syncConflictTimeMs(remoteValue);
+    const neutral = { local: 'btn btn-primary', remote: 'btn btn-primary' };
+    if (!Number.isFinite(localMs) || !Number.isFinite(remoteMs) || localMs === remoteMs) {
+      return neutral;
+    }
+    const localNewer = localMs > remoteMs;
+    return {
+      local: localNewer ? 'btn sync-choice-newer' : 'btn sync-choice-older',
+      remote: localNewer ? 'btn sync-choice-older' : 'btn sync-choice-newer',
+    };
+  }
+
   function openSyncConflictModal(res) {
     const isBridge = Boolean(res && res.kind === 'telegram_bridge');
     state.syncConflictKind = isBridge ? 'bridge' : 'vault';
@@ -3159,8 +3184,11 @@ import {
     };
     const localCards = local.cards != null ? local.cards : '?';
     const remoteCards = remote.cards != null ? remote.cards : '?';
-    const localDate = fmtOpt(local.updated_at || local.last_synced_at);
-    const remoteDate = fmtOpt(remote.updated_at || remote.modified);
+    const localIso = local.updated_at || local.last_synced_at;
+    const remoteIso = remote.updated_at || remote.modified;
+    const localDate = fmtOpt(localIso);
+    const remoteDate = fmtOpt(remoteIso);
+    const choiceClasses = syncConflictChoiceClasses(localIso, remoteIso);
     const remoteSize = remote.size != null ? formatBackupSize(remote.size) : '—';
     const html =
       '<div class="modal-header"><div class="modal-title">' +
@@ -3190,12 +3218,16 @@ import {
       (remote.md5 ? ' · md5 ' + esc(String(remote.md5).slice(0, 8)) : '') +
       '</div></div>' +
       '<div class="modal-actions" style="flex-direction:column;align-items:stretch">' +
-      '<button type="button" class="btn btn-primary" data-modal-action="sync-conflict-download">' +
+      '<button type="button" class="' +
+      choiceClasses.remote +
+      '" data-modal-action="sync-conflict-download">' +
       (isBridge
         ? '⬇️ Скачать версию из Telegram-бэкапа (заменить локальные)'
         : '⬇️ Скачать из облака (заменить локальные)') +
       '</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="sync-conflict-upload">' +
+      '<button type="button" class="' +
+      choiceClasses.local +
+      '" data-modal-action="sync-conflict-upload">' +
       (isBridge
         ? '⬆️ Загрузить локальные данные в Telegram-бэкап'
         : '⬆️ Загрузить мои данные (с бэкапом облака)') +
@@ -8089,6 +8121,9 @@ import {
     const fmtOpt = function (v) {
       return v ? formatDateTimeMsk(v) + ' МСК' : '—';
     };
+    const localIso = local.updated_at || local.exported_at || local.last_synced_at;
+    const remoteIso = remote.modified || remote.exported_at;
+    const choiceClasses = syncConflictChoiceClasses(localIso, remoteIso);
     const remoteSize = remote.size != null ? formatBackupSize(remote.size) : '—';
     const html =
       '<div class="modal-header"><div class="modal-title">⚠️ Конфликт синхронизации с Яндекс Диском</div>' +
@@ -8098,19 +8133,23 @@ import {
       '<div><b>Облако Telegram:</b> карт ' +
       esc(String(localCards)) +
       ' · дата ' +
-      esc(fmtOpt(local.exported_at || local.last_synced_at)) +
+      esc(fmtOpt(localIso)) +
       '</div>' +
       '<div><b>Яндекс-бэкап:</b> карт ' +
       esc(String(remoteCards)) +
       ' · дата ' +
-      esc(fmtOpt(remote.modified || remote.exported_at)) +
+      esc(fmtOpt(remoteIso)) +
       ' · размер ' +
       esc(remoteSize) +
       (remote.md5 ? ' · md5 ' + esc(String(remote.md5).slice(0, 8)) : '') +
       '</div></div>' +
       '<div class="modal-actions" style="flex-direction:column;align-items:stretch">' +
-      '<button type="button" class="btn btn-primary" data-modal-action="sync-yandex-backup-download">⬇️ Скачать из Яндекс Диска (заменить облако Telegram)</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="sync-yandex-backup-upload">⬆️ Загрузить облако Telegram на Яндекс Диск</button>' +
+      '<button type="button" class="' +
+      choiceClasses.remote +
+      '" data-modal-action="sync-yandex-backup-download">⬇️ Скачать из Яндекс Диска (заменить облако Telegram)</button>' +
+      '<button type="button" class="' +
+      choiceClasses.local +
+      '" data-modal-action="sync-yandex-backup-upload">⬆️ Загрузить облако Telegram на Яндекс Диск</button>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
       '</div>';
     openModal(html);
@@ -8135,6 +8174,8 @@ import {
           '☁️ Данные обновлены из Яндекс Диска' +
             (res.cards != null ? ' · карт: ' + res.cards : ''),
         );
+        // Снимаем busy до refresh, чтобы кнопки настроек не остались disabled.
+        state.busy = false;
         await refresh();
         return;
       }
