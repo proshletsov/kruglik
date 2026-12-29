@@ -2,7 +2,7 @@
 // Запуск:
 //   node scripts/release-screenshots.mjs [--scene=sync|subscriptions|quick-actions|cards|analytics]
 //        [--out=notes/release-preview/collage.png] [--frames-dir=notes/release-preview/frames]
-//        [--version=2.5.2] [--title="Круглик v2.5.2"]
+//        [--version=2.5.3] [--title="Круглик v2.5.3"]
 //
 // Скрипт поднимает локальный сервер dist-pwa, открывает приложение в Playwright
 // с deviceScaleFactor: 2, принудительно включает тёмную тему, загружает только
@@ -32,7 +32,7 @@ function argValue(name) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = argValue('version') || pkg.version || '2.5.2';
+const version = argValue('version') || pkg.version || '2.5.3';
 const title = argValue('title') || `Круглик v${version}`;
 const scene = String(argValue('scene') || 'sync').trim().toLowerCase();
 const outPath = path.resolve(ROOT, argValue('out') || 'notes/release-preview/collage.png');
@@ -63,17 +63,22 @@ const SCENE_META = {
     ],
   },
   subscriptions: {
-    subtitle: 'Единый блок подписок, сводка с курсом ЦБ РФ и компактные карточки',
+    subtitle: 'Единый блок подписок: итоги за год и месяц, курс ЦБ РФ, сортировка и полные даты списаний',
     frames: [
       {
-        key: '01-subs-payments',
-        heading: 'Подписки в «Платежах»',
-        caption: 'Единый блок: сортировка, компактные карточки и меню действий',
+        key: '01-subs-metrics',
+        heading: 'Сводка и сортировка',
+        caption: '«В год», «В среднем в месяц» и «Ближайшее списание» + сортировка и «+ Подписка»',
       },
       {
-        key: '02-subs-analytics',
-        heading: 'Подписки в «Аналитике»',
-        caption: 'Сводка «В год», «В среднем в месяц» и «Ближайшее списание»',
+        key: '02-subs-long',
+        heading: 'Долгосрочная подписка',
+        caption: 'Бейдж «Оплачено надолго», полная дата «Следующее списание: …» и компактное меню •••',
+      },
+      {
+        key: '03-subs-sort-menu',
+        heading: 'Сортировка и меню действий',
+        caption: 'Режим «По сумме» сохраняется, а действия «На паузу / Изменить / Удалить» — в меню •••',
       },
     ],
   },
@@ -287,6 +292,18 @@ function buildDemoSeed() {
         remind_days: 3,
         owner: 'me',
         card_id: '3',
+      },
+    ],
+    [
+      'saveSubscription',
+      {
+        name: 'Касперский',
+        amount: 1199,
+        currency: 'RUB',
+        period: 'yearly',
+        next_date: demoDate(820),
+        remind_days: 3,
+        owner: 'me',
       },
     ],
     [
@@ -811,17 +828,72 @@ async function main() {
       );
       await shootFrame('03-sync-success', 100);
     } else if (scene === 'subscriptions') {
-      await page.click('[data-action="set-payments-view"][data-view="subs"]');
-      await page.waitForSelector('#subscriptions-section', { timeout: 15000 });
-      await page.evaluate(function () {
-        const view = document.getElementById('view');
-        if (view) view.scrollTop = 0;
-      });
-      await shootFrame('01-subs-payments');
       await page.click('[data-tab="analytics"]');
       await page.waitForSelector('#subscriptions-section', { timeout: 15000 });
       await scrollViewTo(page, '#subscriptions-section', 8);
-      await shootFrame('02-subs-analytics');
+      const headOk = await page.evaluate(function () {
+        const section = document.getElementById('subscriptions-section');
+        const text = section ? section.textContent || '' : '';
+        const sortBtn = section && section.querySelector('[data-action="toggle-subscriptions-sort"]');
+        const addBtn = section && section.querySelector('[data-action="add-subscription"]');
+        return Boolean(
+          section &&
+            text.includes('В год') &&
+            text.includes('В среднем в месяц') &&
+            text.includes('Ближайшее списание') &&
+            sortBtn &&
+            /По дате/.test(sortBtn.textContent || '') &&
+            addBtn,
+        );
+      });
+      if (!headOk) {
+        throw new Error('В блоке подписок не найдены сводка, сортировка или кнопка «+ Подписка»');
+      }
+      await shootFrame('01-subs-metrics');
+
+      await page.evaluate(function () {
+        const view = document.getElementById('view');
+        const block = view && view.querySelector('.subscription-long-term');
+        if (!view || !block) return;
+        const top =
+          block.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop;
+        view.scrollTop = Math.max(0, top - 10);
+      });
+      await page.waitForTimeout(260);
+      const longOk = await page.evaluate(function () {
+        const card = Array.from(document.querySelectorAll('.subscription-item')).find(function (el) {
+          return (el.textContent || '').includes('Касперский');
+        });
+        if (!card) return false;
+        const text = card.textContent || '';
+        return Boolean(
+          text.includes('Оплачено надолго') &&
+            text.includes('Следующее списание:') &&
+            text.includes('₽/год') &&
+            card.querySelector('.subscription-menu-btn'),
+        );
+      });
+      if (!longOk) {
+        throw new Error('Карточка долгой подписки: нет полной даты/бейджа/кнопки меню •••');
+      }
+      await shootFrame('02-subs-long', 320);
+
+      await page.click('[data-action="toggle-subscriptions-sort"]');
+      await page.waitForFunction(
+        function () {
+          const btn = document.querySelector('[data-action="toggle-subscriptions-sort"]');
+          return Boolean(btn && /По сумме/.test(btn.textContent || ''));
+        },
+        null,
+        { timeout: 5000 },
+      );
+      await scrollViewTo(page, '#subscriptions-section', 8);
+      const firstCard = page.locator('#subscriptions-section .subscription-item').first();
+      await firstCard.locator('.subscription-menu-btn').click();
+      await page.waitForSelector('#subscriptions-section .subscription-menu:not(.hidden)', {
+        timeout: 5000,
+      });
+      await shootFrame('03-subs-sort-menu', 320);
     } else if (scene === 'quick-actions') {
       await page.click('[data-action="open-payment-picker"]');
       await page.waitForSelector('#picker-amount', { timeout: 15000 });

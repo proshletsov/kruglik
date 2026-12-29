@@ -216,20 +216,20 @@ check('Иконки PNG (размеры и apple-touch-icon)', () => {
   return '180/192/512/512 OK';
 });
 
-check('Версия релиза 2.5.2 согласована', () => {
+check('Версия релиза 2.5.3 согласована', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert(pkg.version === '2.5.2', 'package.json version должна быть 2.5.2');
+  assert(pkg.version === '2.5.3', 'package.json version должна быть 2.5.3');
   const lock = JSON.parse(read('package-lock.json'));
-  assert(lock.version === '2.5.2' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.2', 'package-lock.json version должна быть 2.5.2');
+  assert(lock.version === '2.5.3' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.3', 'package-lock.json version должна быть 2.5.3');
   const manifest = read('android/AndroidManifest.xml');
-  assert(manifest.includes('android:versionCode="20502"') && manifest.includes('android:versionName="2.5.2"'), 'AndroidManifest.xml не обновлён до 2.5.2/20502');
+  assert(manifest.includes('android:versionCode="20503"') && manifest.includes('android:versionName="2.5.3"'), 'AndroidManifest.xml не обновлён до 2.5.3/20503');
   const constants = read('webapp/src/constants.js');
-  assert(constants.includes("APP_VERSION = '2.5.2'"), 'constants.js: APP_VERSION должен быть 2.5.2');
+  assert(constants.includes("APP_VERSION = '2.5.3'"), 'constants.js: APP_VERSION должен быть 2.5.3');
   const main = read('webapp/src/main.js');
   assert(main.includes('APP_VERSION') && main.includes('Круглик'), 'main.js: экран «О приложении» должен использовать APP_VERSION');
   const entry = read('standalone/local-backend-entry.js');
-  assert(entry.includes("version: '2.5.2'"), 'local-backend-entry.js: version должен быть 2.5.2');
-  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.2 / 20502';
+  assert(entry.includes("version: '2.5.3'"), 'local-backend-entry.js: version должен быть 2.5.3');
+  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.3 / 20503';
 });
 
 check('Android: двухшаговое обновление APK (allowlist, провайдер, SHA-256, UI)', () => {
@@ -839,6 +839,11 @@ check('Промо-инструменты: генератор коллажа и �
     'rgb(240, 138, 75)',
     'rgb(52, 199, 123)',
     'Синхронизация завершена',
+    '02-subs-long',
+    '03-subs-sort-menu',
+    'Оплачено надолго',
+    'Следующее списание',
+    'По сумме',
   ]) {
     assert(shots.includes(marker), `release-screenshots: нет ${marker}`);
   }
