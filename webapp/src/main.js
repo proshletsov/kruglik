@@ -43,8 +43,13 @@ import {
   rankCardsForPayment,
   graceExtensionDueDate,
   calculateCarouselProfit,
-  DEFAULT_INTEREST_RATE,
 } from '../../tgcloud/lib/picker.js';
+
+import {
+  resolveCardTariff,
+  getCardTariff,
+  calculateCashCommission,
+} from '../../tgcloud/lib/tariffs.js';
 
 import {
   parseDateOnly,
@@ -1673,6 +1678,201 @@ import {
         return '<div>' + esc(line) + '</div>';
       })
       .join('');
+  }
+
+  function cardCommissionPreview(card, amount, operationType) {
+    const rawAmount = Number(amount);
+    const safeAmount =
+      Number.isFinite(rawAmount) && rawAmount > 0 ? round2(rawAmount) : 0;
+    const op = String(operationType || 'purchase').trim().toLowerCase();
+    const tariff = resolveCardTariff(card || {});
+    if (op === 'purchase' || safeAmount <= 0.005) {
+      return {
+        commission: 0,
+        over_limit: 0,
+        total_amount: safeAmount,
+        free_remaining: 0,
+        tariff: tariff,
+      };
+    }
+    const cfg =
+      card && card.cash_allowance && typeof card.cash_allowance === 'object'
+        ? card.cash_allowance
+        : {};
+    const channels = cfg.allowed_channels || 'both';
+    const enabled = Boolean(
+      card &&
+        (card.cash_allowance_enabled === true ||
+          Number(card.cash_allowance_limit) > 0 ||
+          Number(cfg.monthly_limit) > 0 ||
+          Number(cfg.first_month_limit) > 0),
+    );
+    const channelAllowed = enabled && (channels === 'both' || channels === op);
+    let remaining = 0;
+    if (channelAllowed) {
+      if (
+        card.cash_allowance_remaining != null &&
+        Number.isFinite(Number(card.cash_allowance_remaining))
+      ) {
+        remaining = Math.max(0, round2(Number(card.cash_allowance_remaining)));
+      } else {
+        const limit =
+          card.cash_allowance_limit != null
+            ? Number(card.cash_allowance_limit)
+            : Number(cfg.monthly_limit) || 0;
+        const used =
+          card.cash_allowance_used != null
+            ? Number(card.cash_allowance_used)
+            : Number(card.cash_allowance_usage && card.cash_allowance_usage.used) || 0;
+        remaining = Math.max(0, round2(limit - used));
+      }
+    }
+    return calculateCashCommission(card, safeAmount, op, {
+      freeRemaining: remaining,
+    });
+  }
+
+  function syncCashLimitChipClasses(scope, value) {
+    if (!scope) return;
+    const val = Number(String(value == null ? '' : value).replace(',', '.'));
+    const chips = scope.querySelectorAll('.cash-limit-chip');
+    Array.prototype.forEach.call(chips, function (chip) {
+      const active = Number(chip.dataset.amount) === val;
+      chip.classList.toggle('active', active);
+      chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function autoFillCardTariffFromName(form) {
+    if (!form || form.id !== 'card-form' || form.dataset.id) return;
+    const nameInput = form.querySelector('input[name="name"]');
+    const name = nameInput ? nameInput.value : '';
+    const bank = getCardTariff(name);
+    const values = {
+      interest_rate_purchase: bank.purchaseRate,
+      interest_rate_cash: bank.cashRate,
+      cash_fee_percent: bank.feePercent,
+      cash_fee_fixed: bank.feeFixed,
+    };
+    Object.keys(values).forEach(function (key) {
+      const input = form.querySelector('[name="' + key + '"]');
+      if (input && input.dataset.touched !== '1') input.value = String(values[key]);
+    });
+    const limitInput = form.querySelector('input[name="cash_monthly_limit"]');
+    if (limitInput && limitInput.dataset.touched !== '1') {
+      const freeLimit = Number(bank.freeLimit) || 0;
+      limitInput.value = String(freeLimit);
+      syncCashLimitChipClasses(form, freeLimit);
+    }
+  }
+
+  function syncSpendCommissionField(forceRecalc) {
+    const form = modalRoot && modalRoot.querySelector('#spend-form');
+    if (!form) return;
+    const card = getCard(Number(form.dataset.id));
+    if (!card) return;
+    const opEl = form.querySelector('select[name="operation_type"]');
+    const op = opEl ? String(opEl.value || 'purchase') : 'purchase';
+    const field = form.querySelector('#spend-commission-field');
+    const input = form.querySelector('input[name="commission_amount"]');
+    const hint = form.querySelector('#spend-commission-hint');
+    if (op === 'purchase') {
+      if (field) field.classList.add('hidden');
+      if (input) {
+        input.disabled = true;
+        input.value = '';
+        input.dataset.touched = '0';
+      }
+      if (hint) hint.textContent = '';
+      return;
+    }
+    if (field) field.classList.remove('hidden');
+    if (input) input.disabled = false;
+    const amountEl = form.querySelector('input[name="amount"]');
+    const rawAmount = parseDecimal(amountEl ? amountEl.value : '');
+    const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? round2(rawAmount) : 0;
+    const calc = cardCommissionPreview(card, amount, op);
+    if (forceRecalc && input) input.dataset.touched = '0';
+    const touched = Boolean(input && input.dataset.touched === '1');
+    if (input && !touched) {
+      input.value = amount > 0.005 ? String(calc.commission) : '0';
+    }
+    const manualRaw = input ? String(input.value || '').trim() : '';
+    let commission = calc.commission;
+    if (touched && manualRaw !== '') {
+      const parsed = parseDecimal(manualRaw);
+      if (Number.isFinite(parsed) && parsed >= 0) commission = round2(parsed);
+    }
+    const total = round2(amount + commission);
+    if (hint) {
+      hint.textContent =
+        'Комиссия банка: ' +
+        fmtMoney(commission) +
+        ' • Итого в долг пойдёт: ' +
+        fmtMoney(total);
+    }
+  }
+
+  function syncTransactionCommissionField(forceRecalc) {
+    const form = modalRoot && modalRoot.querySelector('#transaction-form');
+    if (!form) return;
+    const typeEl = form.querySelector('#tx-type');
+    const type = typeEl ? String(typeEl.value || 'expense') : 'expense';
+    const sourceEl = form.querySelector('#tx-source');
+    const source = sourceEl ? String(sourceEl.value || '') : '';
+    const field = form.querySelector('#tx-commission-field');
+    const input = form.querySelector('input[name="commission_amount"]');
+    const hint = form.querySelector('#tx-commission-hint');
+    const hide = function () {
+      if (field) field.classList.add('hidden');
+      if (input) input.disabled = true;
+      if (hint) hint.textContent = '';
+    };
+    if (source.indexOf('card:') !== 0 || (type !== 'expense' && type !== 'transfer')) {
+      hide();
+      return;
+    }
+    const card = getCard(Number(source.slice(5)));
+    if (!card) {
+      hide();
+      return;
+    }
+    let op = 'purchase';
+    if (type === 'transfer') {
+      op = 'transfer';
+    } else {
+      const opEl = form.querySelector('#tx-optype');
+      op = opEl ? String(opEl.value || 'purchase') : 'purchase';
+    }
+    if (op === 'purchase') {
+      hide();
+      return;
+    }
+    if (field) field.classList.remove('hidden');
+    if (input) input.disabled = false;
+    const amountEl = form.querySelector('#tx-amount');
+    const rawAmount = parseDecimal(amountEl ? amountEl.value : '');
+    const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? round2(rawAmount) : 0;
+    const calc = cardCommissionPreview(card, amount, op);
+    if (forceRecalc && input) input.dataset.touched = '0';
+    const touched = Boolean(input && input.dataset.touched === '1');
+    if (input && !touched) {
+      input.value = amount > 0.005 ? String(calc.commission) : '0';
+    }
+    const manualRaw = input ? String(input.value || '').trim() : '';
+    let commission = calc.commission;
+    if (touched && manualRaw !== '') {
+      const parsed = parseDecimal(manualRaw);
+      if (Number.isFinite(parsed) && parsed >= 0) commission = round2(parsed);
+    }
+    const total = round2(amount + commission);
+    if (hint) {
+      hint.textContent =
+        'Комиссия банка: ' +
+        fmtMoney(commission) +
+        ' • Итого в долг пойдёт: ' +
+        fmtMoney(total);
+    }
   }
 
   function updatePayPreview() {
@@ -4947,8 +5147,27 @@ import {
       : '';
     const gracePenaltyLine =
       c.active && Number(c.grace_penalty) > 0
-        ? '<div class="card-note grace-penalty-note">💸 Цена пропуска грейса: ~' +
+        ? '<div class="card-note grace-penalty-note">Проценты без грейса (при мин. платеже): ~' +
           fmtMoney(c.grace_penalty) +
+          '</div>'
+        : '';
+    const penaltyWarningLine =
+      c.active &&
+      Number(c.debt) > 0.005 &&
+      Number(c.penalty_base) > 0.005 &&
+      Number(c.daily_penalty) > 0
+        ? '<div class="card-note penalty-warning' +
+          (c.is_overdue ? ' overdue' : '') +
+          '">⚠️ Просрочка мин. платежа: неустойка 20% годовых (~' +
+          fmtMoney(c.daily_penalty) +
+          '/день) + передача в БКИ' +
+          (c.is_overdue && Number(c.overdue_days) > 0
+            ? ' · накоплено ~' +
+              fmtMoney(Number(c.overdue_penalty) || 0) +
+              ' ₽ за ' +
+              esc(c.overdue_days) +
+              ' дн.'
+            : '') +
           '</div>'
         : '';
     const extensionDays = Number(c.grace_extension_days) || 0;
@@ -5136,6 +5355,7 @@ import {
       '</span></div>' +
       actualLine +
       gracePenaltyLine +
+      penaltyWarningLine +
       graceExtensionLine +
       '</div>' +
       noteLine +
@@ -6511,7 +6731,7 @@ import {
       '<div class="section-title">' +
       (APP_MODE === 'local' ? 'ℹ️ О приложении' : 'ℹ️ О боте') +
       '</div>' +
-      // Версия приложения: 2.5.4 (отображается из APP_VERSION).
+      // Версия приложения: 2.5.5 (отображается из APP_VERSION).
       '<div class="field-hint">Круглик ' + esc(APP_VERSION) + ' — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (APP_MODE === 'local'
         ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'
@@ -7436,6 +7656,7 @@ import {
     const select = form.querySelector('#tx-optype');
     if (field) field.classList.toggle('hidden', !visible);
     if (select) select.disabled = !visible;
+    syncTransactionCommissionField(false);
   }
 
   function syncTransferDestinationForSource() {
@@ -8644,6 +8865,13 @@ import {
       : 'purchase';
     const isExpenseCard =
       initialType === 'expense' && String(defaultSource || '').indexOf('card:') === 0;
+    const initialSourceIsCard = String(defaultSource || '').indexOf('card:') === 0;
+    const initialCashLike =
+      initialSourceIsCard &&
+      (initialType === 'transfer' || (initialType === 'expense' && initialOpType !== 'purchase'));
+    const initialCashOpValue = initialOpType === 'transfer' ? 'transfer' : 'atm';
+    const initialCommissionValue =
+      editing && existing.commission_amount != null ? String(existing.commission_amount) : '';
     const amountValue = editing && existing.amount != null ? String(existing.amount) : '';
     const dateValue = editing && existing.date ? String(existing.date).slice(0, 10) : todayStr();
     const merchantValue = editing ? String(existing.merchant || '') : '';
@@ -8710,14 +8938,13 @@ import {
         '>' +
         '<option value="purchase"' +
         (initialOpType === 'purchase' ? ' selected' : '') +
-        '>Покупка</option>' +
-        '<option value="atm"' +
-        (initialOpType === 'atm' ? ' selected' : '') +
-        '>Снятие наличных</option>' +
-        '<option value="transfer"' +
-        (initialOpType === 'transfer' ? ' selected' : '') +
-        '>Перевод</option>' +
-        '</select><div class="field-hint">Снятие наличных и переводы могут расходовать лимит бесплатного вывода в грейс.</div></div>' +
+        '>Покупка (в грейсе)</option>' +
+        '<option value="' +
+        initialCashOpValue +
+        '"' +
+        (initialOpType !== 'purchase' ? ' selected' : '') +
+        '>Снятие наличных / Перевод</option>' +
+        '</select><div class="field-hint">Снятие наличных и переводы могут расходовать бесплатный лимит и облагаются разовой комиссией по тарифу карты.</div></div>' +
         '<div class="field' +
         (initialType === 'transfer' ? '' : ' hidden') +
         '" id="tx-to-field"><label for="tx-to">Куда (счёт или кредитная карта)</label><select id="tx-to" name="to_source"' +
@@ -8725,6 +8952,14 @@ import {
         '>' +
         toOptions +
         '</select></div>' +
+        '<div class="field commission-field' +
+        (initialCashLike ? '' : ' hidden') +
+        '" id="tx-commission-field"><label for="tx-commission">Комиссия банка, ₽</label><input id="tx-commission" name="commission_amount" type="number" min="0" step="0.01" inputmode="decimal" value="' +
+        esc(initialCommissionValue) +
+        '"' +
+        (initialCashLike ? '' : ' disabled') +
+        '><div class="field-hint commission-hint" id="tx-commission-hint"></div>' +
+        '<button type="button" class="inline-edit" data-modal-action="recalc-commission" data-form="transaction-form">↺ Пересчитать по тарифу</button></div>' +
         (noSources
           ? '<div class="field-hint">Сначала добавьте счёт во вкладке «Счета» или карту во вкладке «Карты».</div>'
           : '<div class="field-hint" id="tx-source-hint">' +
@@ -8761,6 +8996,11 @@ import {
         '</button></div>' +
         '</form>',
     );
+    if (editing) {
+      const commissionInput = modalRoot.querySelector('#tx-commission');
+      if (commissionInput) commissionInput.dataset.touched = '1';
+    }
+    syncTransactionCommissionField(false);
     if (!editing && (!opts || opts.focusAmount !== false)) {
       const amountInput = modalRoot.querySelector('#tx-amount');
       if (amountInput) {
@@ -8909,6 +9149,17 @@ import {
       payload.operation_type = ['purchase', 'atm', 'transfer'].includes(opRaw)
         ? opRaw
         : 'purchase';
+    }
+    const txCommField = form.querySelector('#tx-commission-field');
+    const txCommInput = form.querySelector('#tx-commission');
+    if (
+      txCommField &&
+      !txCommField.classList.contains('hidden') &&
+      txCommInput &&
+      !txCommInput.disabled
+    ) {
+      const rawComm = String(txCommInput.value == null ? '' : txCommInput.value).trim();
+      if (rawComm !== '') payload.commission_amount = rawComm;
     }
     state.busy = true;
     const btn = form.querySelector('button[type="submit"]');
@@ -9786,14 +10037,19 @@ import {
       '<div class="field"><label>Тип операции</label><select name="operation_type">' +
       '<option value="purchase"' +
       (prefillOp === 'purchase' ? ' selected' : '') +
-      '>Покупка (обычная трата)</option>' +
-      '<option value="atm"' +
-      (prefillOp === 'atm' ? ' selected' : '') +
-      '>Снятие наличных</option>' +
-      '<option value="transfer"' +
-      (prefillOp === 'transfer' ? ' selected' : '') +
-      '>Перевод</option>' +
-      '</select><div class="field-hint">Снятие наличных и переводы могут расходовать бесплатный лимит вывода в грейс.</div></div>' +
+      '>Покупка (в грейсе)</option>' +
+      '<option value="' +
+      (prefillOp === 'transfer' ? 'transfer' : 'atm') +
+      '"' +
+      (prefillOp !== 'purchase' ? ' selected' : '') +
+      '>Снятие наличных / Перевод</option>' +
+      '</select><div class="field-hint">Снятие наличных и переводы могут расходовать бесплатный лимит и облагаются разовой комиссией по тарифу карты.</div></div>' +
+      '<div class="field commission-field' +
+      (prefillOp === 'purchase' ? ' hidden' : '') +
+      '" id="spend-commission-field"><label for="spend-commission">Комиссия банка, ₽</label><input id="spend-commission" name="commission_amount" type="number" min="0" step="0.01" inputmode="decimal" value=""' +
+      (prefillOp === 'purchase' ? ' disabled' : '') +
+      '><div class="field-hint commission-hint" id="spend-commission-hint"></div>' +
+      '<button type="button" class="inline-edit" data-modal-action="recalc-commission" data-form="spend-form">↺ Пересчитать по тарифу</button></div>' +
       '<div class="field"><label for="spend-category">Категория расхода</label><select id="spend-category" name="category">' +
       txCategoryOptionsHtml('expense', 'Прочее') +
       '</select><div class="field-hint">Трата автоматически появится в ленте «Операции».</div></div>' +
@@ -9803,6 +10059,7 @@ import {
       '</form>';
     openModal(html);
     if (card.type === 'floating_grace') updateSpendDeadlinePreview();
+    syncSpendCommissionField(false);
   }
 
   function buildPickerCardHtml(entry, top) {
@@ -10359,7 +10616,9 @@ import {
         ? ca.allowed_channels
         : 'both';
     const monthlyVal =
-      ca.monthly_limit != null && Number(ca.monthly_limit) > 0 ? ca.monthly_limit : '';
+      ca.monthly_limit != null && Number.isFinite(Number(ca.monthly_limit))
+        ? Number(ca.monthly_limit)
+        : '';
     const firstVal =
       ca.first_month_limit != null && Number(ca.first_month_limit) > 0
         ? ca.first_month_limit
@@ -10379,9 +10638,9 @@ import {
       );
     }).join('');
     return (
-      '<div class="section-heading">💸 Бесплатный вывод в грейс</div>' +
+      '<div class="section-heading">💸 Бесплатный лимит на снятие/перевод</div>' +
       '<div class="field-row">' +
-      '<div class="field"><label>Лимит в месяц, ₽ (0 — нет)</label><input name="cash_monthly_limit" type="number" min="0" step="0.01" inputmode="decimal" placeholder="например 50000" value="' +
+      '<div class="field"><label>Бесплатный лимит в месяц (₽)</label><input name="cash_monthly_limit" data-tariff-field="1" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0 — нет лимита" value="' +
       esc(monthlyVal) +
       '"></div>' +
       '<div class="field"><label>Лимит 1-го месяца, ₽ (опц.)</label><input name="cash_first_month_limit" type="number" min="0" step="0.01" inputmode="decimal" placeholder="например 100000" value="' +
@@ -10390,7 +10649,7 @@ import {
       '<div class="cash-limit-chips" role="group" aria-label="Быстрый выбор лимита вывода в грейс">' +
       cashLimitChips +
       '</div>' +
-      '<div class="field-hint">Т-Банк: 50 000 ₽ — База, 100 000 ₽ — Pro, 200 000 ₽ — Premium (в расчётный период).</div>' +
+      '<div class="field-hint">0 ₽ — бесплатного лимита нет, комиссия берётся со всей суммы. Альфа-Банк по умолчанию 0 ₽ (можно включить 50 000 ₽), Сбер/ВТБ/Т-Банк — 50 000 ₽. Т-Банк: 50 000 ₽ — База, 100 000 ₽ — Pro, 200 000 ₽ — Premium (в расчётный период).</div>' +
       '<div class="field-row">' +
       '<div class="field"><label>Сброс лимита</label><select name="cash_reset_type">' +
       '<option value="calendar"' +
@@ -10417,20 +10676,43 @@ import {
 
   function renderGracePenaltyFields(card) {
     const c = card || {};
-    const rateVal =
-      c.interest_rate_purchase != null
+    const tariff = resolveCardTariff(c);
+    const ratePurchase =
+      c.interest_rate_purchase != null && c.interest_rate_purchase !== ''
         ? c.interest_rate_purchase
-        : DEFAULT_INTEREST_RATE;
+        : tariff.purchaseRate;
+    const rateCash =
+      c.interest_rate_cash != null && c.interest_rate_cash !== ''
+        ? c.interest_rate_cash
+        : tariff.cashRate;
+    const feePercent =
+      c.cash_fee_percent != null && c.cash_fee_percent !== ''
+        ? c.cash_fee_percent
+        : tariff.cashFeePercent;
+    const feeFixed =
+      c.cash_fee_fixed != null && c.cash_fee_fixed !== ''
+        ? c.cash_fee_fixed
+        : tariff.cashFeeFixed;
     const graceType = c.grace_type === 'fair' ? 'fair' : 'unfair';
     const frozen = c.is_frozen === true;
     const extensionDays = Number(c.grace_extension_days) > 0 ? Number(c.grace_extension_days) : '';
     const extensionCost = Number(c.grace_extension_cost) > 0 ? c.grace_extension_cost : '';
     return (
-      '<div class="section-heading">💸 Грейс и просрочка</div>' +
+      '<div class="section-heading">💳 Тарифы, грейс и комиссии</div>' +
       '<div class="field-row">' +
-      '<div class="field"><label>Ставка на покупки, % годовых</label><input name="interest_rate_purchase" type="number" min="0" max="365" step="0.01" inputmode="decimal" placeholder="29.9" value="' +
-      esc(rateVal) +
+      '<div class="field"><label>Ставка на покупки после грейса (% годовых)</label><input name="interest_rate_purchase" data-tariff-field="1" type="number" min="0" max="365" step="0.01" inputmode="decimal" placeholder="49.9" value="' +
+      esc(ratePurchase) +
       '"></div>' +
+      '<div class="field"><label>Ставка на снятие наличных и переводы (% годовых)</label><input name="interest_rate_cash" data-tariff-field="1" type="number" min="0" max="365" step="0.01" inputmode="decimal" placeholder="59.9" value="' +
+      esc(rateCash) +
+      '"></div></div>' +
+      '<div class="field-row">' +
+      '<div class="field"><label>Комиссия за снятие/перевод, %</label><input name="cash_fee_percent" data-tariff-field="1" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="5.9" value="' +
+      esc(feePercent) +
+      '"></div>' +
+      '<div class="field"><label>Комиссия за снятие/перевод, ₽ (фикс.)</label><input name="cash_fee_fixed" data-tariff-field="1" type="number" min="0" step="0.01" inputmode="decimal" placeholder="590" value="' +
+      esc(feeFixed) +
+      '"></div></div>' +
       '<div class="field"><label>Тип грейса</label><select name="grace_type">' +
       '<option value="unfair"' +
       (graceType === 'unfair' ? ' selected' : '') +
@@ -10438,7 +10720,7 @@ import {
       '<option value="fair"' +
       (graceType === 'fair' ? ' selected' : '') +
       '>Честный (на остаток выписки)</option>' +
-      '</select></div></div>' +
+      '</select></div>' +
       '<div class="checkbox-row"><input type="checkbox" name="is_frozen" id="card-is-frozen"' +
       (frozen ? ' checked' : '') +
       '><label for="card-is-frozen">Карта на заморозке / погашение грейса (новые траты нежелательны)</label></div>' +
@@ -10449,7 +10731,7 @@ import {
       '<div class="field"><label>Стоимость продления, ₽ (опц.)</label><input name="grace_extension_cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="например 1200" value="' +
       esc(extensionCost) +
       '"></div></div>' +
-      '<div class="field-hint">«Цена пропуска грейса» — оценка процентов при непогашении выписки вовремя. Нечестный грейс начисляет проценты с даты покупки, честный — на остаток выписки (30 дней). Если банк предлагает платное продление (например, Альфа-Банк 60 → 100 дней: +40 дн.), укажите дни и стоимость — подсказка появится на карточке и в пикере.</div>'
+      '<div class="field-hint">Ставки и комиссия подставляются по банку из названия карты или шаблона (Альфа, Сбер, ВТБ, Т-Банк), но их можно указать точно по договору. «Проценты без грейса (при мин. платеже)» — оценка процентов при непогашении выписки вовремя; долг по наличным/переводам считается по повышенной ставке. Если банк предлагает платное продление (например, Альфа-Банк 60 → 100 дней: +40 дн.), укажите дни и стоимость — подсказка появится на карточке и в пикере.</div>'
     );
   }
 
@@ -10470,6 +10752,11 @@ import {
       reminder_days: '',
       note: '',
       due_date: '',
+      interest_rate_purchase: '',
+      interest_rate_cash: '',
+      cash_fee_percent: '',
+      cash_fee_fixed: '',
+      cash_debt: 0,
       grace_days: 100,
       statement_day: 10,
       due_day: 3,
@@ -10592,13 +10879,44 @@ import {
     openModal(html, { modalClass: 'modal-picker' });
   }
 
+  function applyTariffDefaultsToNewCard(card, templateProvided) {
+    const bank = getCardTariff(card && card.name);
+    const resolved = resolveCardTariff(card || {});
+    const hasValue = function (value) {
+      return value !== null && value !== undefined && value !== '';
+    };
+    if (!hasValue(card.interest_rate_purchase)) card.interest_rate_purchase = bank.purchaseRate;
+    if (!hasValue(card.interest_rate_cash)) card.interest_rate_cash = bank.cashRate;
+    if (!hasValue(card.cash_fee_percent)) card.cash_fee_percent = bank.feePercent;
+    if (!hasValue(card.cash_fee_fixed)) card.cash_fee_fixed = bank.feeFixed;
+    if (!card.cash_allowance || typeof card.cash_allowance !== 'object') {
+      card.cash_allowance = {
+        monthly_limit: bank.freeLimit,
+        reset_type: 'calendar',
+        allowed_channels: 'both',
+        first_month_limit: null,
+      };
+    } else if (
+      !templateProvided ||
+      !Object.prototype.hasOwnProperty.call(templateProvided, 'cash_allowance')
+    ) {
+      if (bank.freeLimit > 0) card.cash_allowance.monthly_limit = bank.freeLimit;
+    }
+    if (!hasValue(card.cash_allowance.monthly_limit)) {
+      card.cash_allowance.monthly_limit = resolved.defaultFreeLimit || 0;
+    }
+    return card;
+  }
+
   function openEditModal(id, opts) {
     const existing = id ? getCard(id) : null;
     if (id && !existing) return;
     const card = existing || newCardDefaults(opts && opts.owner);
-    if (!existing && opts && opts.template) {
-      Object.assign(card, JSON.parse(JSON.stringify(opts.template)));
+    const templateCard = !existing && opts && opts.template ? opts.template : null;
+    if (templateCard) {
+      Object.assign(card, JSON.parse(JSON.stringify(templateCard)));
     }
+    if (!existing) applyTariffDefaultsToNewCard(card, templateCard);
     state.editId = id || null;
     state.editOpts = opts || {};
 
@@ -10687,6 +11005,22 @@ import {
       '</button></div>' +
       '</form>';
     openModal(html);
+    if (!existing && templateCard) {
+      const formEl = modalRoot.querySelector('#card-form');
+      if (formEl) {
+        ['interest_rate_purchase', 'interest_rate_cash', 'cash_fee_percent', 'cash_fee_fixed'].forEach(
+          function (key) {
+            if (!Object.prototype.hasOwnProperty.call(templateCard, key)) return;
+            const el = formEl.querySelector('[name="' + key + '"]');
+            if (el) el.dataset.touched = '1';
+          },
+        );
+        if (Object.prototype.hasOwnProperty.call(templateCard, 'cash_allowance')) {
+          const limitEl = formEl.querySelector('[name="cash_monthly_limit"]');
+          if (limitEl) limitEl.dataset.touched = '1';
+        }
+      }
+    }
     if (opts && opts.quickKubyshka) {
       const dueInput = modalRoot.querySelector('input[name="due_date"]');
       if (dueInput && !dueInput.value) {
@@ -10824,6 +11158,9 @@ import {
       reminder_days: String(fd.get('reminder_days') || '').trim(),
       note: String(fd.get('note') || '').trim(),
       interest_rate_purchase: String(fd.get('interest_rate_purchase') || '').trim(),
+      interest_rate_cash: String(fd.get('interest_rate_cash') || '').trim(),
+      cash_fee_percent: String(fd.get('cash_fee_percent') || '').trim(),
+      cash_fee_fixed: String(fd.get('cash_fee_fixed') || '').trim(),
       grace_type: String(fd.get('grace_type') || 'unfair').trim(),
       is_frozen: fd.has('is_frozen'),
       grace_extension_days: String(fd.get('grace_extension_days') || '').trim(),
@@ -11004,6 +11341,11 @@ import {
     if (trancheDate) payload.tranche_date = trancheDate;
     const operationType = String(fd.get('operation_type') || 'purchase').trim();
     if (operationType) payload.operation_type = operationType;
+    if (operationType !== 'purchase') {
+      const commInput = form.querySelector('input[name="commission_amount"]');
+      const rawComm = commInput ? String(commInput.value == null ? '' : commInput.value).trim() : '';
+      if (rawComm !== '') payload.commission_amount = rawComm;
+    }
     if (fd.get('recalc_due')) payload.recalc_due = true;
     state.busy = true;
     const btn = form.querySelector('button[type="submit"]');
@@ -11012,8 +11354,17 @@ import {
       const res = await callEndpoint('addSpending', payload);
       closeModal();
       haptic(res && res.cash_allowance_exceeded ? 'warning' : 'success');
+      const commission = Number(res && res.commission_amount ? res.commission_amount : 0);
+      const debtIncrease =
+        res && res.total_amount != null
+          ? Number(res.total_amount)
+          : Number(res.amount) + commission;
       const baseMsg =
-        '➕ Долг увеличен на ' + fmtMoney(res.amount) + ' · новый долг ' + fmtMoney(res.card.debt);
+        '➕ Долг увеличен на ' +
+        fmtMoney(debtIncrease) +
+        (commission > 0 ? ' (включая комиссию ' + fmtMoney(commission) + ')' : '') +
+        ' · новый долг ' +
+        fmtMoney(res.card.debt);
       if (res && res.cash_allowance_exceeded) {
         toast(
           '⚠️ ' +
@@ -11738,16 +12089,22 @@ import {
       updatePayPreview();
       haptic('selection');
       if (amountInput) amountInput.focus();
+    } else if (action === 'recalc-commission') {
+      const formId = el.dataset.form === 'spend-form' ? '#spend-form' : '#transaction-form';
+      const form = modalRoot.querySelector(formId);
+      const input = form && form.querySelector('input[name="commission_amount"]');
+      if (input) input.dataset.touched = '0';
+      if (el.dataset.form === 'spend-form') syncSpendCommissionField(true);
+      else syncTransactionCommissionField(true);
+      haptic('selection');
     } else if (action === 'cash-limit-chip') {
       const presetValue = Number(el.dataset.amount) || 0;
       const limitInput = modalRoot.querySelector('input[name="cash_monthly_limit"]');
-      if (limitInput) limitInput.value = presetValue > 0 ? String(presetValue) : '';
-      const limitChips = modalRoot.querySelectorAll('.cash-limit-chip');
-      Array.prototype.forEach.call(limitChips, function (chip) {
-        const active = Number(chip.dataset.amount) === presetValue;
-        chip.classList.toggle('active', active);
-        chip.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
+      if (limitInput) {
+        limitInput.value = presetValue > 0 ? String(presetValue) : '';
+        limitInput.dataset.touched = '1';
+      }
+      syncCashLimitChipClasses(modalRoot, presetValue);
       haptic('selection');
     } else if (action === 'sub-currency-chip') {
       const currency = normalizeCurrency(el.dataset.currency);
@@ -12081,6 +12438,30 @@ import {
     ) {
       updateSpendDeadlinePreview();
     }
+    if (target && target.closest && target.closest('#spend-form')) {
+      if (target.name === 'amount') {
+        syncSpendCommissionField(false);
+      } else if (target.name === 'commission_amount') {
+        target.dataset.touched = '1';
+        syncSpendCommissionField(false);
+      }
+    }
+    if (target && target.closest && target.closest('#transaction-form')) {
+      if (target.name === 'amount') {
+        syncTransactionCommissionField(false);
+      } else if (target.name === 'commission_amount') {
+        target.dataset.touched = '1';
+        syncTransactionCommissionField(false);
+      }
+    }
+    if (target && target.closest && target.closest('#card-form')) {
+      if (target.dataset && target.dataset.tariffField === '1') {
+        target.dataset.touched = '1';
+      }
+      if (target.name === 'name') {
+        autoFillCardTariffFromName(target.closest('#card-form'));
+      }
+    }
     if (target && target.id === 'template-search') {
       state.templateQuery = target.value || '';
       renderTemplateList();
@@ -12100,13 +12481,7 @@ import {
     } else if (target && target.id === 'savings-modal-rate') {
       updateSavingsRateModalPreview();
     } else if (target && target.name === 'cash_monthly_limit') {
-      const val = Number(String(target.value || '').replace(',', '.'));
-      const chips = modalRoot.querySelectorAll('.cash-limit-chip');
-      Array.prototype.forEach.call(chips, function (chip) {
-        const active = Number(chip.dataset.amount) === val;
-        chip.classList.toggle('active', active);
-        chip.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
+      syncCashLimitChipClasses(modalRoot, target.value);
     }
   }
 
@@ -12126,6 +12501,12 @@ import {
       (target.name === 'spend_date' || target.name === 'recalc_due')
     ) {
       updateSpendDeadlinePreview();
+    }
+    if (target && target.closest && target.closest('#spend-form') && target.name === 'operation_type') {
+      syncSpendCommissionField(false);
+    }
+    if (target && target.id === 'tx-optype') {
+      syncTransactionCommissionField(false);
     }
     if (target && target.id === 'card-type') {
       updateTypeFields();

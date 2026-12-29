@@ -131,8 +131,8 @@ try {
     'Telegram-скрипт должен грузиться асинхронно и только при Telegram-контексте',
   );
   const appJs = readAppSrc();
-  ok(appJs.includes("APP_VERSION = '2.5.4'"), 'constants.js: версия приложения 2.5.4');
-  ok(read(outA, appFile).includes('2.5.4'), 'dist-pwa app.js содержит версию 2.5.4');
+  ok(appJs.includes("APP_VERSION = '2.5.5'"), 'constants.js: версия приложения 2.5.5');
+  ok(read(outA, appFile).includes('2.5.5'), 'dist-pwa app.js содержит версию 2.5.5');
   ok(appJs.includes("APP_MODE = 'local'") && appJs.includes('ensureLocalBackend'), 'app.js не умеет включать локальный режим PWA (lazy backend)');
   ok(appJs.includes('CARDMINDER_PWA') && appJs.includes('CARDMINDER_BACKEND_URL'), 'app.js не определяет PWA-режим/URL backend');
   ok(appJs.includes('is-tg-miniapp') && appJs.includes('applyTelegramMiniAppUi') && appJs.includes('BackButton'), 'app.js: нет Telegram Mini App окружения');
@@ -582,7 +582,7 @@ try {
 
   /* 6. Offline-бандл: ядро на месте, секретов и реальных данных нет */
   const bundle = read(outA, backendFile);
-  ok(bundle.includes('2.5.4'), 'backend-бандл содержит версию 2.5.4');
+  ok(bundle.includes('2.5.5'), 'backend-бандл содержит версию 2.5.5');
   ok(bundle.includes('CardMinderBackend'), 'backend-бандл не регистрирует CardMinderBackend');
   ok(bundle.includes('buildNotificationSchedule'), 'в бандле нет buildNotificationSchedule');
   ok(bundle.includes('cardminder-pwa') && bundle.includes('indexedDB'), 'в бандле нет браузерного IndexedDB-хранилища');
@@ -654,8 +654,18 @@ try {
       appJs.includes('Записать трату этой картой') &&
       appJs.includes('grace-penalty-note') &&
       appJs.includes('renderGracePenaltyFields') &&
-      appJs.includes('Цена пропуска грейса'),
-    'app.js: нет Smart Card Picker / цены пропуска грейса',
+      appJs.includes('Проценты без грейса (при мин. платеже)') &&
+      appJs.includes('interest_rate_cash') &&
+      appJs.includes('cash_fee_percent') &&
+      appJs.includes('cash_fee_fixed') &&
+      appJs.includes('syncSpendCommissionField') &&
+      appJs.includes('syncTransactionCommissionField') &&
+      appJs.includes('Комиссия банка: ') &&
+      appJs.includes('Итого в долг пойдёт: ') &&
+      appJs.includes('penalty-warning') &&
+      appJs.includes('неустойка 20% годовых') &&
+      appJs.includes('передача в БКИ'),
+    'app.js: нет тарифов, комиссий, процентов без грейса или предупреждения БКИ',
   );
   ok(
     html.includes('<span>Карты</span>') &&

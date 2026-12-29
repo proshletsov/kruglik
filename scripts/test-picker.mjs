@@ -44,12 +44,12 @@ const {
 } = picker;
 
 /* 1. Нормализация полей */
-eq(normalizeInterestRate(undefined), 29.9, 'default rate');
-eq(normalizeInterestRate(''), 29.9, 'empty rate → default');
+eq(normalizeInterestRate(undefined), 49.9, 'default rate');
+eq(normalizeInterestRate(''), 49.9, 'empty rate → default');
 eq(normalizeInterestRate('25,5'), 25.5, 'rate comma');
 eq(normalizeInterestRate(0), 0, 'rate 0 preserved');
-eq(normalizeInterestRate('abc'), 29.9, 'invalid rate → default');
-eq(DEFAULT_INTEREST_RATE, 29.9, 'DEFAULT_INTEREST_RATE');
+eq(normalizeInterestRate('abc'), 49.9, 'invalid rate → default');
+eq(DEFAULT_INTEREST_RATE, 49.9, 'DEFAULT_INTEREST_RATE');
 eq(normalizeGraceType('fair'), 'fair', 'grace fair');
 eq(normalizeGraceType('unfair'), 'unfair', 'grace unfair');
 eq(normalizeGraceType('xxx'), 'unfair', 'grace invalid → unfair');
@@ -71,13 +71,13 @@ eq(
   30,
   'unfair with transactions',
 );
-// unfair без транзакций (фолбэк 35 дней): 100000 · 29.9%/год · 35 = 2867.12
+// unfair без транзакций (фолбэк 35 дней): 100000 · 49.9%/год · 35 = 4784.93
 near(
   calculateMissedGracePenalty(
     {
       type: 'fixed_cycle',
       grace_type: 'unfair',
-      interest_rate_purchase: 29.9,
+      interest_rate_purchase: 49.9,
       last_statement_date: '2026-12-01',
       due_date_effective: '2027-01-05',
       statement_amount: 100000,
@@ -86,7 +86,7 @@ near(
     null,
     '2026-12-25',
   ),
-  2867.12,
+  4784.93,
   'unfair fallback (35d)',
 );
 // fair: 100000 · 36.5%/год · 30 = 3000.00
@@ -224,7 +224,7 @@ const oldCard = {
 };
 // активный долг с действующим дедлайном → трата сегодня идёт в текущий цикл
 const enriched = cardsLib.enrichCard(oldCard, '2026-12-25');
-eq(enriched.interest_rate_purchase, 29.9, 'enrich default rate');
+eq(enriched.interest_rate_purchase, 58.99, 'enrich default rate for Alfa');
 eq(enriched.grace_type, 'unfair', 'enrich default grace_type');
 eq(enriched.is_frozen, false, 'enrich default is_frozen');
 ok(enriched.grace_penalty > 0, 'enrich grace_penalty computed');

@@ -247,6 +247,19 @@ function normalizeCardEffect(raw) {
   if (effect.after_sig != null) out.after_sig = String(effect.after_sig).slice(0, 80);
   if (effect.card_type != null) out.card_type = String(effect.card_type).slice(0, 40);
   if (effect.cash_delta != null) out.cash_delta = round2(Number(effect.cash_delta) || 0);
+  if (effect.commission != null) {
+    const commission = Number(effect.commission);
+    out.commission = Number.isFinite(commission) && commission >= 0 ? round2(commission) : 0;
+  }
+  if (effect.total_amount != null) {
+    const totalAmount = Number(effect.total_amount);
+    out.total_amount = Number.isFinite(totalAmount) && totalAmount >= 0 ? round2(totalAmount) : 0;
+  }
+  if (effect.cash_debt_delta != null) {
+    const cashDebtDelta = Number(effect.cash_debt_delta);
+    out.cash_debt_delta =
+      Number.isFinite(cashDebtDelta) && cashDebtDelta >= 0 ? round2(cashDebtDelta) : 0;
+  }
   if (effect.before && typeof effect.before === 'object' && !Array.isArray(effect.before)) {
     try {
       const serialized = JSON.stringify(effect.before);
@@ -339,6 +352,24 @@ function normalizeTransactionCore(rawInput, base) {
     ? normalizeReceipt(input.receipt_json)
     : normalizeReceipt(src.receipt_json);
 
+  let commissionAmount = null;
+  const hasInputCommission = hasOwn(input, 'commission_amount');
+  const rawCommission = hasInputCommission ? input.commission_amount : src.commission_amount;
+  if (
+    rawCommission !== undefined &&
+    rawCommission !== null &&
+    String(rawCommission).trim() !== ''
+  ) {
+    if (typeof rawCommission !== 'number' && typeof rawCommission !== 'string') {
+      throw bad('Некорректная сумма комиссии', 'INVALID_COMMISSION');
+    }
+    const parsedCommission = parseSignedAmount(rawCommission);
+    if (parsedCommission === null || parsedCommission < 0) {
+      throw bad('Некорректная сумма комиссии', 'INVALID_COMMISSION');
+    }
+    commissionAmount = round2(parsedCommission);
+  }
+
   const cardIdRaw = hasOwn(input, 'card_id') ? input.card_id : src.card_id;
   const cardId =
     cardIdRaw === null || cardIdRaw === undefined || cardIdRaw === '' ? null : Number(cardIdRaw);
@@ -392,6 +423,7 @@ function normalizeTransactionCore(rawInput, base) {
     note,
     date: dateStr,
     operation_type: operationType,
+    commission_amount: commissionAmount,
     account_id: accountId,
     card_id: cardId,
     to_account_id: type === 'transfer' ? toAccountId : null,

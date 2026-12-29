@@ -39,10 +39,14 @@ import {
   calculateMissedGracePenalty,
   calculateCarouselProfit,
   getUpcomingSubscriptionCharges,
-  normalizeInterestRate,
   normalizeGraceType,
   normalizeFrozen,
 } from './picker.js';
+import {
+  resolveCardTariff,
+  calculateCashCommission,
+  getCardTariff,
+} from './tariffs.js';
 import {
   ensureSeeded,
   saveCards,
@@ -1023,19 +1027,63 @@ export function enrichCard(card, today) {
   const cash = cashAllowanceView(card, today);
 
   const pick = computeSpendTodayPick(card, today);
+  const tariff = resolveCardTariff(card);
+  const cashDebt = round2(
+    Math.min(debt > 0.005 ? debt : 0, Math.max(0, Number(card.cash_debt) || 0)),
+  );
   const gracePenalty =
     debt > 0.005
-      ? calculateMissedGracePenalty({ ...card, due_date_effective: due }, null, today)
+      ? calculateMissedGracePenalty(
+          {
+            ...card,
+            interest_rate_purchase: tariff.purchaseRate,
+            interest_rate_cash: tariff.cashRate,
+            cash_debt: cashDebt,
+            due_date_effective: due,
+          },
+          null,
+          today,
+        )
       : 0;
+  const penaltyBase =
+    debt > 0.005
+      ? minPaymentAmount != null && minPaymentAmount > 0.005
+        ? minPaymentAmount
+        : debt
+      : 0;
+  const penaltyDailyRaw = (penaltyBase * 0.2) / 365;
+  const dailyPenalty = round2(penaltyDailyRaw);
+  const isOverdue = active && daysLeft !== null && daysLeft < 0 && debt > 0.005;
+  const overdueDays = isOverdue ? Math.abs(daysLeft) : 0;
+  const overduePenalty = isOverdue ? round2(penaltyDailyRaw * overdueDays) : 0;
 
   return {
     ...card,
-    interest_rate_purchase: normalizeInterestRate(card.interest_rate_purchase),
+    interest_rate_purchase: tariff.purchaseRate,
+    interest_rate_cash: tariff.cashRate,
+    cash_fee_percent: tariff.cashFeePercent,
+    cash_fee_fixed: tariff.cashFeeFixed,
+    tariff_bank: tariff.bankKey,
+    tariff_bank_label: tariff.bankLabel,
+    cash_debt: cashDebt,
     grace_type: normalizeGraceType(card.grace_type),
     is_frozen: normalizeFrozen(card.is_frozen),
     grace_extension_days: normalizeExtraDays(card.grace_extension_days, 0),
     grace_extension_cost: parseOptionalAmount(card.grace_extension_cost),
     grace_penalty: round2(gracePenalty),
+    penalty_base: round2(penaltyBase),
+    daily_penalty: dailyPenalty,
+    penalty_daily: dailyPenalty,
+    is_overdue: isOverdue,
+    overdue_days: overdueDays,
+    overdue_penalty: overduePenalty,
+    penalty_accrued: overduePenalty,
+    penalty_warning:
+      penaltyBase > 0.005
+        ? '⚠️ Просрочка мин. платежа: неустойка 20% годовых (~' +
+          formatMoney(dailyPenalty) +
+          '/день) + передача в БКИ'
+        : '',
     pick_due_date: pick.pick_due_date,
     pick_free_days: pick.pick_free_days,
     cash_allowance: cash.config,
@@ -1677,6 +1725,11 @@ const CARD_STATE_NUMERIC_FIELDS = {
   grace_extension_cost: 0,
   default_days: 6,
   off_schedule_amount: 0,
+  interest_rate_purchase: 49.9,
+  interest_rate_cash: 59.9,
+  cash_fee_percent: 5.9,
+  cash_fee_fixed: 590,
+  cash_debt: 0,
 };
 
 /**
@@ -2042,6 +2095,66 @@ export async function saveCard(rawInput) {
       }
     }
 
+    const bankTariff = getCardTariff(name);
+    const existingResolved = existing ? resolveCardTariff({ ...existing, name }) : null;
+    const readTariffRate = (key, fallback) => {
+      if (hasOwn(input, key) && String(input[key] ?? '').trim() !== '') {
+        const raw = String(input[key]).replace(/,/g, '.').trim();
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= 0 && n <= 365) {
+          return Math.round(n * 10000) / 10000;
+        }
+      }
+      return fallback;
+    };
+    const readTariffPercent = (key, fallback) => {
+      if (hasOwn(input, key) && String(input[key] ?? '').trim() !== '') {
+        const raw = String(input[key]).replace(/,/g, '.').trim();
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= 0 && n <= 100) {
+          return Math.round(n * 10000) / 10000;
+        }
+      }
+      return fallback;
+    };
+    const readTariffMoney = (key, fallback) => {
+      if (hasOwn(input, key) && String(input[key] ?? '').trim() !== '') {
+        const parsed = parseAmount(input[key]);
+        if (parsed !== null && parsed >= 0) return round2(parsed);
+      }
+      return fallback;
+    };
+    const purchaseRateProvided =
+      hasOwn(input, 'interest_rate_purchase') &&
+      String(input.interest_rate_purchase ?? '').trim() !== '';
+    const interestRatePurchase = readTariffRate(
+      'interest_rate_purchase',
+      existingResolved ? existingResolved.purchaseRate : bankTariff.purchaseRate,
+    );
+    const interestRateCash = readTariffRate(
+      'interest_rate_cash',
+      existingResolved ? existingResolved.cashRate : bankTariff.cashRate,
+    );
+    const cashFeePercent = readTariffPercent(
+      'cash_fee_percent',
+      existingResolved ? existingResolved.cashFeePercent : bankTariff.feePercent,
+    );
+    const cashFeeFixed = readTariffMoney(
+      'cash_fee_fixed',
+      existingResolved ? existingResolved.cashFeeFixed : bankTariff.feeFixed,
+    );
+    let cashDebt =
+      existing && Number.isFinite(Number(existing.cash_debt))
+        ? Math.max(0, round2(existing.cash_debt))
+        : 0;
+    if (hasOwn(input, 'cash_debt') && String(input.cash_debt ?? '').trim() !== '') {
+      const parsedCashDebt = parseAmount(input.cash_debt);
+      if (parsedCashDebt === null || parsedCashDebt < 0) {
+        throw bad('Некорректная сумма долга по наличным/переводам', 'INVALID_AMOUNT');
+      }
+      cashDebt = round2(parsedCashDebt);
+    }
+
     const base = {
       id: nextId,
       owner,
@@ -2052,9 +2165,13 @@ export async function saveCard(rawInput) {
       note: hasOwn(input, 'note')
         ? sanitizeText(String(input.note ?? '').trim(), 300)
         : existing?.note ?? '',
-      interest_rate_purchase: hasOwn(input, 'interest_rate_purchase')
-        ? normalizeInterestRate(input.interest_rate_purchase)
-        : normalizeInterestRate(existing?.interest_rate_purchase),
+      interest_rate_purchase: interestRatePurchase,
+      interest_rate_purchase_custom:
+        purchaseRateProvided || existing?.interest_rate_purchase_custom === true,
+      interest_rate_cash: interestRateCash,
+      cash_fee_percent: cashFeePercent,
+      cash_fee_fixed: cashFeeFixed,
+      cash_debt: cashDebt,
       grace_type: hasOwn(input, 'grace_type')
         ? normalizeGraceType(input.grace_type)
         : normalizeGraceType(existing?.grace_type),
@@ -2502,9 +2619,16 @@ export async function saveCard(rawInput) {
     }
 
     // Cash allowance: настройки + состояние периода (сброс calendar/billing).
+    const cashFallbackConfig =
+      existing?.cash_allowance || {
+        monthly_limit: bankTariff.freeLimit,
+        reset_type: 'calendar',
+        allowed_channels: 'both',
+        first_month_limit: null,
+      };
     const cashConfig = cashAllowanceConfig(
       hasOwn(input, 'cash_allowance') ? input.cash_allowance : null,
-      existing?.cash_allowance || null,
+      cashFallbackConfig,
     );
     base.cash_allowance = cashConfig;
     const cashUsageInput = hasOwn(input, 'cash_allowance_usage')
@@ -2529,6 +2653,7 @@ export async function saveCard(rawInput) {
       if (!isValidDateOnly(base.due_date)) base.due_date = null;
     }
     base.debt = round2(base.debt);
+    base.cash_debt = round2(Math.min(Math.max(0, base.cash_debt), base.debt > 0 ? base.debt : 0));
 
     let updatedCards;
     if (existing) {
@@ -3046,6 +3171,9 @@ function cardRepaymentSnapshot(card) {
   if (hasOwn(c, 'schedule')) {
     snap.schedule = Array.isArray(c.schedule) ? cloneValue(c.schedule) : null;
   }
+  if (hasOwn(c, 'cash_debt')) {
+    snap.cash_debt = round2(Math.max(0, Number(c.cash_debt) || 0));
+  }
   return snap;
 }
 
@@ -3093,7 +3221,25 @@ export function applyCardRepaymentToCards(cards, rawInput, today = mskDateString
   const before = cloneValue(card);
   const dueBefore = effectiveDueDate(card, today);
   const debtAfter = round2(Math.max(0, debtBefore - paid));
-  const nextCard = { ...card, debt: debtAfter, updated_at: new Date().toISOString() };
+  const cashDebtBefore = Math.max(
+    0,
+    Math.min(debtBefore, round2(Number(card.cash_debt) || 0)),
+  );
+  const cashDebtAfter =
+    debtAfter <= 0.005
+      ? 0
+      : round2(
+          Math.min(
+            debtAfter,
+            debtBefore > 0.005 ? cashDebtBefore * (debtAfter / debtBefore) : 0,
+          ),
+        );
+  const nextCard = {
+    ...card,
+    debt: debtAfter,
+    cash_debt: cashDebtAfter,
+    updated_at: new Date().toISOString(),
+  };
 
   switch (card.type) {
     case 'floating_grace':
@@ -3221,6 +3367,7 @@ function makeAutoTransaction(fields) {
     from_card_id: null,
     card_effect: null,
     from_card_effect: null,
+    commission_amount: null,
     ...fields,
     created_at: now,
     updated_at: now,
@@ -3357,6 +3504,7 @@ function cardEffectSignature(card) {
     schedule: c.schedule ?? null,
     cash_allowance: c.cash_allowance ?? null,
     cash_allowance_usage: c.cash_allowance_usage ?? null,
+    cash_debt: c.cash_debt ?? 0,
   });
 }
 
@@ -3398,12 +3546,16 @@ function buildCardSpendingEffect(beforeCard, afterCard, meta) {
   before.cash_used = Number.isFinite(Number(beforeCard.cash_allowance_usage && beforeCard.cash_allowance_usage.used))
     ? round2(beforeCard.cash_allowance_usage.used)
     : null;
+  before.cash_debt = round2(Math.max(0, Number(beforeCard.cash_debt) || 0));
   const effect = {
     v: 1,
     amount: round2(meta.amount),
     card_type: type,
     after_sig: cardEffectSignature(afterCard),
     cash_delta: round2(meta.cashDelta || 0),
+    commission: round2(meta.commission || 0),
+    total_amount: round2(meta.totalAmount != null ? meta.totalAmount : meta.amount),
+    cash_debt_delta: round2(meta.cashDebtDelta || 0),
     before,
   };
   if (meta.createdTranche) effect.created_tranche = { ...meta.createdTranche };
@@ -3450,6 +3602,28 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
     cash.enabled &&
     operationType !== 'purchase' &&
     (cash.config.allowed_channels === 'both' || cash.config.allowed_channels === operationType);
+  const isCashLike = operationType !== 'purchase';
+  let commission = 0;
+  if (isCashLike) {
+    const hasCustomCommission =
+      hasOwn(input, 'commission_amount') &&
+      input.commission_amount !== null &&
+      input.commission_amount !== undefined &&
+      String(input.commission_amount).trim() !== '';
+    if (hasCustomCommission) {
+      const parsedCommission = parseAmount(input.commission_amount);
+      if (parsedCommission === null || parsedCommission < 0) {
+        throw bad('Некорректная сумма комиссии', 'INVALID_COMMISSION');
+      }
+      commission = round2(parsedCommission);
+    } else {
+      const freeRemaining = cashChannelAllowed ? cash.remaining : 0;
+      commission = calculateCashCommission(card, amt, operationType, {
+        freeRemaining,
+      }).commission;
+    }
+  }
+  const totalIncrease = round2(amt + commission);
   if (cashChannelAllowed) {
     cashUsed = round2(cash.used + amt);
     cashDelta = round2(cashUsed - cash.used);
@@ -3470,7 +3644,7 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
         ? round2(card.current_amount)
         : 0;
       next.statement_amount = st;
-      next.current_amount = round2(cur + amt);
+      next.current_amount = round2(cur + totalIncrease);
       next.debt = round2(st + next.current_amount);
       if (!isValidDateOnly(next.last_statement_date)) {
         next.last_statement_date = previousFixedStatementDate(
@@ -3483,7 +3657,7 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
     case 'floating_grace': {
       const storedDue = isValidDateOnly(card.due_date) ? card.due_date : null;
       const hasActiveCycle = debtNow > 0.005 && Boolean(storedDue) && storedDue >= today;
-      next.debt = round2(debtNow + amt);
+      next.debt = round2(debtNow + totalIncrease);
       next.grace_inclusive = true;
       if (!hasActiveCycle || recalcDue) {
         next.last_spend_date = spendDate;
@@ -3493,7 +3667,7 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
     }
     case 'end_of_month_offset':
     case 'end_of_month': {
-      next.debt = round2(debtNow + amt);
+      next.debt = round2(debtNow + totalIncrease);
       const storedDue = isValidDateOnly(card.due_date) ? card.due_date : null;
       const hasActiveCycle = debtNow > 0.005 && Boolean(storedDue) && storedDue >= today;
       if (!hasActiveCycle || recalcDue) {
@@ -3502,7 +3676,7 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
       break;
     }
     case 'kubyshka': {
-      next.debt = round2(debtNow + amt);
+      next.debt = round2(debtNow + totalIncrease);
       if (!isValidDateOnly(next.due_date)) {
         next.due_date = addDays(spendDate, Number(card.default_days) || 6);
       }
@@ -3515,16 +3689,16 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
       else if (card.type === 'tranche_monthly') trancheDate = monthlyTrancheDueDate(spendDate, card);
       else trancheDate = nextTrancheDefaultDate(today);
       const list = sortDated(card.tranches);
-      createdTranche = { date: trancheDate, amount: amt };
+      createdTranche = { date: trancheDate, amount: totalIncrease };
       list.push(createdTranche);
       next.tranches = sortDated(list);
-      next.debt = round2(debtNow + amt);
+      next.debt = round2(debtNow + totalIncrease);
       break;
     }
     case 'installment_schedule': {
-      next.debt = round2(debtNow + amt);
+      next.debt = round2(debtNow + totalIncrease);
       if (card.installment_rule && card.installment_rule.interval) {
-        const generated = buildInstallmentSchedule(amt, card.installment_rule, spendDate);
+        const generated = buildInstallmentSchedule(totalIncrease, card.installment_rule, spendDate);
         if (generated.length) {
           createdSchedule = generated.map((it) => ({ date: it.date, amount: round2(it.amount) }));
           next.schedule = sortDated([
@@ -3536,14 +3710,25 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
       break;
     }
     default: {
-      next.debt = round2(debtNow + amt);
+      next.debt = round2(debtNow + totalIncrease);
       break;
     }
   }
 
+  const cashDebtBefore = Math.max(0, round2(Number(card.cash_debt) || 0));
+  const cashDebtDelta = isCashLike ? totalIncrease : 0;
+  next.cash_debt = round2(
+    Math.min(
+      Math.max(0, next.debt > 0 ? next.debt : 0),
+      cashDebtBefore + cashDebtDelta,
+    ),
+  );
   const effect = buildCardSpendingEffect(card, next, {
     amount: amt,
     cashDelta,
+    commission,
+    totalAmount: totalIncrease,
+    cashDebtDelta: isCashLike ? Math.max(0, round2(next.cash_debt - Math.min(cashDebtBefore, next.debt))) : 0,
     createdTranche,
     createdSchedule,
   });
@@ -3552,6 +3737,11 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
     result: {
       card: enrichCard(next, today),
       amount: amt,
+      commission,
+      commission_amount: commission,
+      total_amount: totalIncrease,
+      debt_increase: totalIncrease,
+      cash_debt: next.cash_debt,
       spend_date: spendDate,
       operation_type: operationType,
       cash_allowance_used: cashUsed,
@@ -3592,6 +3782,9 @@ export function reverseCardSpendingEffect(card, rawEffect) {
       if (hasOwn(b, 'schedule')) {
         next.schedule = Array.isArray(b.schedule) ? cloneValue(b.schedule) : [];
       }
+      if (hasOwn(b, 'cash_debt')) {
+        next.cash_debt = round2(Math.max(0, Number(b.cash_debt) || 0));
+      }
       return next;
     }
     // Карта менялась после погашения — возвращаем долг на сумму платежа.
@@ -3625,6 +3818,9 @@ export function reverseCardSpendingEffect(card, rawEffect) {
     if (b.cash_used != null) {
       next.cash_allowance_usage = { ...(next.cash_allowance_usage || {}), used: round2(b.cash_used) };
     }
+    if (hasOwn(b, 'cash_debt')) {
+      next.cash_debt = round2(Math.max(0, Number(b.cash_debt) || 0));
+    }
     if (b.cash_allowance != null) next.cash_allowance = cloneValue(b.cash_allowance);
     if (effect.created_tranche) next.tranches = removeDatedItems(next.tranches, [effect.created_tranche]);
     if (Array.isArray(effect.created_schedule) && effect.created_schedule.length) {
@@ -3634,13 +3830,15 @@ export function reverseCardSpendingEffect(card, rawEffect) {
   }
 
   // Карта менялась после операции — безопасно снимаем только добавленный эффект.
+  const totalEffectAmount =
+    effect.total_amount != null ? round2(Number(effect.total_amount) || 0) : amt;
   if (card.type === 'fixed_cycle') {
     const cur = Math.max(0, Number(card.current_amount) || 0);
-    const cut = Math.min(cur, amt);
+    const cut = Math.min(cur, totalEffectAmount);
     next.current_amount = round2(cur - cut);
     next.debt = round2(Math.max(0, (Number(card.debt) || 0) - cut));
   } else {
-    next.debt = round2(Math.max(0, (Number(card.debt) || 0) - amt));
+    next.debt = round2(Math.max(0, (Number(card.debt) || 0) - totalEffectAmount));
     if (
       (card.type === 'floating_grace' || card.type === 'kubyshka' || isEndOfMonthType(card.type)) &&
       next.debt <= 0.005
@@ -3648,6 +3846,11 @@ export function reverseCardSpendingEffect(card, rawEffect) {
       next.debt = 0;
       next.due_date = null;
     }
+  }
+  if (Number(effect.cash_debt_delta) > 0) {
+    next.cash_debt = round2(
+      Math.max(0, (Number(next.cash_debt) || 0) - Number(effect.cash_debt_delta)),
+    );
   }
   if (effect.created_tranche) next.tranches = removeDatedItems(next.tranches, [effect.created_tranche]);
   if (Array.isArray(effect.created_schedule) && effect.created_schedule.length) {
@@ -3694,6 +3897,8 @@ export async function addSpending(rawInput) {
     note,
     date: computed.spend_date,
     card_id: Number(input.id),
+    operation_type: computed.operation_type,
+    commission_amount: computed.commission_amount,
     card_effect: computed.card_effect,
   });
 

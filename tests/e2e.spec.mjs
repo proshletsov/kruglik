@@ -1968,7 +1968,7 @@ test('Долг/Уведомления/Настройки: статистика �
     'Ежедневная проверка идёт в выбранное время МСК',
   );
   await expect(page.locator('body')).toContainText('О приложении');
-  await expect(page.locator('body')).toContainText('Круглик 2.5.4 —');
+  await expect(page.locator('body')).toContainText('Круглик 2.5.5 —');
   await expect(page.locator('[data-action="screen-diagnostics"]')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Диагностика экрана');
   // Тап по логотипу больше не открывает скрытую диагностику.
@@ -1977,7 +1977,7 @@ test('Долг/Уведомления/Настройки: статистика �
   // Онбординг ссылается на «Настройки», а не на «Бэкап».
   await page.click('[data-action="show-onboarding"]');
   const onboarding = page.locator('#modal-root .modal');
-  await expect(onboarding).toContainText('Круглик 2.5.4');
+  await expect(onboarding).toContainText('Круглик 2.5.5');
   await expect(onboarding).toContainText('Умный выбор карты и кредитная карусель');
   await expect(onboarding).toContainText('Единый учёт счетов, операций и подписок');
   await expect(onboarding).toContainText('Сканер QR-чеков и архив');
@@ -2607,9 +2607,12 @@ test('Smart Card Picker: выбор карты, лимит, «Не подход�
   });
   expect(overflowBefore).toBeLessThanOrEqual(1);
 
-  // Карта с длинным грейсом и выводом в грейс 50 000 ₽.
+  // Карта с длинным грейсом и включаемым лимитом вывода 50 000 ₽ (у Альфы по умолчанию 0).
   await page.click('.payments-topbar [data-action="add-card"]');
   await page.click('[data-modal-action="pick-template"][data-key="alfa100"]');
+  await expect(page.locator('#card-form input[name="cash_monthly_limit"]')).toHaveValue('0');
+  await page.click('[data-modal-action="cash-limit-chip"][data-amount="50000"]');
+  await expect(page.locator('#card-form input[name="cash_monthly_limit"]')).toHaveValue('50000');
   await page.fill('#card-form input[name="name"]', 'Альфа 100 дней');
   await page.fill('#card-form input[name="debt"]', '0');
   await page.click('#card-form button[type="submit"]');
@@ -3317,6 +3320,7 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
   await page.click('[data-tab="cards"]');
   await page.click('[data-action="add-card"]');
   await page.click('[data-modal-action="pick-template"][data-key="alfa100"]');
+  await page.click('[data-modal-action="cash-limit-chip"][data-amount="50000"]');
   await page.fill('#card-form input[name="name"]', 'Кредитка Альфа');
   await page.fill('#card-form input[name="debt"]', '5000');
   await page.click('#card-form button[type="submit"]');
@@ -5102,6 +5106,315 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   expect(jsErrors).toEqual([]);
 });
 
+test('Тарифы карт: автоподстановка ставок и комиссий для Альфы, Сбера, ВТБ и Т-Банка', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 15000 });
+
+  async function checkTemplate(key, expected) {
+    await page.click('.payments-topbar [data-action="add-card"]');
+    await page.click('[data-modal-action="pick-template"][data-key="' + key + '"]');
+    await expect(page.locator('#card-form')).toBeVisible();
+    await expect(page.locator('#card-form input[name="interest_rate_purchase"]')).toHaveValue(
+      expected.purchase,
+    );
+    await expect(page.locator('#card-form input[name="interest_rate_cash"]')).toHaveValue(
+      expected.cash,
+    );
+    await expect(page.locator('#card-form input[name="cash_fee_percent"]')).toHaveValue(
+      expected.feePercent,
+    );
+    await expect(page.locator('#card-form input[name="cash_fee_fixed"]')).toHaveValue(
+      expected.feeFixed,
+    );
+    await expect(page.locator('#card-form input[name="cash_monthly_limit"]')).toHaveValue(
+      expected.limit,
+    );
+    await page.click('#modal-root .modal-close');
+    await expect(page.locator('#card-form')).toHaveCount(0);
+  }
+
+  await checkTemplate('alfa100', {
+    purchase: '58.99',
+    cash: '69.99',
+    feePercent: '5.9',
+    feeFixed: '590',
+    limit: '0',
+  });
+  await checkTemplate('sber120', {
+    purchase: '49.8',
+    cash: '49.8',
+    feePercent: '5.9',
+    feeFixed: '590',
+    limit: '50000',
+  });
+  await checkTemplate('vtb110', {
+    purchase: '49.9',
+    cash: '59.9',
+    feePercent: '5.9',
+    feeFixed: '590',
+    limit: '50000',
+  });
+  await checkTemplate('tbank10', {
+    purchase: '49.9',
+    cash: '59.9',
+    feePercent: '4.9',
+    feeFixed: '490',
+    limit: '50000',
+  });
+
+  // Автоопределение банка по названию новой карты (пустой шаблон).
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await expect(page.locator('#card-form')).toBeVisible();
+  const nameInput = page.locator('#card-form input[name="name"]');
+  const purchase = page.locator('#card-form input[name="interest_rate_purchase"]');
+  const cash = page.locator('#card-form input[name="interest_rate_cash"]');
+  const feePercent = page.locator('#card-form input[name="cash_fee_percent"]');
+  const feeFixed = page.locator('#card-form input[name="cash_fee_fixed"]');
+  const limit = page.locator('#card-form input[name="cash_monthly_limit"]');
+
+  await nameInput.fill('Альфа-Банк *8888');
+  await expect(purchase).toHaveValue('58.99');
+  await expect(cash).toHaveValue('69.99');
+  await expect(feePercent).toHaveValue('5.9');
+  await expect(feeFixed).toHaveValue('590');
+  await expect(limit).toHaveValue('0');
+
+  await nameInput.fill('Сбербанк *1111');
+  await expect(purchase).toHaveValue('49.8');
+  await expect(cash).toHaveValue('49.8');
+  await expect(limit).toHaveValue('50000');
+
+  await nameInput.fill('ВТБ *2222');
+  await expect(purchase).toHaveValue('49.9');
+  await expect(cash).toHaveValue('59.9');
+  await expect(feePercent).toHaveValue('5.9');
+  await expect(feeFixed).toHaveValue('590');
+  await expect(limit).toHaveValue('50000');
+
+  await nameInput.fill('Т-Банк Платинум');
+  await expect(purchase).toHaveValue('49.9');
+  await expect(cash).toHaveValue('59.9');
+  await expect(feePercent).toHaveValue('4.9');
+  await expect(feeFixed).toHaveValue('490');
+  await expect(limit).toHaveValue('50000');
+
+  // Ручная ставка из договора не перетирается автоподстановкой.
+  await purchase.fill('41.5');
+  await nameInput.fill('Сбербанк *3333');
+  await expect(purchase).toHaveValue('41.5');
+  await expect(cash).toHaveValue('49.8');
+  await page.click('#modal-root .modal-close');
+});
+
+test('Комиссии за снятие/перевод с кредитки, процента без грейса и БКИ', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="alfa100"]');
+  await page.fill('#card-form input[name="name"]', 'Кредитка Альфа');
+  await page.fill('#card-form input[name="debt"]', '5000');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+
+  const card = page.locator('.card', { hasText: 'Кредитка Альфа' });
+  await expect(card.locator('.grace-penalty-note')).toContainText(
+    'Проценты без грейса (при мин. платеже): ~',
+  );
+  await expect(card.locator('.penalty-warning')).toContainText(
+    '⚠️ Просрочка мин. платежа: неустойка 20% годовых',
+  );
+  await expect(card.locator('.penalty-warning')).toContainText('₽/день) + передача в БКИ');
+
+  // 1. «Трата / увеличить долг»: снятие наличных 10 000 → комиссия 5.9% + 590 = 1180.
+  await card.locator('[data-action="add-spend"]').click();
+  await expect(page.locator('#spend-form')).toBeVisible();
+  await page.fill('#spend-form input[name="amount"]', '10000');
+  await page.selectOption('#spend-form select[name="operation_type"]', 'atm');
+  await expect(page.locator('#spend-commission')).toHaveValue('1180');
+  await expect(page.locator('#spend-commission-hint')).toHaveText(
+    'Комиссия банка: 1 180 ₽ • Итого в долг пойдёт: 11 180 ₽',
+  );
+  await page.click('#spend-form button[type="submit"]');
+  await expect(page.locator('#spend-form')).toHaveCount(0);
+  await page.waitForFunction(async function () {
+    const st = await window.CardMinderBackend.invoke('getState', {});
+    const c = st.cards.find((x) => x.name === 'Кредитка Альфа');
+    return Boolean(c && Number(c.debt) === 16180 && Number(c.cash_debt) === 11180);
+  });
+  let state = await page.evaluate(function () {
+    return window.CardMinderBackend.invoke('getState', {});
+  });
+  const cashTx = state.transactions.find((t) => t.type === 'expense' && t.amount === 10000);
+  expect(cashTx).toBeTruthy();
+  expect(cashTx.commission_amount).toBe(1180);
+  expect(cashTx.operation_type).toBe('atm');
+
+  // 2. Ручное обнуление комиссии: в долг идёт только сумма операции.
+  await card.locator('[data-action="add-spend"]').click();
+  await page.fill('#spend-form input[name="amount"]', '1000');
+  await page.selectOption('#spend-form select[name="operation_type"]', 'atm');
+  await expect(page.locator('#spend-commission-hint')).toHaveText(
+    'Комиссия банка: 649 ₽ • Итого в долг пойдёт: 1 649 ₽',
+  );
+  await page.fill('#spend-commission', '0');
+  await expect(page.locator('#spend-commission-hint')).toHaveText(
+    'Комиссия банка: 0 ₽ • Итого в долг пойдёт: 1 000 ₽',
+  );
+  await page.click('#spend-form button[type="submit"]');
+  await expect(page.locator('#spend-form')).toHaveCount(0);
+  await page.waitForFunction(async function () {
+    const st = await window.CardMinderBackend.invoke('getState', {});
+    const c = st.cards.find((x) => x.name === 'Кредитка Альфа');
+    return Boolean(c && Number(c.debt) === 17180);
+  });
+
+  // 3. Операция «Расход» с кредитной карты: переключатель и та же подсказка.
+  await page.click('[data-tab="operations"]');
+  await page.click('#view .quick-action-expense');
+  await expect(page.locator('#transaction-form')).toBeVisible();
+  await page.selectOption('#tx-source', 'card:1');
+  await expect(page.locator('#tx-optype-field')).toBeVisible();
+  await page.selectOption('#tx-optype', 'atm');
+  await page.fill('#tx-amount', '2000');
+  await expect(page.locator('#tx-commission')).toHaveValue('708');
+  await expect(page.locator('#tx-commission-hint')).toHaveText(
+    'Комиссия банка: 708 ₽ • Итого в долг пойдёт: 2 708 ₽',
+  );
+  await page.click('#modal-root .modal-close');
+  await expect(page.locator('#transaction-form')).toHaveCount(0);
+
+  // 4. Операция «Перевод» с кредитной карты: комиссия тоже рассчитывается.
+  await page.click('[data-action="add-transaction"][data-type="transfer"]');
+  await expect(page.locator('#tx-type')).toHaveValue('transfer');
+  await page.selectOption('#tx-source', 'card:1');
+  await page.fill('#tx-amount', '2000');
+  await expect(page.locator('#tx-commission-field')).toBeVisible();
+  await expect(page.locator('#tx-commission')).toHaveValue('708');
+  await expect(page.locator('#tx-commission-hint')).toContainText(
+    'Комиссия банка: 708 ₽ • Итого в долг пойдёт: 2 708 ₽',
+  );
+  await page.click('#modal-root .modal-close');
+});
+
+test('Проценты без грейса для покупок и наличных, неустойка 20% и просрочка БКИ', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+
+  const dates = await page.evaluate(function () {
+    const today = new Date(Date.now() + 3 * 60 * 60 * 1000);
+    const future = new Date(today.getTime());
+    future.setUTCDate(future.getUTCDate() + 30);
+    const overdue = new Date(today.getTime());
+    overdue.setUTCDate(overdue.getUTCDate() - 10);
+    return {
+      future: future.toISOString().slice(0, 10),
+      overdue: overdue.toISOString().slice(0, 10),
+    };
+  });
+
+  // Карта Альфа с покупками, мин. платежом 5% и будущим дедлайном.
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await page.fill('#card-form input[name="name"]', 'Альфа-Банк *5001');
+  await expect(page.locator('#card-form input[name="interest_rate_purchase"]')).toHaveValue(
+    '58.99',
+  );
+  await page.fill('#card-form input[name="debt"]', '100000');
+  await page.fill('#card-form input[name="due_date"]', dates.future);
+  await page.fill('#card-form input[name="min_payment_percent"]', '5');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+
+  const firstCard = page.locator('.card', { hasText: 'Альфа-Банк *5001' });
+  await expect(firstCard.locator('.grace-penalty-note')).toContainText(
+    'Проценты без грейса (при мин. платеже): ~',
+  );
+  await expect(firstCard.locator('.penalty-warning')).not.toHaveClass(/overdue/);
+  await expect(firstCard.locator('.penalty-warning')).toContainText('~2,74 ₽/день');
+  await expect(firstCard.locator('.penalty-warning')).toContainText('+ передача в БКИ');
+
+  let before = await page.evaluate(function () {
+    return window.CardMinderBackend.invoke('getState', {});
+  });
+  const beforeCard = before.cards.find((c) => c.name === 'Альфа-Банк *5001');
+  expect(beforeCard.grace_penalty).toBeGreaterThan(0);
+  expect(beforeCard.daily_penalty).toBe(2.74);
+
+  // Снятие наличных: долг по наличным учитывается по повышенной ставке 69.99%.
+  await firstCard.locator('[data-action="add-spend"]').click();
+  await page.fill('#spend-form input[name="amount"]', '10000');
+  await page.selectOption('#spend-form select[name="operation_type"]', 'atm');
+  await page.click('#spend-form button[type="submit"]');
+  await expect(page.locator('#spend-form')).toHaveCount(0);
+  await page.waitForFunction(async function () {
+    const st = await window.CardMinderBackend.invoke('getState', {});
+    const c = st.cards.find((x) => x.name === 'Альфа-Банк *5001');
+    return Boolean(c && Number(c.cash_debt) === 11180);
+  });
+  let after = await page.evaluate(function () {
+    return window.CardMinderBackend.invoke('getState', {});
+  });
+  const afterCard = after.cards.find((c) => c.name === 'Альфа-Банк *5001');
+  expect(afterCard.grace_penalty).toBeGreaterThan(beforeCard.grace_penalty);
+  await expect(firstCard.locator('.grace-penalty-note')).toContainText('Проценты без грейса');
+
+  // Просроченная карта: плашка overdue и накопленная неустойка за 10 дней.
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await page.fill('#card-form input[name="name"]', 'Просроченная карта');
+  await page.fill('#card-form input[name="debt"]', '100000');
+  await page.fill('#card-form input[name="due_date"]', dates.overdue);
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+
+  const overdueCard = page.locator('.card', { hasText: 'Просроченная карта' });
+  await expect(overdueCard.locator('.penalty-warning.overdue')).toBeVisible();
+  await expect(overdueCard.locator('.penalty-warning.overdue')).toContainText(
+    'неустойка 20% годовых',
+  );
+  await expect(overdueCard.locator('.penalty-warning.overdue')).toContainText(
+    'накоплено ~',
+  );
+  await expect(overdueCard.locator('.penalty-warning.overdue')).toContainText('за 10 дн.');
+  const stateAfterOverdue = await page.evaluate(function () {
+    return window.CardMinderBackend.invoke('getState', {});
+  });
+  const overdueState = stateAfterOverdue.cards.find((c) => c.name === 'Просроченная карта');
+  expect(overdueState.is_overdue).toBe(true);
+  expect(overdueState.overdue_days).toBe(10);
+  expect(overdueState.overdue_penalty).toBeGreaterThan(500);
+
+  const overflow = await page.evaluate(function () {
+    return document.documentElement.scrollWidth - window.innerWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
 function androidReleasePayload(tag, options) {
   const opts = options || {};
   const version = String(tag || '').replace(/^v/, '');
@@ -5162,7 +5475,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
       }
     });
 
-    let currentRelease = androidReleasePayload('v2.5.4');
+    let currentRelease = androidReleasePayload('v2.5.5');
     await page.route('https://api.github.com/**', async function (route) {
       const req = route.request();
       if (req.method() === 'OPTIONS') {
@@ -5194,7 +5507,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
 
     const updateCard = page.locator('#android-update-card');
     await expect(updateCard).toBeVisible({ timeout: 10000 });
-    await expect(updateCard).toContainText('Текущая версия: 2.5.4');
+    await expect(updateCard).toContainText('Текущая версия: 2.5.5');
     await expect(updateCard).toContainText('Проверить обновления');
     await expect(updateCard).not.toContainText('Установить обновление');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
@@ -5203,9 +5516,9 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     expect(githubRequests).toEqual([]);
 
     // Актуальная версия: статус без кнопки установки.
-    currentRelease = androidReleasePayload('v2.5.4');
+    currentRelease = androidReleasePayload('v2.5.5');
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.4)');
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.5)');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
     expect(githubRequests).toEqual([
       'https://api.github.com/repos/proshletsov/kruglik/releases/latest',
@@ -5214,14 +5527,14 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     // Старая версия (ниже текущей по semver) не предлагается к установке.
     currentRelease = androidReleasePayload('v2.5.1');
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.4)');
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.5)');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
     await expect.poll(function () {
       return githubRequests.length;
     }).toBe(2);
 
     // Новая версия без обязательного .sha256 не предлагается к установке.
-    currentRelease = androidReleasePayload('v2.5.5', { sha: false });
+    currentRelease = androidReleasePayload('v2.5.6', { sha: false });
     await updateCard.locator('[data-action="check-android-update"]').click();
     await expect(updateCard).toContainText(
       'В релизе отсутствуют проверенные ассеты Kruglik.apk и Kruglik.apk.sha256',
@@ -5229,14 +5542,14 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
 
     // Новая версия с обоими ассетами: описание и кнопка установки.
-    currentRelease = androidReleasePayload('v2.5.5', {
+    currentRelease = androidReleasePayload('v2.5.6', {
       body: 'Что нового:\n- двухшаговое обновление APK\n- проверка SHA-256',
     });
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Доступна новая версия 2.5.5');
+    await expect(updateCard).toContainText('Доступна новая версия 2.5.6');
     await expect(updateCard).toContainText('двухшаговое обновление APK');
     const installBtn = updateCard.locator('[data-action="install-android-update"]');
-    await expect(installBtn).toHaveText('Установить обновление (2.5.5)');
+    await expect(installBtn).toHaveText('Установить обновление (2.5.6)');
     await installBtn.click();
 
     await expect(updateCard).toContainText('Скачивание: 0%...');
@@ -5278,7 +5591,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     await expect(updateCard).toContainText('Разрешите установку из этого источника');
     const retryInstallBtn = updateCard.locator('[data-action="install-android-update"]');
     await expect(retryInstallBtn).toBeEnabled();
-    await expect(retryInstallBtn).toHaveText('Установить обновление (2.5.5)');
+    await expect(retryInstallBtn).toHaveText('Установить обновление (2.5.6)');
 
     // Ошибка целостности от нативного загрузчика отображается в UI.
     await page.evaluate(function () {
@@ -5297,9 +5610,9 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     });
     expect(installCalls).toEqual([
       {
-        apkUrl: 'https://github.com/proshletsov/kruglik/releases/download/v2.5.5/Kruglik.apk',
+        apkUrl: 'https://github.com/proshletsov/kruglik/releases/download/v2.5.6/Kruglik.apk',
         sha256Url:
-          'https://github.com/proshletsov/kruglik/releases/download/v2.5.5/Kruglik.apk.sha256',
+          'https://github.com/proshletsov/kruglik/releases/download/v2.5.6/Kruglik.apk.sha256',
       },
     ]);
   });

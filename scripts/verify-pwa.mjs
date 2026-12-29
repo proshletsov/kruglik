@@ -88,6 +88,7 @@ const PUBLIC_FILES = [
   'scripts/test-templates.mjs',
   'scripts/test-subscriptions.mjs',
   'scripts/test-picker.mjs',
+  'scripts/test-tariffs.mjs',
   'scripts/test-telegram-env.mjs',
   'scripts/mock-loader.mjs',
   'scripts/mock-sdk.mjs',
@@ -134,6 +135,7 @@ const PUBLIC_FILES = [
   'tgcloud/lib/receipts.js',
   'tgcloud/lib/reminders-store.js',
   'tgcloud/lib/store.js',
+  'tgcloud/lib/tariffs.js',
   'tgcloud/lib/yandex-backup.js',
   'tgcloud/endpoints/addSpending.js',
   'tgcloud/endpoints/advanceSubscription.js',
@@ -216,20 +218,20 @@ check('Иконки PNG (размеры и apple-touch-icon)', () => {
   return '180/192/512/512 OK';
 });
 
-check('Версия релиза 2.5.4 согласована', () => {
+check('Версия релиза 2.5.5 согласована', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert(pkg.version === '2.5.4', 'package.json version должна быть 2.5.4');
+  assert(pkg.version === '2.5.5', 'package.json version должна быть 2.5.5');
   const lock = JSON.parse(read('package-lock.json'));
-  assert(lock.version === '2.5.4' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.4', 'package-lock.json version должна быть 2.5.4');
+  assert(lock.version === '2.5.5' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.5', 'package-lock.json version должна быть 2.5.5');
   const manifest = read('android/AndroidManifest.xml');
-  assert(manifest.includes('android:versionCode="20504"') && manifest.includes('android:versionName="2.5.4"'), 'AndroidManifest.xml не обновлён до 2.5.4/20504');
+  assert(manifest.includes('android:versionCode="20505"') && manifest.includes('android:versionName="2.5.5"'), 'AndroidManifest.xml не обновлён до 2.5.5/20505');
   const constants = read('webapp/src/constants.js');
-  assert(constants.includes("APP_VERSION = '2.5.4'"), 'constants.js: APP_VERSION должен быть 2.5.4');
+  assert(constants.includes("APP_VERSION = '2.5.5'"), 'constants.js: APP_VERSION должен быть 2.5.5');
   const main = read('webapp/src/main.js');
   assert(main.includes('APP_VERSION') && main.includes('Круглик'), 'main.js: экран «О приложении» должен использовать APP_VERSION');
   const entry = read('standalone/local-backend-entry.js');
-  assert(entry.includes("version: '2.5.4'"), 'local-backend-entry.js: version должен быть 2.5.4');
-  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.4 / 20504';
+  assert(entry.includes("version: '2.5.5'"), 'local-backend-entry.js: version должен быть 2.5.5');
+  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.5 / 20505';
 });
 
 check('Операции: три кнопки быстрого действия «Расход / Доход / Перевод»', () => {
@@ -915,7 +917,7 @@ check('Промо-инструменты: генератор коллажа и �
   return 'release:shots, release:publish, коллаж и dry-run публикатор на месте';
 });
 
-check('Smart Card Picker и цена пропуска грейса', () => {
+check('Smart Card Picker, тарифы, комиссии и неустойка', () => {
   const picker = read('tgcloud/lib/picker.js');
   for (const marker of [
     'normalizeInterestRate',
@@ -930,8 +932,28 @@ check('Smart Card Picker и цена пропуска грейса', () => {
     'calculateCarouselProfit',
     'resolveSubscriptionRubAmount',
     'getUpcomingSubscriptionCharges',
+    'calculateCashCommission',
   ]) {
     assert(picker.includes(marker), `picker.js: нет ${marker}`);
+  }
+  const tariffs = read('tgcloud/lib/tariffs.js');
+  for (const marker of [
+    'CARD_TARIFFS',
+    'detectBankKey',
+    'resolveCardTariff',
+    'calculateCashCommission',
+    '58.99',
+    '69.99',
+    '49.8',
+    '59.9',
+    '5.9',
+    '4.9',
+    '590',
+    '490',
+    'freeLimit: 0',
+    'freeLimit: 50000',
+  ]) {
+    assert(tariffs.includes(marker), `tariffs.js: нет ${marker}`);
   }
   const cards = read('tgcloud/lib/cards.js');
   for (const marker of [
@@ -940,6 +962,17 @@ check('Smart Card Picker и цена пропуска грейса', () => {
     'pick_free_days',
     'grace_penalty',
     'interest_rate_purchase',
+    'interest_rate_cash',
+    'cash_fee_percent',
+    'cash_fee_fixed',
+    'cash_debt',
+    'penalty_base',
+    'daily_penalty',
+    'overdue_penalty',
+    'resolveCardTariff',
+    'calculateCashCommission',
+    'commission_amount',
+    'total_amount',
     'grace_type',
     'is_frozen',
     'carousel_profit',
@@ -951,8 +984,9 @@ check('Smart Card Picker и цена пропуска грейса', () => {
   }
   const notify = read('tgcloud/lib/notify.js');
   assert(
-    notify.includes('Цена пропуска грейса') && notify.includes('card.grace_penalty'),
-    'notify.js: нет строки «Цена пропуска грейса»',
+    notify.includes('Проценты без грейса (при мин. платеже)') &&
+      notify.includes('card.grace_penalty'),
+    'notify.js: нет строки «Проценты без грейса (при мин. платеже)»',
   );
   const main = readAppSrc();
   for (const marker of [
@@ -969,9 +1003,29 @@ check('Smart Card Picker и цена пропуска грейса', () => {
     'Записать трату этой картой',
     'Профит на НС',
     'grace-penalty-note',
-    'Цена пропуска грейса: ~',
+    'Проценты без грейса (при мин. платеже): ~',
     'renderGracePenaltyFields',
     'interest_rate_purchase',
+    'interest_rate_cash',
+    'cash_fee_percent',
+    'cash_fee_fixed',
+    'Ставка на покупки после грейса (% годовых)',
+    'Ставка на снятие наличных и переводы (% годовых)',
+    'Комиссия за снятие/перевод, %',
+    'Бесплатный лимит в месяц (₽)',
+    'autoFillCardTariffFromName',
+    'cardCommissionPreview',
+    'syncSpendCommissionField',
+    'syncTransactionCommissionField',
+    'recalc-commission',
+    'Комиссия банка: ',
+    'Итого в долг пойдёт: ',
+    'Покупка (в грейсе)',
+    'Снятие наличных / Перевод',
+    'penalty-warning',
+    'Просрочка мин. платежа: неустойка 20% годовых',
+    'передача в БКИ',
+    'накоплено ~',
     'grace_type',
     'is_frozen',
     'grace_extension_days',
@@ -1007,6 +1061,10 @@ check('Smart Card Picker и цена пропуска грейса', () => {
     '.picker-card-badge',
     '.picker-ineligible',
     '.grace-penalty-note',
+    '.penalty-warning',
+    '.penalty-warning.overdue',
+    '.commission-field',
+    '.commission-hint',
     '.carousel-profit-card',
     '.carousel-profit-value',
     '.carousel-profit-note',
@@ -1016,7 +1074,7 @@ check('Smart Card Picker и цена пропуска грейса', () => {
   ]) {
     assert(css.includes(marker), `style.css: нет стиля пикера/грейса ${marker}`);
   }
-  return 'picker.js, cards.js, notify.js, main.js и style.css — пикер и цена пропуска грейса на месте';
+  return 'tariffs.js, picker.js, cards.js, notify.js, main.js и style.css — тарифы, комиссии, проценты без грейса и неустойка на месте';
 });
 
 check('Модульность UI и дедупликация хелперов', () => {

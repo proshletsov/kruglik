@@ -206,6 +206,7 @@ async function applyCardEffects(tx) {
     let cardEffect = null;
     let fromCardEffect = null;
     const affected = [];
+    let commissionAmount = null;
     if (hasExpenseCard) {
       const computed = applySpendingToCards(
         nextCards,
@@ -214,10 +215,12 @@ async function applyCardEffects(tx) {
           amount: tx.amount,
           spend_date: date,
           operation_type: tx.operation_type || 'purchase',
+          commission_amount: tx.commission_amount,
         },
         date,
       );
       cardEffect = computed.result.card_effect;
+      commissionAmount = computed.result.commission_amount || 0;
       nextCards = computed.nextCards;
       affected.push(computed.result.card);
     } else if (hasIncomeCard) {
@@ -238,10 +241,12 @@ async function applyCardEffects(tx) {
             amount: tx.amount,
             spend_date: date,
             operation_type: 'transfer',
+            commission_amount: tx.commission_amount,
           },
           date,
         );
         fromCardEffect = computed.result.card_effect;
+        commissionAmount = computed.result.commission_amount || 0;
         nextCards = computed.nextCards;
         affected.push(computed.result.card);
       }
@@ -261,6 +266,7 @@ async function applyCardEffects(tx) {
       result: {
         card_effect: cardEffect,
         from_card_effect: fromCardEffect,
+        commission_amount: commissionAmount,
         cards: affected,
       },
     };
@@ -268,6 +274,8 @@ async function applyCardEffects(tx) {
   return {
     card_effect: res && res.card_effect ? res.card_effect : null,
     from_card_effect: res && res.from_card_effect ? res.from_card_effect : null,
+    commission_amount:
+      res && res.commission_amount != null ? Number(res.commission_amount) || 0 : 0,
     cards: res && Array.isArray(res.cards) ? res.cards : [],
   };
 }
@@ -349,6 +357,7 @@ async function saveTransactionUnlocked(rawInput) {
     }
     const record = {
       ...tx,
+      commission_amount: applied.commission_amount || 0,
       card_effect: applied.card_effect,
       from_card_effect: applied.from_card_effect,
     };
@@ -400,6 +409,7 @@ async function saveTransactionUnlocked(rawInput) {
     const newRecord = {
       ...tx,
       id: existing.id,
+      commission_amount: applied.commission_amount || 0,
       card_effect: applied.card_effect,
       from_card_effect: applied.from_card_effect,
       created_at: existing.created_at || tx.created_at || nowIso,

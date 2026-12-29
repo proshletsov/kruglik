@@ -155,7 +155,9 @@ export function buildPaymentReminderText(card) {
     card.days_left >= 0 &&
     card.days_left <= 3
   ) {
-    lines.push(`Цена пропуска грейса: ~${formatMoney(Number(card.grace_penalty))}`);
+    lines.push(
+      `Проценты без грейса (при мин. платеже): ~${formatMoney(Number(card.grace_penalty))}`,
+    );
   }
   if (card.type === 'kubyshka' && card.note) {
     lines.push(escapeHtml(card.note));

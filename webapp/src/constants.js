@@ -1,7 +1,7 @@
 // Карточные шаблоны, категории владельцев и константы Круглик.
 // Чистые данные без состояния — импортируются UI-ядром (src/main.js).
 
-export const APP_VERSION = '2.5.4';
+export const APP_VERSION = '2.5.5';
 
 export const YANDEX_OAUTH_CLIENT_ID_DEFAULT = 'fc908c9a6cb54b8bb14514c71d6025a4';
 export const YANDEX_OAUTH_REDIRECT_FALLBACK = 'https://proshletsov.github.io/kruglik/';
@@ -110,12 +110,16 @@ export const CARD_TEMPLATES = [
     key: 'alfa100',
     label: 'Альфа-Банк · 100 дней',
     tags: ['альфа', 'альфабанк', 'alfa', 'альфа банк', '100 дней'],
-    hint: 'Плавающий грейс 100 дней · вывод в грейс 50 000 ₽/мес (сброс 1-го числа)',
+    hint: 'Плавающий грейс 100 дней · тариф 58.99%/69.99%, комиссия 5.9% + 590 ₽ · бесплатный лимит 0 ₽ (можно включить 50 000 ₽/мес)',
     card: {
       type: 'floating_grace',
       name: 'Альфа-Банк',
       grace_days: 100,
-      cash_allowance: cashAllowance(50000, 'calendar'),
+      interest_rate_purchase: 58.99,
+      interest_rate_cash: 69.99,
+      cash_fee_percent: 5.9,
+      cash_fee_fixed: 590,
+      cash_allowance: cashAllowance(0, 'calendar'),
     },
   },
   {
@@ -128,6 +132,10 @@ export const CARD_TEMPLATES = [
       name: 'ВТБ',
       grace_days: 110,
       grace_start_day: 1,
+      interest_rate_purchase: 49.9,
+      interest_rate_cash: 59.9,
+      cash_fee_percent: 5.9,
+      cash_fee_fixed: 590,
       cash_allowance: cashAllowance(50000, 'calendar', 100000),
     },
   },
@@ -157,6 +165,10 @@ export const CARD_TEMPLATES = [
       min_payment_reminder_day: 27,
       min_payment_percent: 5,
       min_payment_min: 0,
+      interest_rate_purchase: 49.8,
+      interest_rate_cash: 49.8,
+      cash_fee_percent: 5.9,
+      cash_fee_fixed: 590,
       tranches: [],
       cash_allowance: cashAllowance(50000, 'calendar'),
     },
@@ -170,6 +182,10 @@ export const CARD_TEMPLATES = [
       type: 'end_of_month',
       name: 'СберКарта Фикс',
       offset_days: 0,
+      interest_rate_purchase: 49.8,
+      interest_rate_cash: 49.8,
+      cash_fee_percent: 5.9,
+      cash_fee_fixed: 590,
       cash_allowance: cashAllowance(50000, 'calendar'),
     },
   },
@@ -182,6 +198,10 @@ export const CARD_TEMPLATES = [
       type: 'end_of_month',
       name: 'СберКарта Фикс (старый тариф)',
       offset_days: 0,
+      interest_rate_purchase: 49.8,
+      interest_rate_cash: 49.8,
+      cash_fee_percent: 5.9,
+      cash_fee_fixed: 590,
       cash_allowance: cashAllowance(100000, 'calendar'),
     },
   },
@@ -195,6 +215,10 @@ export const CARD_TEMPLATES = [
       name: 'Т-Банк Платинум',
       statement_day: 10,
       due_day: 3,
+      interest_rate_purchase: 49.9,
+      interest_rate_cash: 59.9,
+      cash_fee_percent: 4.9,
+      cash_fee_fixed: 490,
       limit_reminders: [{ day: 10, amount: null }],
       current_amount: 0,
       cash_allowance: cashAllowance(50000, 'billing'),
@@ -210,6 +234,10 @@ export const CARD_TEMPLATES = [
       name: 'Т-Банк Кредитка',
       statement_day: 25,
       due_day: 18,
+      interest_rate_purchase: 49.9,
+      interest_rate_cash: 59.9,
+      cash_fee_percent: 4.9,
+      cash_fee_fixed: 490,
       limit_reminders: [{ day: 25, amount: null }],
       current_amount: 0,
       cash_allowance: cashAllowance(50000, 'billing'),

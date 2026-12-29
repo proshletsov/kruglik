@@ -4,12 +4,17 @@
 
 import { addDays, daysBetween } from './dates.js';
 import { round2, normalizeCurrency } from './format.js';
+import {
+  DEFAULT_INTEREST_RATE,
+  resolveCardTariff,
+  calculateCashCommission,
+} from './tariffs.js';
 
-export const DEFAULT_INTEREST_RATE = 29.9;
+export { DEFAULT_INTEREST_RATE, calculateCashCommission };
 export const GRACE_TYPES = ['unfair', 'fair'];
 export const PICKER_OPERATION_TYPES = ['purchase', 'transfer', 'atm'];
 
-/** Годовая ставка на покупки в %, безопасный дефолт 29.9. */
+/** Годовая ставка на покупки в %, безопасный дефолт 49.9 (остальные банки). */
 export function normalizeInterestRate(value) {
   if (value === null || value === undefined || value === '') return DEFAULT_INTEREST_RATE;
   const n = Number(String(value).replace(',', '.'));
@@ -83,15 +88,42 @@ function effectiveAmountForPenalty(card) {
  *           (без списка транзакций — усреднённый срок жизни долга);
  * - fair: стоимость 30 дней просрочки на остаток выписки.
  */
+function splitPurchaseAndCashDebt(card, totalBase) {
+  const base = Math.max(0, round2(Number(totalBase) || 0));
+  const rawCash = Number(card && card.cash_debt);
+  const cash = Number.isFinite(rawCash) && rawCash > 0 ? Math.min(base, round2(rawCash)) : 0;
+  return { cash, purchase: round2(Math.max(0, base - cash)) };
+}
+
+function penaltyForPrincipal(principal, purchaseRate, cashRate, days, cashDebt) {
+  const parts = splitPurchaseAndCashDebt({ cash_debt: cashDebt }, principal);
+  const purchase = parts.purchase;
+  const cash = parts.cash;
+  const d = Math.max(0, Number(days) || 0);
+  if (d <= 0 || (purchase <= 0 && cash <= 0)) return 0;
+  return round2(
+    purchase * (purchaseRate / 100 / 365) * d + cash * (cashRate / 100 / 365) * d,
+  );
+}
+
+/**
+ * «Проценты без грейса (при мин. платеже)» — оценка процентов при непогашении вовремя.
+ * Покупки считаются по ставке покупок, часть долга по снятию наличных/переводам
+ * (включая комиссию) — по повышенной ставке наличных/переводов.
+ * - unfair: с даты покупки до дедлайна (без списка транзакций — усреднённый срок);
+ * - fair: 30 дней на остаток выписки.
+ */
 export function calculateMissedGracePenalty(card, transactions, today) {
   const c = card || {};
-  const rate = normalizeInterestRate(c.interest_rate_purchase);
-  const dailyFactor = rate / 100 / 365;
+  const tariff = resolveCardTariff(c);
+  const purchaseRate = tariff.purchaseRate;
+  const cashRate = tariff.cashRate;
   const deadline = firstValidDate(c.due_date_effective, c.due_date, c.next_due_date);
+  const cashDebt = Math.max(0, Number(c.cash_debt) || 0);
 
   if (normalizeGraceType(c.grace_type) === 'fair') {
     const statementDebt = round2(effectiveAmountForPenalty(c));
-    return round2(statementDebt * dailyFactor * 30);
+    return penaltyForPrincipal(statementDebt, purchaseRate, cashRate, 30, cashDebt);
   }
 
   // unfair
@@ -106,14 +138,16 @@ export function calculateMissedGracePenalty(card, transactions, today) {
     for (const tx of txs) {
       const days = daysBetween(tx.date || tx.tx_date, deadline);
       if (!Number.isFinite(days) || days < 0) continue;
-      total += Number(tx.amount) * dailyFactor * days;
+      const op = String(tx.operation_type || '').trim().toLowerCase();
+      const rate = op === 'atm' || op === 'transfer' ? cashRate : purchaseRate;
+      total += Number(tx.amount) * (rate / 100 / 365) * days;
     }
     return round2(total);
   }
 
   const debt = effectiveAmountForPenalty(c);
   const days = averageDebtAgeDays(c, today);
-  return round2(debt * dailyFactor * days);
+  return penaltyForPrincipal(debt, purchaseRate, cashRate, days, cashDebt);
 }
 
 /**

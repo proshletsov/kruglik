@@ -2468,6 +2468,41 @@ html.modal-open {
   font-weight: 650;
 }
 
+.penalty-warning {
+  display: block;
+  margin-top: 4px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--yellow-border);
+  background: var(--yellow-soft);
+  color: var(--yellow-text);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.penalty-warning.overdue {
+  border-color: var(--red-border-strong);
+  background: var(--red-soft);
+  color: var(--red-text);
+  font-weight: 750;
+  box-shadow: inset 0 0 0 1px var(--red-border-soft);
+}
+
+.commission-field {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+
+.commission-hint {
+  margin-top: 4px;
+  color: var(--accent-text-strong);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
 .payments-tools {
   display: flex;
   gap: 8px;
