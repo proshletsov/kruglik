@@ -42,6 +42,40 @@ test.beforeEach(async ({ context }) => {
   });
 });
 
+async function patchAutoSyncOffline(page) {
+  // После reload токен уже сохранён: чтобы автосинхронизация при разблокировке
+  // не меняла dirty-флаг и не открывала модалку при тестовом токене, имитируем
+  // отсутствие сети (auto-sync молча оставляет dirty-флаг).
+  await page.addInitScript(function () {
+    let backendValue = null;
+    try {
+      Object.defineProperty(window, 'CardMinderBackend', {
+        configurable: true,
+        get: function () {
+          return backendValue;
+        },
+        set: function (value) {
+          backendValue = value;
+          if (value && value.sync && typeof value.sync.now === 'function') {
+            value.sync.now = async function () {
+              const err = new Error('Нет связи с Яндексом');
+              err.code = 'NETWORK';
+              throw err;
+            };
+          }
+          if (value && value.telegramBridge && typeof value.telegramBridge.now === 'function') {
+            value.telegramBridge.now = async function () {
+              const err = new Error('Нет связи с Яндексом');
+              err.code = 'NETWORK';
+              throw err;
+            };
+          }
+        },
+      });
+    } catch (e) {}
+  });
+}
+
 async function openSecondary(page, tab) {
   await page.click('#menu-btn');
   const item = page.locator(
@@ -912,6 +946,304 @@ test('Подписки на Аналитике без кэша ЦБ: валют�
   expect(await page.evaluate(function () {
     return localStorage.getItem('cardminder_cbr_rates_v1');
   })).toBeNull();
+});
+
+test('Шапка: облачная синхронизация PWA — dirty-точка, reload, loading и успешный toast', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+
+  await expect(page.locator('#sync-btn')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#refresh-btn')).toHaveCount(0);
+  await expect(page.locator('#sync-btn svg.sync-cloud-icon')).toBeVisible();
+  await expect(page.locator('#sync-btn .sync-arrows')).toBeVisible();
+
+  // Сохраняем токен локального облака (без сетевой проверки) и время прошлой синхронизации.
+  await page.evaluate(async function () {
+    await window.CardMinderBackend.sync.setToken({ token: 'pwa-header-sync-token', validate: false });
+    localStorage.setItem('cardminder_sync_last_at_v1', '2026-12-29T12:30:00.000Z');
+  });
+  await patchAutoSyncOffline(page);
+  await page.reload({ waitUntil: 'load' });
+  const gate = page.locator('#vault-pass');
+  if (await gate.isVisible().catch(function () {
+    return false;
+  })) {
+    await gate.fill(PASSPHRASE);
+    await page.click('[data-action="vault-unlock"]');
+  }
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 20000 });
+  await expect
+    .poll(async function () {
+      return page.locator('#sync-btn').getAttribute('aria-label');
+    })
+    .toContain('Данные синхронизированы');
+  await expect(page.locator('#sync-btn')).toHaveAttribute(
+    'aria-label',
+    /Данные синхронизированы • 29\.12 15:30/,
+  );
+  await expect(page.locator('.sync-dirty-dot')).toBeHidden();
+
+  // Локальное изменение — появляется оранжевая точка и dirty сохраняется.
+  await page.click('[data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await page.fill('#card-form input[name="name"]', 'Карта синхронизации');
+  await page.fill('#card-form input[name="debt"]', '1000');
+  await page.fill('#card-form input[name="due_date"]', '2027-02-01');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+  await expect(page.locator('.card-name', { hasText: 'Карта синхронизации' })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.locator('#sync-btn')).toHaveClass(/has-dirty/);
+  await expect(page.locator('.sync-dirty-dot')).toBeVisible();
+  await expect(page.locator('#sync-btn')).toHaveAttribute(
+    'aria-label',
+    /Есть несинхронизированные изменения • Последняя синхронизация: 29\.12 15:30/,
+  );
+  expect(await page.evaluate(function () {
+    return localStorage.getItem('cardminder_sync_dirty_v1');
+  })).toBe('1');
+  const darkDot = await page.locator('.sync-dirty-dot').evaluate(function (el) {
+    return getComputedStyle(el).backgroundColor;
+  });
+  expect(darkDot).toBe('rgb(240, 138, 75)');
+  await page.evaluate(function () {
+    document.documentElement.dataset.theme = 'light';
+  });
+  const lightDot = await page.locator('.sync-dirty-dot').evaluate(function (el) {
+    return getComputedStyle(el).backgroundColor;
+  });
+  expect(lightDot).toBe('rgb(201, 106, 23)');
+  await page.evaluate(function () {
+    document.documentElement.dataset.theme = 'dark';
+  });
+
+  // Dirty-состояние переживает перезагрузку.
+  await page.reload({ waitUntil: 'load' });
+  const gate2 = page.locator('#vault-pass');
+  if (await gate2.isVisible().catch(function () {
+    return false;
+  })) {
+    await gate2.fill(PASSPHRASE);
+    await page.click('[data-action="vault-unlock"]');
+  }
+  await expect(page.locator('.card-name', { hasText: 'Карта синхронизации' })).toBeVisible({
+    timeout: 20000,
+  });
+  await expect(page.locator('#sync-btn')).toHaveClass(/has-dirty/);
+  await expect(page.locator('.sync-dirty-dot')).toBeVisible();
+  expect(await page.evaluate(function () {
+    return localStorage.getItem('cardminder_sync_dirty_v1');
+  })).toBe('1');
+
+  // Ошибка сети: понятный toast, точка и флаг сохраняются.
+  await page.evaluate(function () {
+    window.CardMinderBackend.telegramBridge.now = async function () {
+      return { ok: true, status: 'up_to_date', last_synced_at: '2026-12-29T16:00:00.000Z' };
+    };
+    window.CardMinderBackend.sync.now = async function () {
+      const err = new Error('Нет связи с Яндексом');
+      err.code = 'NETWORK';
+      throw err;
+    };
+  });
+  await page.click('#sync-btn');
+  await expect(page.locator('#toast')).toContainText('Нет связи с Яндексом');
+  await expect(page.locator('#sync-btn')).not.toHaveClass(/is-loading/);
+  await expect(page.locator('.sync-dirty-dot')).toBeVisible();
+  expect(await page.evaluate(function () {
+    return localStorage.getItem('cardminder_sync_dirty_v1');
+  })).toBe('1');
+
+  // Успешная синхронизация: кнопка заблокирована и крутится, затем точка исчезает.
+  await page.evaluate(function () {
+    window.CardMinderBackend.sync.now = function () {
+      return new Promise(function (resolve) {
+        window.__finishHeaderSync = function () {
+          resolve({
+            ok: true,
+            status: 'uploaded',
+            last_synced_at: '2026-12-29T16:05:00.000Z',
+          });
+        };
+      });
+    };
+  });
+  await page.click('#sync-btn');
+  await expect(page.locator('#sync-btn')).toHaveClass(/is-loading/);
+  await expect(page.locator('#sync-btn')).toBeDisabled();
+  await expect(page.locator('#sync-btn')).toHaveAttribute('aria-label', 'Синхронизация…');
+  await expect(page.locator('.sync-dirty-dot')).toBeVisible();
+  await expect
+    .poll(async function () {
+      return page.evaluate(function () {
+        return typeof window.__finishHeaderSync === 'function';
+      });
+    })
+    .toBe(true);
+  await page.evaluate(function () {
+    window.__finishHeaderSync();
+  });
+  await expect(page.locator('#sync-btn')).not.toHaveClass(/is-loading/, { timeout: 15000 });
+  await expect(page.locator('#sync-btn')).toBeEnabled();
+  await expect(page.locator('.sync-dirty-dot')).toBeHidden();
+  expect(await page.evaluate(function () {
+    return localStorage.getItem('cardminder_sync_dirty_v1');
+  })).toBeNull();
+  expect(await page.evaluate(function () {
+    return localStorage.getItem('cardminder_sync_last_at_v1');
+  })).toBe('2026-12-29T16:05:00.000Z');
+  await expect(page.locator('#sync-btn')).toHaveAttribute(
+    'aria-label',
+    /Данные синхронизированы • 29\.12 19:05/,
+  );
+  await expect(page.locator('#toast')).toContainText('Синхронизация завершена');
+});
+
+test('Шапка: синхронизация без настроенного облака открывает настройки с подсказкой', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+
+  // Локальное изменение есть, но облако не настроено — точка не показывается.
+  await page.click('[data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await page.fill('#card-form input[name="name"]', 'Карта без облака');
+  await page.fill('#card-form input[name="debt"]', '500');
+  await page.fill('#card-form input[name="due_date"]', '2027-02-01');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+  await expect(page.locator('.card-name', { hasText: 'Карта без облака' })).toBeVisible({
+    timeout: 15000,
+  });
+  expect(await page.evaluate(function () {
+    return localStorage.getItem('cardminder_sync_dirty_v1');
+  })).toBe('1');
+  await expect(page.locator('.sync-dirty-dot')).toBeHidden();
+  await expect(page.locator('#sync-btn')).not.toHaveClass(/has-dirty/);
+  await expect(page.locator('#sync-btn')).toHaveAttribute(
+    'aria-label',
+    /Есть несинхронизированные изменения • Облачная синхронизация не настроена/,
+  );
+
+  await page.click('#sync-btn');
+  await expect(page.locator('#toast')).toContainText('Подключите Яндекс Диск в настройках');
+  await expect(page.locator('#yandex-sync-settings')).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('#view')).toContainText('Яндекс Диск');
+  await expect(page.locator('#sync-btn')).toBeEnabled();
+});
+
+test('Шапка: конфликт синхронизации открывается из шапки и сбрасывает dirty при принятии облака', async ({
+  page,
+}) => {
+  const pageErrors = [];
+  page.on('pageerror', function (err) {
+    pageErrors.push(String(err && err.message ? err.message : err));
+  });
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+
+  await page.evaluate(async function () {
+    await window.CardMinderBackend.sync.setToken({ token: 'pwa-conflict-token', validate: false });
+  });
+  await patchAutoSyncOffline(page);
+  await page.reload({ waitUntil: 'load' });
+  const gate = page.locator('#vault-pass');
+  if (await gate.isVisible().catch(function () {
+    return false;
+  })) {
+    await gate.fill(PASSPHRASE);
+    await page.click('[data-action="vault-unlock"]');
+  }
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 20000 });
+  await expect
+    .poll(async function () {
+      return page.locator('#sync-btn').getAttribute('aria-label');
+    })
+    .toContain('Данные синхронизированы');
+
+  await page.click('[data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await page.fill('#card-form input[name="name"]', 'Карта для конфликта');
+  await page.fill('#card-form input[name="debt"]', '1500');
+  await page.fill('#card-form input[name="due_date"]', '2027-02-01');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+  await expect(page.locator('.card-name', { hasText: 'Карта для конфликта' })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.locator('.sync-dirty-dot')).toBeVisible();
+
+  await page.evaluate(function () {
+    window.CardMinderBackend.telegramBridge.now = async function () {
+      return { ok: true, status: 'up_to_date', last_synced_at: '2026-12-29T15:00:00.000Z' };
+    };
+    window.CardMinderBackend.sync.now = async function (input) {
+      if (input && input.conflictChoice === 'download') {
+        return {
+          ok: true,
+          status: 'conflict_resolved_download',
+          key_changed: false,
+          last_synced_at: '2026-12-29T15:40:00.000Z',
+        };
+      }
+      return {
+        ok: true,
+        status: 'conflict',
+        local: { cards: 2, updated_at: '2026-12-29T15:37:00.000Z' },
+        remote: {
+          cards: 2,
+          updated_at: '2026-12-29T15:34:00.000Z',
+          size: 22000,
+          md5: 'abcdef0123456789abcdef0123456789',
+        },
+      };
+    };
+  });
+  await page.click('#sync-btn');
+  const modal = page.locator('#modal-root .modal');
+  await expect(modal).toContainText('Конфликт синхронизации', { timeout: 10000 });
+  await expect(modal.locator('[data-modal-action="sync-conflict-upload"]')).toHaveClass(
+    /sync-choice-newer/,
+  );
+  await expect(modal.locator('[data-modal-action="sync-conflict-download"]')).toHaveClass(
+    /sync-choice-older/,
+  );
+  await expect(page.locator('#sync-btn')).not.toHaveClass(/is-loading/);
+  await expect(page.locator('.sync-dirty-dot')).toBeVisible();
+
+  await modal.locator('[data-modal-action="sync-conflict-download"]').click();
+  await expect(modal).toHaveCount(0);
+  await expect(page.locator('.sync-dirty-dot')).toBeHidden({ timeout: 15000 });
+  expect(await page.evaluate(function () {
+    return localStorage.getItem('cardminder_sync_dirty_v1');
+  })).toBeNull();
+  await expect(page.locator('#sync-btn')).toHaveAttribute(
+    'aria-label',
+    /Данные синхронизированы/,
+  );
+  expect(pageErrors).toEqual([]);
 });
 
 test('iPhone 17 (402×874): верхние кнопки добавления и фильтр Все / Карты / Подписки', async ({
@@ -1924,7 +2256,14 @@ test('Профит от карусели: компактная карточка 
     return true;
   });
   expect(created).toBe(true);
-  await page.click('#refresh-btn');
+  await page.reload({ waitUntil: 'load' });
+  const carouselGate = page.locator('#vault-pass');
+  if (await carouselGate.isVisible().catch(function () {
+    return false;
+  })) {
+    await carouselGate.fill(PASSPHRASE);
+    await page.click('[data-action="vault-unlock"]');
+  }
   await expect(page.locator('.card-name', { hasText: 'Карта 22' })).toBeAttached({ timeout: 15000 });
 
   const configs = [
@@ -4064,12 +4403,9 @@ test('Конфликт синхронизации PWA: новее — зелён
       };
     };
   });
-  await page.click('#refresh-btn');
-  const syncBtn = page.locator('[data-action="yandex-sync-now"]');
-  await expect(syncBtn).toBeVisible({ timeout: 10000 });
-  await syncBtn.click();
+  await page.click('#sync-btn');
   const modal = page.locator('#modal-root .modal');
-  await expect(modal).toContainText('Конфликт синхронизации');
+  await expect(modal).toContainText('Конфликт синхронизации', { timeout: 10000 });
   await expect(modal.locator('[data-modal-action="sync-conflict-upload"]')).toHaveClass(
     /sync-choice-newer/,
   );
@@ -4081,8 +4417,8 @@ test('Конфликт синхронизации PWA: новее — зелён
     window.__conflictDates.local = '2026-12-29T15:30:00.000Z';
     window.__conflictDates.remote = '2026-12-29T15:40:00.000Z';
   });
-  await syncBtn.click();
-  await expect(modal).toContainText('Конфликт синхронизации');
+  await page.click('#sync-btn');
+  await expect(modal).toContainText('Конфликт синхронизации', { timeout: 10000 });
   await expect(modal.locator('[data-modal-action="sync-conflict-download"]')).toHaveClass(
     /sync-choice-newer/,
   );
@@ -4412,10 +4748,18 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   await expect(settingsView).not.toContainText('yandex-e2e-token-123');
   await expect(page.locator('[data-action="clear-yandex-backup-token"]')).toBeVisible();
   await expect(page.locator('[data-action="sync-yandex-backup-now"]')).toBeEnabled();
+  // После локальных изменений и сохранения токена в шапке видна dirty-точка.
+  await expect(page.locator('#sync-btn')).toHaveClass(/has-dirty/);
+  await expect(page.locator('.sync-dirty-dot')).toBeVisible();
 
   // «Синхронизировать» → двусторонняя синхронизация и статус с датой/временем и OK.
   await page.locator('[data-action="sync-yandex-backup-now"]').click();
   await expect(settingsView).toContainText('Последняя синхронизация: 25.12.2026 23:10 • OK');
+  await expect(page.locator('.sync-dirty-dot')).toBeHidden();
+  await expect(page.locator('#sync-btn')).toHaveAttribute(
+    'aria-label',
+    /Данные синхронизированы • 25\.12 23:10/,
+  );
   const callsAfterSync = await page.evaluate(function () {
     return window.__serverlessLog;
   });
@@ -4443,7 +4787,7 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
       },
     };
   });
-  await page.locator('[data-action="sync-yandex-backup-now"]').click();
+  await page.click('#sync-btn');
   const yandexConflictModal = page.locator('#modal-root .modal');
   await expect(yandexConflictModal).toContainText('Конфликт синхронизации с Яндекс Диском');
   await expect(yandexConflictModal).toContainText('Яндекс-бэкап');
@@ -4490,7 +4834,7 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
       },
     };
   });
-  await page.locator('[data-action="sync-yandex-backup-now"]').click();
+  await page.click('#sync-btn');
   await expect(yandexConflictModal).toBeVisible();
   await expect(
     yandexConflictModal.locator('[data-modal-action="sync-yandex-backup-download"]'),

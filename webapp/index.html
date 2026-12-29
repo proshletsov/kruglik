@@ -91,14 +91,26 @@
             ☰
           </button>
           <button
-            id="refresh-btn"
-            class="icon-btn"
+            id="sync-btn"
+            class="icon-btn sync-btn"
             type="button"
-            data-action="refresh"
-            title="Обновить"
-            aria-label="Обновить"
+            data-action="cloud-sync"
+            title="Облачная синхронизация"
+            aria-label="Облачная синхронизация"
           >
-            ⟳
+            <svg class="sync-cloud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path
+                class="sync-cloud-outline"
+                d="M7.2 18h9.3a3.7 3.7 0 0 0 .6-7.36A5.9 5.9 0 0 0 6 9.35 4.4 4.4 0 0 0 7.2 18Z"
+              />
+              <g class="sync-arrows">
+                <path d="M10.1 12.3a2.4 2.4 0 0 1 4.1-1.2" />
+                <path d="M14.3 11v1.7h-1.7" />
+                <path d="M13.9 14.3a2.4 2.4 0 0 1-4.1 1.2" />
+                <path d="M9.7 15.6v-1.7h1.7" />
+              </g>
+            </svg>
+            <span class="sync-dirty-dot" aria-hidden="true"></span>
           </button>
         </div>
       </header>

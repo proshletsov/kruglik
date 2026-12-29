@@ -31,6 +31,7 @@
   --sync-older-text: #2b1406;
   --sync-newer-shadow: 0 4px 14px rgba(52, 199, 123, 0.28);
   --sync-older-shadow: 0 4px 14px rgba(240, 138, 75, 0.22);
+  --sync-dot: #f08a4b;
   --red: #ff5c5c;
   --red-soft: rgba(255, 92, 92, 0.15);
   --red-border: rgba(255, 92, 92, 0.35);
@@ -103,6 +104,7 @@ html[data-theme="light"] {
   --sync-older-text: #ffffff;
   --sync-newer-shadow: 0 4px 14px rgba(31, 157, 97, 0.25);
   --sync-older-shadow: 0 4px 14px rgba(201, 106, 23, 0.22);
+  --sync-dot: #c96a17;
   --red: #d94141;
   --red-soft: rgba(217, 65, 65, 0.12);
   --red-border: rgba(217, 65, 65, 0.35);
@@ -167,6 +169,7 @@ html[data-theme="light"] {
     --sync-older-text: #ffffff;
     --sync-newer-shadow: 0 4px 14px rgba(31, 157, 97, 0.25);
     --sync-older-shadow: 0 4px 14px rgba(201, 106, 23, 0.22);
+    --sync-dot: #c96a17;
     --red: #d94141;
     --red-soft: rgba(217, 65, 65, 0.12);
     --red-border: rgba(217, 65, 65, 0.35);
@@ -407,6 +410,60 @@ button {
 .icon-btn:active {
   transform: scale(0.94);
   background: var(--card-2);
+}
+
+.sync-btn {
+  position: relative;
+}
+
+.sync-btn:disabled {
+  opacity: 0.72;
+}
+
+.sync-cloud-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sync-arrows {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.sync-btn.is-loading .sync-arrows {
+  animation: sync-icon-rotate 1.1s linear infinite;
+}
+
+@keyframes sync-icon-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sync-dirty-dot {
+  display: none;
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sync-dot);
+  box-shadow: 0 0 0 2px var(--card);
+  pointer-events: none;
+}
+
+.sync-btn.has-dirty .sync-dirty-dot {
+  display: block;
 }
 
 .view {

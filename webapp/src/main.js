@@ -570,6 +570,47 @@ import {
     }
   }
 
+  const SYNC_DIRTY_STORAGE_KEY = 'cardminder_sync_dirty_v1';
+  const SYNC_LAST_AT_STORAGE_KEY = 'cardminder_sync_last_at_v1';
+  const MUTATION_ENDPOINTS = {
+    saveCard: true,
+    deleteCard: true,
+    saveSubscription: true,
+    deleteSubscription: true,
+    advanceSubscription: true,
+    payCard: true,
+    addSpending: true,
+    quickEdit: true,
+    reconcileSplit: true,
+    saveAccount: true,
+    deleteAccount: true,
+    saveTransaction: true,
+    deleteTransaction: true,
+    updateTransactionReceipt: true,
+    saveSettings: true,
+    saveOwners: true,
+    importData: true,
+    undoPayment: true,
+  };
+
+  function loadSyncDirty() {
+    try {
+      return localStorage.getItem(SYNC_DIRTY_STORAGE_KEY) === '1';
+    } catch (err) {
+      debugLog('loadSyncDirty', err);
+      return false;
+    }
+  }
+
+  function loadSyncLastAt() {
+    try {
+      return String(localStorage.getItem(SYNC_LAST_AT_STORAGE_KEY) || '');
+    } catch (err) {
+      debugLog('loadSyncLastAt', err);
+      return '';
+    }
+  }
+
   const state = {
     tab: 'cards',
     loading: true,
@@ -591,6 +632,9 @@ import {
     subscriptionQuery: '',
     subscriptionSort: loadSubscriptionSort(),
     cbrRates: loadCbrRatesCache(),
+    syncDirty: loadSyncDirty(),
+    syncLastAt: loadSyncLastAt(),
+    cloudSyncBusy: false,
     urgentOnly: false,
     pickerAmount: '',
     pickerOpType: 'purchase',
@@ -673,6 +717,121 @@ import {
         cbrRatesFetchPromise = null;
       });
     return cbrRatesFetchPromise;
+  }
+
+  function formatSyncTimeShort(iso) {
+    const full = formatDateTimeMsk(iso);
+    if (!full) return '';
+    const m = /^(\d{2}\.\d{2})\.\d{4} (\d{2}:\d{2})$/.exec(full);
+    return m ? m[1] + ' ' + m[2] : full;
+  }
+
+  function currentSyncLastIso() {
+    const candidates = [];
+    if (state.syncLastAt) candidates.push(state.syncLastAt);
+    if (APP_MODE === 'local') {
+      const meta = state.sync && state.sync.meta;
+      if (meta && meta.last_synced_at) candidates.push(meta.last_synced_at);
+    } else if (state.data && state.data.settings) {
+      const last = state.data.settings.yandex_backup_last_sync;
+      if (last && last.ok && last.at) candidates.push(last.at);
+    }
+    let best = '';
+    let bestMs = -Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      const value = String(candidates[i] || '');
+      const ms = Date.parse(value);
+      if (Number.isFinite(ms) && ms >= bestMs) {
+        bestMs = ms;
+        best = value;
+      }
+    }
+    return best;
+  }
+
+  function rememberSyncLastAt(iso) {
+    const value = String(iso || '');
+    const ms = Date.parse(value);
+    if (!value || !Number.isFinite(ms)) return;
+    const prevMs = Date.parse(state.syncLastAt || '');
+    if (Number.isFinite(prevMs) && prevMs > ms) return;
+    state.syncLastAt = value;
+    try {
+      localStorage.setItem(SYNC_LAST_AT_STORAGE_KEY, value);
+    } catch (err) {
+      debugLog('rememberSyncLastAt', err);
+    }
+  }
+
+  function isCloudSyncConfigured() {
+    if (APP_MODE === 'local') {
+      return Boolean(hasSyncSupport() && state.sync && state.sync.hasToken);
+    }
+    if (APP_MODE === 'telegram') {
+      const settings = state.data && state.data.settings;
+      return Boolean(
+        settings && hasYandexBackupToken() && isYandexAutoUploadEnabled(settings),
+      );
+    }
+    return false;
+  }
+
+  function updateHeaderSyncButton() {
+    const btn = document.getElementById('sync-btn');
+    if (!btn) return;
+    const busy = Boolean(state.cloudSyncBusy || state.syncBusy);
+    const configured = isCloudSyncConfigured();
+    const dirty = Boolean(state.syncDirty);
+    const lastIso = currentSyncLastIso();
+    const lastShort = lastIso ? formatSyncTimeShort(lastIso) : '';
+    let label;
+    if (busy) {
+      label = 'Синхронизация…';
+    } else if (configured) {
+      if (dirty) {
+        label =
+          'Есть несинхронизированные изменения' +
+          (lastShort ? ' • Последняя синхронизация: ' + lastShort : '');
+      } else {
+        label = 'Данные синхронизированы' + (lastShort ? ' • ' + lastShort : '');
+      }
+    } else if (dirty) {
+      label = 'Есть несинхронизированные изменения • Облачная синхронизация не настроена';
+    } else {
+      label = 'Облачная синхронизация не настроена — открыть настройки';
+    }
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.classList.toggle('is-loading', busy);
+    btn.classList.toggle('has-dirty', dirty && configured);
+    btn.disabled = busy;
+  }
+
+  function setSyncDirty(dirty) {
+    state.syncDirty = Boolean(dirty);
+    try {
+      if (state.syncDirty) localStorage.setItem(SYNC_DIRTY_STORAGE_KEY, '1');
+      else localStorage.removeItem(SYNC_DIRTY_STORAGE_KEY);
+    } catch (err) {
+      debugLog('setSyncDirty', err);
+    }
+    updateHeaderSyncButton();
+  }
+
+  function markSyncDirty() {
+    if (!state.syncDirty) setSyncDirty(true);
+    else updateHeaderSyncButton();
+  }
+
+  function markSyncCompleted(lastIso) {
+    state.syncDirty = false;
+    try {
+      localStorage.removeItem(SYNC_DIRTY_STORAGE_KEY);
+    } catch (err) {
+      debugLog('markSyncCompleted', err);
+    }
+    rememberSyncLastAt(lastIso || new Date().toISOString());
+    updateHeaderSyncButton();
   }
 
   let toastTimer = null;
@@ -1172,7 +1331,9 @@ import {
     let lastError = null;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        return await callEndpointOnce(name, payload);
+        const result = await callEndpointOnce(name, payload);
+        if (MUTATION_ENDPOINTS[name]) markSyncDirty();
+        return result;
       } catch (err) {
         lastError = err;
         if (!isCasConflictError(err) || attempt >= maxAttempts - 1) throw err;
@@ -1820,8 +1981,9 @@ import {
     const showSetup = Boolean(state.vaultGate);
     const tabbar = document.getElementById('tabbar');
     if (tabbar) tabbar.style.display = showSetup ? 'none' : '';
-    const refreshBtn = document.getElementById('refresh-btn');
-    if (refreshBtn) refreshBtn.style.display = showSetup ? 'none' : '';
+    const syncBtn = document.getElementById('sync-btn');
+    if (syncBtn) syncBtn.style.display = showSetup ? 'none' : '';
+    updateHeaderSyncButton();
     // Меню ☰ доступно всегда: при загрузке, сетевой ошибке и до разблокировки сейфа.
     const menuBtn = document.getElementById('menu-btn');
     if (menuBtn) menuBtn.style.display = '';
@@ -2931,6 +3093,7 @@ import {
   async function refreshSyncState() {
     if (!hasSyncSupport() || typeof window.CardMinderBackend.sync.status !== 'function') {
       state.sync = null;
+      updateHeaderSyncButton();
       return null;
     }
     try {
@@ -2938,6 +3101,10 @@ import {
     } catch (err) {
       state.sync = null;
     }
+    if (state.sync && state.sync.meta && state.sync.meta.last_synced_at) {
+      rememberSyncLastAt(state.sync.meta.last_synced_at);
+    }
+    updateHeaderSyncButton();
     return state.sync;
   }
 
@@ -3058,6 +3225,7 @@ import {
         if (hadDevice) await ensureDeviceUnlockEnabled();
       }
       await syncLocalNotifications();
+      markSyncDirty();
       haptic('success');
       toast('🔐 Сейф восстановлен из файла: ' + filename);
       await refresh();
@@ -3133,6 +3301,7 @@ import {
         if (hadDevice) await ensureDeviceUnlockEnabled();
       }
       await syncLocalNotifications();
+      markSyncDirty();
       haptic('success');
       toast('🗂 Сейф восстановлен из бэкапа — нажмите «Синхронизировать», чтобы обновить облако');
       await refresh();
@@ -3244,6 +3413,64 @@ import {
         autoLockNow('idle');
       }
     }, 30000);
+  }
+
+  function openSyncSettingsWithHint(hint) {
+    closeModal();
+    haptic('selection');
+    state.tab = 'backup';
+    render();
+    if (viewEl) viewEl.scrollTop = 0;
+    if (hint) toast(hint);
+    const targetId = APP_MODE === 'local' ? 'yandex-sync-settings' : 'telegram-sync-settings';
+    setTimeout(function () {
+      const el = document.getElementById(targetId);
+      if (el && typeof el.scrollIntoView === 'function') {
+        try {
+          el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        } catch (err) {
+          el.scrollIntoView();
+        }
+      }
+    }, 40);
+  }
+
+  async function handleHeaderSyncClick() {
+    if (state.cloudSyncBusy || state.syncBusy || state.busy) return;
+    haptic('selection');
+    if (APP_MODE === 'local') {
+      if (hasSyncSupport()) await refreshSyncState();
+      if (!isCloudSyncConfigured()) {
+        openSyncSettingsWithHint(
+          !hasSyncSupport()
+            ? '☁️ Разблокируйте локальный сейф, чтобы настроить синхронизацию'
+            : '☁️ Подключите Яндекс Диск в настройках: «Войти через Яндекс» или «Ввести токен вручную»',
+        );
+        return;
+      }
+    } else if (!isCloudSyncConfigured()) {
+      const settings = (state.data && state.data.settings) || {};
+      openSyncSettingsWithHint(
+        !isYandexAutoUploadEnabled(settings)
+          ? '☁️ Включите «Автовыгрузка на Яндекс Диск» и укажите OAuth-токен в настройках'
+          : '☁️ Укажите OAuth-токен Яндекс Диска в настройках синхронизации',
+      );
+      return;
+    }
+    state.cloudSyncBusy = true;
+    updateHeaderSyncButton();
+    try {
+      if (APP_MODE === 'telegram') {
+        const res = await syncYandexBackupNowAction(null, undefined, { silent: true });
+        if (res && res.ok) toast('☁️ Синхронизация завершена');
+      } else {
+        const res = await runYandexSync({}, { silent: true });
+        if (res && res.ok) toast('☁️ Синхронизация завершена');
+      }
+    } finally {
+      state.cloudSyncBusy = false;
+      updateHeaderSyncButton();
+    }
   }
 
   async function maybeAutoSync() {
@@ -3389,10 +3616,12 @@ import {
   }
 
   async function runYandexSync(input, opts) {
-    if (!hasSyncSupport()) return;
-    if (state.busy) return;
+    if (!hasSyncSupport()) return { ok: false, error: 'NO_SUPPORT' };
+    if (state.busy) return { ok: false, busy: true };
+    const silent = Boolean(opts && opts.silent);
     state.busy = true;
     state.syncBusy = true;
+    updateHeaderSyncButton();
     if (state.tab === 'backup' && !state.vaultGate) render();
     const hadDevice = Boolean(state.deviceUnlock && state.deviceUnlock.enabled);
     const backend = window.CardMinderBackend;
@@ -3409,7 +3638,7 @@ import {
         });
         if (bridgeRes && bridgeRes.status === 'conflict') {
           openSyncConflictModal(bridgeRes);
-          return;
+          return { ok: false, conflict: true };
         }
         bridgeLocalChanged = Boolean(
           bridgeRes &&
@@ -3422,7 +3651,7 @@ import {
       const res = await backend.sync.now(syncInput);
       if (res && res.status === 'conflict') {
         openSyncConflictModal(res);
-        return;
+        return { ok: false, conflict: true };
       }
       const vaultLocalChanged = Boolean(
         res && (res.status === 'downloaded' || res.status === 'conflict_resolved_download'),
@@ -3432,7 +3661,7 @@ import {
         bridgeAfter = await bridge.now({});
         if (bridgeAfter && bridgeAfter.status === 'conflict') {
           openSyncConflictModal(bridgeAfter);
-          return;
+          return { ok: false, conflict: true };
         }
         if (
           bridgeAfter &&
@@ -3445,44 +3674,56 @@ import {
       const localDataChanged = bridgeLocalChanged || vaultLocalChanged;
       haptic('success');
       await syncLocalNotifications();
+      markSyncCompleted(
+        (res && res.last_synced_at) ||
+          (bridgeAfter && bridgeAfter.last_synced_at) ||
+          (bridgeRes && bridgeRes.last_synced_at) ||
+          new Date().toISOString(),
+      );
       if (localDataChanged) {
         if (vaultLocalChanged && res.key_changed) {
           await refreshDeviceUnlockState();
           if (hadDevice) await ensureDeviceUnlockEnabled();
         }
-        toast(
-          bridgeLocalChanged && !vaultLocalChanged
-            ? '☁️ Данные обновлены из синхронизации с Telegram'
-            : '☁️ Сейф обновлён из облака',
-        );
+        if (!silent) {
+          toast(
+            bridgeLocalChanged && !vaultLocalChanged
+              ? '☁️ Данные обновлены из синхронизации с Telegram'
+              : '☁️ Сейф обновлён из облака',
+          );
+        }
         await refresh();
+        return { ok: true, status: localDataChanged ? 'downloaded' : 'up_to_date' };
       } else if (res && (res.status === 'uploaded' || res.status === 'conflict_resolved_upload')) {
-        toast(
-          res.backup
-            ? '☁️ Загружено в Яндекс Диск · бэкап облака создан'
-            : '☁️ Загружено в Яндекс Диск',
-        );
+        if (!silent) {
+          toast(
+            res.backup
+              ? '☁️ Загружено в Яндекс Диск · бэкап облака создан'
+              : '☁️ Загружено в Яндекс Диск',
+          );
+        }
       } else if (
         (bridgeRes &&
           (bridgeRes.status === 'uploaded' || bridgeRes.status === 'conflict_resolved_upload')) ||
         (bridgeAfter &&
           (bridgeAfter.status === 'uploaded' || bridgeAfter.status === 'conflict_resolved_upload'))
       ) {
-        toast('☁️ Данные выгружены на Яндекс Диск');
+        if (!silent) toast('☁️ Данные выгружены на Яндекс Диск');
       } else {
-        toast('☁️ Синхронизировано: изменений нет');
+        if (!silent) toast('☁️ Синхронизировано: изменений нет');
       }
+      return { ok: true, status: res && res.status ? res.status : 'up_to_date' };
     } catch (err) {
       if (err && err.code === 'PASSPHRASE_REQUIRED') {
         state.pendingSyncInput = input || {};
         openSyncPassphraseModal();
-        return;
+        return { ok: false, passphraseRequired: true };
       }
       if (err && err.code === 'AUTH') {
         haptic('error');
         toast('⚠️ Токен Яндекс Диска недействителен — переподключите аккаунт', 'error');
         if (!modalRoot || !modalRoot.innerHTML.trim()) openYandexTokenModal();
-        return;
+        return { ok: false, auth: true };
       }
       if (
         opts &&
@@ -3491,14 +3732,16 @@ import {
         (err.code === 'NETWORK' || err.code === 'SERVER' || err.code === 'RATE_LIMIT')
       ) {
         console.warn('auto sync failed', err);
-        return;
+        return { ok: false, error: err };
       }
       haptic('error');
       toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      return { ok: false, error: err };
     } finally {
       state.busy = false;
       state.syncBusy = false;
       await refreshSyncState();
+      updateHeaderSyncButton();
       if (state.tab === 'backup' && !state.vaultGate) render();
     }
   }
@@ -3642,7 +3885,7 @@ import {
     const autoBackupEnabled = settings.tg_auto_backup !== false;
     const disabled = state.busy ? ' disabled' : '';
     return (
-      '<div class="section-card">' +
+      '<div class="section-card" id="telegram-sync-settings">' +
       '<div class="section-title">☁️ Синхронизация и бэкапы</div>' +
       '<div class="field-hint">Данные хранятся в облаке Telegram Mini App и доступны на всех ваших устройствах внутри Telegram. Каналы резервного копирования ниже работают независимо: можно включить оба, один или ни одного.</div>' +
       '<div class="checkbox-row"><input type="checkbox" id="tg-auto-backup"' +
@@ -3697,7 +3940,7 @@ import {
       : 'ещё не синхронизировалось';
     const badge = syncBadgeInfo(info, state.syncBusy);
     return (
-      '<div class="section-card">' +
+      '<div class="section-card" id="yandex-sync-settings">' +
       '<div class="section-title">☁️ Яндекс Диск</div>' +
       '<div class="field-hint">Синхронизация напрямую с вашим Яндекс Диском: <b>app:/vault.enc</b>, резервные копии — <b>app:/backups/</b>. Токен хранится только на устройстве в зашифрованном виде.</div>' +
       '<div class="sync-status sync-' +
@@ -3781,6 +4024,7 @@ import {
       btn.classList.toggle('active', btn.dataset.tab === state.tab);
     });
     updateBackButton();
+    updateHeaderSyncButton();
 
     if (state.loading && !state.data) {
       viewEl.innerHTML =
@@ -6895,11 +7139,15 @@ import {
       state.sync = null;
       state.pendingImport = null;
       state.pendingSyncInput = null;
+      state.syncDirty = false;
+      state.syncLastAt = '';
       state.onboardingChecked = false;
       try {
         clearLegacyStateCache();
         localStorage.removeItem('cardminder_owner_filter');
         localStorage.removeItem(PAYMENTS_VIEW_STORAGE_KEY);
+        localStorage.removeItem(SYNC_DIRTY_STORAGE_KEY);
+        localStorage.removeItem(SYNC_LAST_AT_STORAGE_KEY);
       } catch (err) {
         debugLog('performLocalReset', err);
       }
@@ -8272,51 +8520,65 @@ import {
     openModal(html);
   }
 
-  async function syncYandexBackupNowAction(btn, conflictChoice) {
-    if (state.busy) return;
+  async function syncYandexBackupNowAction(btn, conflictChoice, opts) {
+    if (state.busy) return { ok: false, busy: true };
+    const silent = Boolean(opts && opts.silent);
     state.busy = true;
     if (btn) btn.disabled = true;
+    updateHeaderSyncButton();
     let synced = false;
+    let result = { ok: false };
     try {
       const payload = conflictChoice ? { conflictChoice: conflictChoice } : {};
       const res = await callEndpoint('syncYandexBackup', payload);
       if (res && res.status === 'conflict') {
         openTelegramSyncConflictModal(res);
-        return;
+        result = { ok: false, conflict: true };
+        return result;
       }
       haptic('success');
       synced = true;
+      markSyncCompleted((res && res.at) || new Date().toISOString());
       if (res && res.action === 'downloaded') {
-        toast(
-          '☁️ Данные обновлены из Яндекс Диска' +
-            (res.cards != null ? ' · карт: ' + res.cards : ''),
-        );
+        if (!silent) {
+          toast(
+            '☁️ Данные обновлены из Яндекс Диска' +
+              (res.cards != null ? ' · карт: ' + res.cards : ''),
+          );
+        }
         // Снимаем busy до refresh, чтобы кнопки настроек не остались disabled.
         state.busy = false;
         await refresh();
-        return;
+        result = { ok: true, action: 'downloaded' };
+        return result;
       }
-      if (res && res.action === 'uploaded') {
-        toast(
-          '☁️ Данные выгружены на Яндекс Диск' +
-            (res.cards != null ? ' · карт: ' + res.cards : ''),
-        );
-      } else if (res && res.action === 'up_to_date') {
-        toast('☁️ Синхронизировано: изменений нет');
-      } else {
-        toast(
-          '☁️ Синхронизация завершена' +
-            (res && res.cards != null ? ' · карт: ' + res.cards : ''),
-        );
+      if (!silent) {
+        if (res && res.action === 'uploaded') {
+          toast(
+            '☁️ Данные выгружены на Яндекс Диск' +
+              (res.cards != null ? ' · карт: ' + res.cards : ''),
+          );
+        } else if (res && res.action === 'up_to_date') {
+          toast('☁️ Синхронизировано: изменений нет');
+        } else {
+          toast(
+            '☁️ Синхронизация завершена' +
+              (res && res.cards != null ? ' · карт: ' + res.cards : ''),
+          );
+        }
       }
+      result = { ok: true, action: res && res.action ? res.action : '' };
     } catch (err) {
       haptic('error');
       toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      result = { ok: false, error: err };
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
+      updateHeaderSyncButton();
     }
     if (synced) await refresh();
+    return result;
   }
 
   function openTransactionModal(existing) {
@@ -11918,9 +12180,13 @@ import {
       }
       return false;
     };
-    document.getElementById('refresh-btn').addEventListener('click', function () {
-      refresh();
-    });
+    const syncBtnEl = document.getElementById('sync-btn');
+    if (syncBtnEl) {
+      syncBtnEl.addEventListener('click', function () {
+        handleHeaderSyncClick();
+      });
+    }
+    updateHeaderSyncButton();
     tabbarEl.addEventListener('click', function (e) {
       const btn = e.target.closest('[data-tab]');
       if (btn) switchTab(btn.dataset.tab);

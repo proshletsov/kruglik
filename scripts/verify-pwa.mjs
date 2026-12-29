@@ -766,6 +766,62 @@ check('Подписки и регулярные платежи: каталог, 
   return 'каталог/поиск, модель и endpoints подписок, UI, .ics и стили на месте';
 });
 
+check('Шапка: кнопка облачной синхронизации, dirty-индикатор и темы', () => {
+  const html = read('webapp/index.html');
+  assert(!html.includes('id="refresh-btn"'), 'index.html: старая кнопка обновления #refresh-btn не заменена');
+  for (const marker of ['id="sync-btn"', 'sync-cloud-icon', 'sync-arrows', 'sync-dirty-dot']) {
+    assert(html.includes(marker), `index.html: нет ${marker}`);
+  }
+  const main = readAppSrc();
+  for (const marker of [
+    'cardminder_sync_dirty_v1',
+    'cardminder_sync_last_at_v1',
+    'MUTATION_ENDPOINTS',
+    'handleHeaderSyncClick',
+    'syncYandexBackupNowAction',
+    'runYandexSync',
+    'markSyncDirty',
+    'markSyncCompleted',
+    'isCloudSyncConfigured',
+    'syncLastAt',
+    'cloudSyncBusy',
+    'Синхронизация завершена',
+    'Последняя синхронизация:',
+    'Данные синхронизированы',
+    'syncYandexBackupNowAction(null, undefined, { silent: true })',
+    'saveCard: true',
+    'deleteCard: true',
+    'saveAccount: true',
+    'deleteAccount: true',
+    'saveTransaction: true',
+    'deleteTransaction: true',
+    'saveSubscription: true',
+    'deleteSubscription: true',
+    'saveOwners: true',
+    'saveSettings: true',
+    'importData: true',
+    'undoPayment: true',
+    'updateTransactionReceipt: true',
+  ]) {
+    assert(main.includes(marker), `main.js: нет логики кнопки синхронизации ${marker}`);
+  }
+  const css = read('webapp/style.css');
+  for (const marker of [
+    '.sync-btn',
+    '.sync-cloud-icon',
+    '.sync-dirty-dot',
+    '.sync-btn.has-dirty .sync-dirty-dot',
+    '.sync-btn.is-loading .sync-arrows',
+    '--sync-dot: #f08a4b',
+    '--sync-dot: #c96a17',
+    '@keyframes sync-icon-rotate',
+    'box-shadow: 0 0 0 2px var(--card)',
+  ]) {
+    assert(css.includes(marker), `style.css: нет стилей кнопки синхронизации ${marker}`);
+  }
+  return 'SVG-облако, dirty-ключ/мутации, загрузка и темы #f08a4b/#c96a17 на месте';
+});
+
 check('Smart Card Picker и цена пропуска грейса', () => {
   const picker = read('tgcloud/lib/picker.js');
   for (const marker of [
