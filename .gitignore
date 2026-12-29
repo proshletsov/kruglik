@@ -41,4 +41,5 @@ scripts/test-failures.mjs
 scripts/test-standalone.mjs
 scripts/smoke-cloud.mjs
 notes/
+notes/release-preview/
 html/

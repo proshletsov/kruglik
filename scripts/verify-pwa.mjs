@@ -100,6 +100,8 @@ const PUBLIC_FILES = [
   'scripts/test-sync.mjs',
   'scripts/test-security.mjs',
   'scripts/csp-finalize.mjs',
+  'scripts/release-screenshots.mjs',
+  'scripts/publish-release.mjs',
   'scripts/test-vault.mjs',
   'scripts/verify-pwa.mjs',
   'tests/e2e.spec.mjs',
@@ -822,6 +824,50 @@ check('Шапка: кнопка облачной синхронизации, dir
   return 'SVG-облако, dirty-ключ/мутации, загрузка и темы #f08a4b/#c96a17 на месте';
 });
 
+check('Промо-инструменты: генератор коллажа и публикатор релиза', () => {
+  const shots = read('scripts/release-screenshots.mjs');
+  for (const marker of [
+    'deviceScaleFactor: 2',
+    'cardminder_theme',
+    'dark',
+    '--scene',
+    'notes/release-preview',
+    'buildCollageHtml',
+    'setContent',
+    'sync-conflict-upload',
+    'sync-conflict-download',
+    'rgb(240, 138, 75)',
+    'rgb(52, 199, 123)',
+    'Синхронизация завершена',
+  ]) {
+    assert(shots.includes(marker), `release-screenshots: нет ${marker}`);
+  }
+  const publish = read('scripts/publish-release.mjs');
+  for (const marker of [
+    'TELEGRAM_CAPTION_LIMIT = 1024',
+    '--publish',
+    '--dry-run',
+    '--text-file',
+    '--media',
+    '--version',
+    'notes/.tg-test-session/.env',
+    'StringSession',
+    'send_file',
+    'DRY-RUN OK',
+  ]) {
+    assert(publish.includes(marker), `publish-release: нет ${marker}`);
+  }
+  const pkg = JSON.parse(read('package.json'));
+  assert(
+    pkg.scripts['release:shots'] === 'node scripts/release-screenshots.mjs' &&
+      pkg.scripts['release:publish'] === 'node scripts/publish-release.mjs',
+    'package.json: неверные release:shots/release:publish',
+  );
+  const gitignore = read('.gitignore');
+  assert(gitignore.includes('notes/release-preview/'), '.gitignore: нет notes/release-preview/');
+  return 'release:shots, release:publish, коллаж и dry-run публикатор на месте';
+});
+
 check('Smart Card Picker и цена пропуска грейса', () => {
   const picker = read('tgcloud/lib/picker.js');
   for (const marker of [
@@ -951,7 +997,7 @@ check('Модульность UI и дедупликация хелперов', 
 
 check('Скрипты сборки и публичные тесты', () => {
   const pkg = JSON.parse(read('package.json'));
-  for (const name of ['build:pwa', 'build:app', 'check:app', 'test:pwa', 'test:format', 'test:templates', 'test:subscriptions', 'test:vault', 'test:device', 'test:owners', 'test:sync', 'test:ics', 'verify:pwa', 'check:pwa', 'test:offline', 'test:e2e', 'lint', 'format', 'format:check']) {
+  for (const name of ['build:pwa', 'build:app', 'check:app', 'test:pwa', 'test:format', 'test:templates', 'test:subscriptions', 'test:vault', 'test:device', 'test:owners', 'test:sync', 'test:ics', 'verify:pwa', 'check:pwa', 'test:offline', 'test:e2e', 'lint', 'format', 'format:check', 'release:shots', 'release:publish']) {
     assert(pkg.scripts && pkg.scripts[name], `package.json: нет скрипта ${name}`);
   }
   const build = read('scripts/build-pwa.mjs');
