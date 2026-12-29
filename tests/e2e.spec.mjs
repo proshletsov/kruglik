@@ -515,6 +515,14 @@ test('Подписки: каталог, поиск, триал +1/+3 мес, д�
   await page.click('[data-modal-action="reset-subscription-search"]');
   await expect(search).toHaveValue('');
   await expect(page.locator('.subscription-template-item', { hasText: 'Яндекс Плюс' })).toBeVisible();
+  await search.fill('касперский');
+  await expect(
+    page.locator('.subscription-template-item', { hasText: 'Касперский' }),
+  ).toContainText('1 199 ₽/год · ≈ 99,92 ₽/мес');
+  await search.fill('playstation');
+  await expect(
+    page.locator('.subscription-template-item', { hasText: 'PlayStation Plus' }),
+  ).toContainText('$80/год · ≈ $6,67/мес');
 
   // Создание из шаблона с триалом +1 мес.
   await search.fill('chatgpt');
@@ -558,6 +566,9 @@ test('Подписки: каталог, поиск, триал +1/+3 мес, д�
     section.locator('.subscription-item').first().locator('.subscription-next-charge'),
   ).toContainText('Следующее списание: ' + formatRuDate(trialDate) + ' • $20/мес');
   await expect(
+    section.locator('.subscription-item').first().locator('.subscription-monthly'),
+  ).toHaveCount(0);
+  await expect(
     section.locator('#subscriptions-summary .subscription-metric', { hasText: 'В среднем в месяц' }),
   ).toContainText('0 ₽');
   await expect(
@@ -590,6 +601,9 @@ test('Подписки: каталог, поиск, триал +1/+3 мес, д�
   await expect(
     section.locator('.subscription-item', { hasText: 'Долгая подписка' }).locator('.subscription-next-charge'),
   ).toContainText('Следующее списание: 01.05.2031 • 5 999 ₽/год');
+  await expect(
+    section.locator('.subscription-item', { hasText: 'Долгая подписка' }).locator('.subscription-monthly'),
+  ).toHaveText('≈ 499,92 ₽/мес при оплате за год');
   await expect(section.locator('.subscription-long-term')).toContainText('Оплачено надолго');
   // В год: $20/мес * 12 * 80 = 19 200 ₽ + 5 999 ₽/год = 25 199 ₽; в месяц 2 099,92 ₽.
   await expect(
@@ -818,6 +832,9 @@ test('Подписки на Аналитике: единый блок, свод�
   await expect(longCard.locator('.subscription-badge-long')).toHaveText('Оплачено надолго');
   await expect(longCard.locator('.subscription-next-charge')).toHaveText(
     'Следующее списание: 01.05.2031 • 5 999 ₽/год',
+  );
+  await expect(longCard.locator('.subscription-monthly')).toHaveText(
+    '≈ 499,92 ₽/мес при оплате за год',
   );
   await expect(longCard.locator('.subscription-meta')).toContainText('Напомнить за 3 дн.');
   await expect(longCard).not.toContainText('Оплачено до');
@@ -1911,6 +1928,8 @@ test('Долг/Уведомления/Настройки: статистика �
   await expect(debtStats).toContainText('399 ₽');
   await expect(debtStats).toContainText('Оплачено надолго · 1');
   await expect(debtStats).toContainText('5 999 ₽');
+  await expect(debtStats).toContainText('Долгосрочные в пересчёте');
+  await expect(debtStats).toContainText('≈ 499,92 ₽/мес');
   await expect(debtStats).toContainText('Ближайшее списание');
   await expect(debtStats).toContainText('Яндекс Плюс');
   await expect(debtStats.locator('.mini-stat')).toHaveCount(4);
@@ -1968,7 +1987,7 @@ test('Долг/Уведомления/Настройки: статистика �
     'Ежедневная проверка идёт в выбранное время МСК',
   );
   await expect(page.locator('body')).toContainText('О приложении');
-  await expect(page.locator('body')).toContainText('Круглик 2.5.6 —');
+  await expect(page.locator('body')).toContainText('Круглик 2.5.7 —');
   await expect(page.locator('[data-action="screen-diagnostics"]')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Диагностика экрана');
   // Тап по логотипу больше не открывает скрытую диагностику.
@@ -1977,7 +1996,7 @@ test('Долг/Уведомления/Настройки: статистика �
   // Онбординг ссылается на «Настройки», а не на «Бэкап».
   await page.click('[data-action="show-onboarding"]');
   const onboarding = page.locator('#modal-root .modal');
-  await expect(onboarding).toContainText('Круглик 2.5.6');
+  await expect(onboarding).toContainText('Круглик 2.5.7');
   await expect(onboarding).toContainText('Умный выбор карты и кредитная карусель');
   await expect(onboarding).toContainText('Единый учёт счетов, операций и подписок');
   await expect(onboarding).toContainText('Сканер QR-чеков и архив');
@@ -5475,7 +5494,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
       }
     });
 
-    let currentRelease = androidReleasePayload('v2.5.6');
+    let currentRelease = androidReleasePayload('v2.5.7');
     await page.route('https://api.github.com/**', async function (route) {
       const req = route.request();
       if (req.method() === 'OPTIONS') {
@@ -5507,7 +5526,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
 
     const updateCard = page.locator('#android-update-card');
     await expect(updateCard).toBeVisible({ timeout: 10000 });
-    await expect(updateCard).toContainText('Текущая версия: 2.5.6');
+    await expect(updateCard).toContainText('Текущая версия: 2.5.7');
     await expect(updateCard).toContainText('Проверить обновления');
     await expect(updateCard).not.toContainText('Установить обновление');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
@@ -5516,9 +5535,9 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     expect(githubRequests).toEqual([]);
 
     // Актуальная версия: статус без кнопки установки.
-    currentRelease = androidReleasePayload('v2.5.6');
+    currentRelease = androidReleasePayload('v2.5.7');
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.6)');
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.7)');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
     expect(githubRequests).toEqual([
       'https://api.github.com/repos/proshletsov/kruglik/releases/latest',
@@ -5527,14 +5546,14 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     // Старая версия (ниже текущей по semver) не предлагается к установке.
     currentRelease = androidReleasePayload('v2.5.1');
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.6)');
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.5.7)');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
     await expect.poll(function () {
       return githubRequests.length;
     }).toBe(2);
 
     // Новая версия без обязательного .sha256 не предлагается к установке.
-    currentRelease = androidReleasePayload('v2.5.7', { sha: false });
+    currentRelease = androidReleasePayload('v2.5.8', { sha: false });
     await updateCard.locator('[data-action="check-android-update"]').click();
     await expect(updateCard).toContainText(
       'В релизе отсутствуют проверенные ассеты Kruglik.apk и Kruglik.apk.sha256',
@@ -5542,14 +5561,14 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
 
     // Новая версия с обоими ассетами: описание и кнопка установки.
-    currentRelease = androidReleasePayload('v2.5.7', {
+    currentRelease = androidReleasePayload('v2.5.8', {
       body: 'Что нового:\n- двухшаговое обновление APK\n- проверка SHA-256',
     });
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Доступна новая версия 2.5.7');
+    await expect(updateCard).toContainText('Доступна новая версия 2.5.8');
     await expect(updateCard).toContainText('двухшаговое обновление APK');
     const installBtn = updateCard.locator('[data-action="install-android-update"]');
-    await expect(installBtn).toHaveText('Установить обновление (2.5.7)');
+    await expect(installBtn).toHaveText('Установить обновление (2.5.8)');
     await installBtn.click();
 
     await expect(updateCard).toContainText('Скачивание: 0%...');
@@ -5591,7 +5610,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     await expect(updateCard).toContainText('Разрешите установку из этого источника');
     const retryInstallBtn = updateCard.locator('[data-action="install-android-update"]');
     await expect(retryInstallBtn).toBeEnabled();
-    await expect(retryInstallBtn).toHaveText('Установить обновление (2.5.7)');
+    await expect(retryInstallBtn).toHaveText('Установить обновление (2.5.8)');
 
     // Ошибка целостности от нативного загрузчика отображается в UI.
     await page.evaluate(function () {
@@ -5610,9 +5629,9 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     });
     expect(installCalls).toEqual([
       {
-        apkUrl: 'https://github.com/proshletsov/kruglik/releases/download/v2.5.7/Kruglik.apk',
+        apkUrl: 'https://github.com/proshletsov/kruglik/releases/download/v2.5.8/Kruglik.apk',
         sha256Url:
-          'https://github.com/proshletsov/kruglik/releases/download/v2.5.7/Kruglik.apk.sha256',
+          'https://github.com/proshletsov/kruglik/releases/download/v2.5.8/Kruglik.apk.sha256',
       },
     ]);
   });

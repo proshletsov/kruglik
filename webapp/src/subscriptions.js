@@ -7,6 +7,7 @@ import {
   normalizeCurrency,
   round2,
   formatDateRu,
+  SUPPORTED_CURRENCIES,
 } from './format.js';
 
 export const SUBSCRIPTION_SORT_STORAGE_KEY = 'cardminder_subscriptions_sort';
@@ -29,6 +30,53 @@ export function subscriptionPriceLabel(sub) {
     return amount + '/' + (Number(sub.period_days) || 30) + ' дн.';
   }
   return amount + '/мес';
+}
+
+/**
+ * Эффективная стоимость подписки за месяц в её валюте:
+ * годовая / 12, период в днях * 30 / дней, месячная — как есть.
+ * Возвращает null, если сумма или период некорректны.
+ */
+export function subscriptionMonthlyNative(sub) {
+  const s = sub && typeof sub === 'object' ? sub : {};
+  const amount = Number(s.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  if (s.period === 'yearly') return round2(amount / 12);
+  if (s.period === 'days') {
+    const days = Number(s.period_days);
+    if (!Number.isFinite(days) || days <= 0) return null;
+    return round2((amount * 30) / days);
+  }
+  return round2(amount);
+}
+
+/**
+ * Подпись «≈ X ₽/мес …» для карточки подписки и каталога шаблонов.
+ * Для месячных и периода ровно 30 дней возвращает '' — цена уже в месяц.
+ */
+export function subscriptionMonthlyNote(sub) {
+  const s = sub && typeof sub === 'object' ? sub : {};
+  if (s.period !== 'yearly' && s.period !== 'days') return '';
+  const days = Number(s.period_days);
+  if (s.period === 'days' && days === 30) return '';
+  const monthly = subscriptionMonthlyNative(s);
+  if (monthly === null) return '';
+  const label = '≈ ' + formatCurrencyAmount(monthly, s.currency) + '/мес';
+  if (s.period === 'yearly') return label + ' при оплате за год';
+  return label + ' (раз в ' + (Number.isFinite(days) && days > 0 ? days : 30) + ' дн.)';
+}
+
+/** Месячные эквиваленты по валютам → «499,92 ₽/мес + $1,67/мес». */
+export function formatMonthlyCurrencyTotals(groups) {
+  const map = groups && typeof groups === 'object' ? groups : {};
+  const parts = [];
+  for (const currency of SUPPORTED_CURRENCIES) {
+    const amount = Number(map[currency]);
+    if (Number.isFinite(amount) && Math.abs(amount) >= 0.005) {
+      parts.push(formatCurrencyAmount(amount, currency) + '/мес');
+    }
+  }
+  return parts.length ? parts.join(' + ') : formatCurrencyAmount(0, 'RUB') + '/мес';
 }
 
 /** Сумма подписки за 12 месяцев в её валюте. */

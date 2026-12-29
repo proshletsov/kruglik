@@ -3201,6 +3201,16 @@ a:focus-visible {
   color: var(--accent-text-strong);
 }
 
+.subscription-monthly {
+  width: fit-content;
+  max-width: 100%;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--muted);
+  word-break: break-word;
+}
+
 .subscription-item.paused .subscription-next-charge {
   border-color: var(--border);
   background: var(--gray-soft);

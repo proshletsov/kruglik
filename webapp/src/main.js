@@ -86,6 +86,9 @@ import {
   normalizeSubscriptionSort,
   subscriptionRemindDefault,
   subscriptionPriceLabel,
+  subscriptionMonthlyNative,
+  subscriptionMonthlyNote,
+  formatMonthlyCurrencyTotals,
   computeSubscriptionMetrics,
   sortSubscriptionsForDisplay,
 } from './subscriptions.js';
@@ -4297,7 +4300,14 @@ import {
 
   function subscriptionTemplatePriceLabel(tpl) {
     const amount = formatCurrencyAmount(tpl && tpl.amount, tpl && tpl.currency);
-    if (tpl && tpl.period === 'yearly') return amount + '/год';
+    if (tpl && tpl.period === 'yearly') {
+      const monthly = subscriptionMonthlyNative(tpl);
+      return (
+        amount +
+        '/год' +
+        (monthly !== null ? ' · ≈ ' + formatCurrencyAmount(monthly, tpl.currency) + '/мес' : '')
+      );
+    }
     if (tpl && tpl.period === 'days') {
       return amount + '/' + (Number(tpl.period_days) || 30) + ' дн.';
     }
@@ -4722,6 +4732,7 @@ import {
     const longTerm = Boolean(s.long_term);
     const date = s.next_date ? formatDateRu(s.next_date) : '—';
     const priceLabel = subscriptionPriceLabel(s);
+    const monthlyNote = subscriptionMonthlyNote(s);
     let badge = '';
     if (trial) {
       badge = '<span class="subscription-badge subscription-badge-trial">🎁 Триал</span>';
@@ -4765,6 +4776,12 @@ import {
       ' • ' +
       esc(priceLabel) +
       '</div>' +
+      (monthlyNote
+        ? '<div class="subscription-monthly">' +
+          (trial ? 'После триала ' : '') +
+          esc(monthlyNote) +
+          '</div>'
+        : '') +
       '<div class="subscription-meta">Напомнить за ' +
       esc(s.remind_days) +
       ' дн.</div>' +
@@ -4855,6 +4872,16 @@ import {
         addCurrencyTotal(longTermByCurrency, s.currency, s.amount);
       });
     }
+    const longTermMonthlyByCurrency = {};
+    longTermList.forEach(function (s) {
+      const monthly =
+        s.monthly_equivalent != null
+          ? Number(s.monthly_equivalent)
+          : subscriptionMonthlyNative(s);
+      if (Number.isFinite(monthly)) {
+        addCurrencyTotal(longTermMonthlyByCurrency, s.currency, monthly);
+      }
+    });
     return {
       list: list,
       total: summary.total != null ? summary.total : list.length,
@@ -4864,6 +4891,7 @@ import {
       longTermCount: longTermCount,
       monthlyLoadByCurrency: monthlyLoadByCurrency,
       longTermByCurrency: longTermByCurrency,
+      longTermMonthlyByCurrency: longTermMonthlyByCurrency,
     };
   }
 
@@ -5706,6 +5734,11 @@ import {
       '</span><b>' +
       formatCurrencyTotals(subStats.longTermByCurrency) +
       '</b></div>' +
+      (subStats.longTermCount > 0
+        ? '<div class="savings-row"><span>Долгосрочные в пересчёте</span><b>≈ ' +
+          esc(formatMonthlyCurrencyTotals(subStats.longTermMonthlyByCurrency)) +
+          '</b></div>'
+        : '') +
       '<div class="savings-row"><span>Ближайшее списание</span><b>' +
       esc(upcomingSubValue) +
       '</b></div>' +
@@ -6731,7 +6764,7 @@ import {
       '<div class="section-title">' +
       (APP_MODE === 'local' ? 'ℹ️ О приложении' : 'ℹ️ О боте') +
       '</div>' +
-      // Версия приложения: 2.5.6 (отображается из APP_VERSION).
+      // Версия приложения: 2.5.7 (отображается из APP_VERSION).
       '<div class="field-hint">Круглик ' + esc(APP_VERSION) + ' — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (APP_MODE === 'local'
         ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'

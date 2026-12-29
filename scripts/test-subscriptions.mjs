@@ -29,6 +29,9 @@ const {
   computeSubscriptionMetrics,
   sortSubscriptionsForDisplay,
   subscriptionAnnualNative,
+  subscriptionMonthlyNative,
+  subscriptionMonthlyNote,
+  formatMonthlyCurrencyTotals,
   subscriptionMonthlyRub,
   subscriptionPriceLabel,
   subscriptionRemindDefault,
@@ -1060,6 +1063,51 @@ try {
     subscriptionPriceLabel(metricSubs[4]),
     '900 ₽/45 дн.',
     'подпись суммы/период: 900 ₽/45 дн.',
+  );
+
+  /* 9.1. Эффективная стоимость в месяц из годовой/дневной подписки */
+  eq(subscriptionMonthlyNative(metricSubs[1]), 499.92, 'месячный эквивалент: 5 999 ₽/год → 499,92');
+  eq(subscriptionMonthlyNative(metricSubs[3]), 1.67, 'месячный эквивалент: $20/год → $1,67');
+  eq(subscriptionMonthlyNative(metricSubs[4]), 600, 'месячный эквивалент: 900 ₽/45 дн. → 600');
+  eq(subscriptionMonthlyNative(metricSubs[0]), 399, 'месячный эквивалент: месячная без изменений');
+  eq(subscriptionMonthlyNative({ amount: 0, period: 'yearly' }), null, 'месячный эквивалент: сумма 0 → null');
+  eq(
+    subscriptionMonthlyNative({ amount: 100, period: 'days', period_days: 0 }),
+    null,
+    'месячный эквивалент: нулевой период дней → null',
+  );
+  eq(
+    subscriptionMonthlyNote(metricSubs[1]),
+    '≈ 499,92 ₽/мес при оплате за год',
+    'подпись в месяц: годовая RUB',
+  );
+  eq(
+    subscriptionMonthlyNote(metricSubs[3]),
+    '≈ $1,67/мес при оплате за год',
+    'подпись в месяц: годовая USD в своей валюте',
+  );
+  eq(
+    subscriptionMonthlyNote(metricSubs[4]),
+    '≈ 600 ₽/мес (раз в 45 дн.)',
+    'подпись в месяц: период в днях',
+  );
+  eq(subscriptionMonthlyNote(metricSubs[0]), '', 'подпись в месяц: месячная не дублируется');
+  eq(
+    subscriptionMonthlyNote({ amount: 300, currency: 'RUB', period: 'days', period_days: 30 }),
+    '',
+    'подпись в месяц: период 30 дней не дублируется',
+  );
+  eq(formatMonthlyCurrencyTotals({ RUB: 499.92 }), '499,92 ₽/мес', 'итог в месяц: RUB');
+  eq(
+    formatMonthlyCurrencyTotals({ RUB: 100, USD: 2 }),
+    '100 ₽/мес + $2/мес',
+    'итог в месяц: несколько валют',
+  );
+  eq(formatMonthlyCurrencyTotals({}), '0 ₽/мес', 'итог в месяц: пусто → 0 ₽/мес');
+  eq(
+    formatMonthlyCurrencyTotals({ RUB: 0, USD: 2 }),
+    '$2/мес',
+    'итог в месяц: нулевая валюта опускается',
   );
 
   const rated = computeSubscriptionMetrics(metricSubs, { USD: 80, EUR: 90 });

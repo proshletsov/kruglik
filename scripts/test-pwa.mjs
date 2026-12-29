@@ -131,8 +131,8 @@ try {
     'Telegram-скрипт должен грузиться асинхронно и только при Telegram-контексте',
   );
   const appJs = readAppSrc();
-  ok(appJs.includes("APP_VERSION = '2.5.6'"), 'constants.js: версия приложения 2.5.6');
-  ok(read(outA, appFile).includes('2.5.6'), 'dist-pwa app.js содержит версию 2.5.6');
+  ok(appJs.includes("APP_VERSION = '2.5.7'"), 'constants.js: версия приложения 2.5.7');
+  ok(read(outA, appFile).includes('2.5.7'), 'dist-pwa app.js содержит версию 2.5.7');
   ok(appJs.includes("APP_MODE = 'local'") && appJs.includes('ensureLocalBackend'), 'app.js не умеет включать локальный режим PWA (lazy backend)');
   ok(appJs.includes('CARDMINDER_PWA') && appJs.includes('CARDMINDER_BACKEND_URL'), 'app.js не определяет PWA-режим/URL backend');
   ok(appJs.includes('is-tg-miniapp') && appJs.includes('applyTelegramMiniAppUi') && appJs.includes('BackButton'), 'app.js: нет Telegram Mini App окружения');
@@ -582,7 +582,7 @@ try {
 
   /* 6. Offline-бандл: ядро на месте, секретов и реальных данных нет */
   const bundle = read(outA, backendFile);
-  ok(bundle.includes('2.5.6'), 'backend-бандл содержит версию 2.5.6');
+  ok(bundle.includes('2.5.7'), 'backend-бандл содержит версию 2.5.7');
   ok(bundle.includes('CardMinderBackend'), 'backend-бандл не регистрирует CardMinderBackend');
   ok(bundle.includes('buildNotificationSchedule'), 'в бандле нет buildNotificationSchedule');
   ok(bundle.includes('cardminder-pwa') && bundle.includes('indexedDB'), 'в бандле нет браузерного IndexedDB-хранилища');
@@ -644,6 +644,14 @@ try {
       appJs.includes('data-scope="subscriptions"') &&
       appJs.includes('icsScopeCounts'),
     'app.js: нет статистики подписок/раздельного .ics',
+  );
+  ok(
+    appJs.includes('subscriptionMonthlyNote') &&
+      appJs.includes('subscription-monthly') &&
+      appJs.includes('при оплате за год') &&
+      appJs.includes('formatMonthlyCurrencyTotals') &&
+      appJs.includes('Долгосрочные в пересчёте'),
+    'app.js: нет пересчёта стоимости подписки в месяц',
   );
   ok(
     appJs.includes('openPaymentPickerModal') &&
