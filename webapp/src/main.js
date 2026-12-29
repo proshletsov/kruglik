@@ -75,6 +75,16 @@ import {
   h,
 } from './format.js';
 
+import {
+  SUBSCRIPTION_SORT_STORAGE_KEY,
+  CBR_RATES_STORAGE_KEY,
+  normalizeSubscriptionSort,
+  subscriptionRemindDefault,
+  subscriptionPriceLabel,
+  computeSubscriptionMetrics,
+  sortSubscriptionsForDisplay,
+} from './subscriptions.js';
+
 import { debugLog } from './debug.js';
 import {
   getTg,
@@ -512,6 +522,54 @@ import {
     return null;
   }
 
+  const CBR_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+  function loadSubscriptionSort() {
+    try {
+      return normalizeSubscriptionSort(localStorage.getItem(SUBSCRIPTION_SORT_STORAGE_KEY));
+    } catch (err) {
+      debugLog('loadSubscriptionSort', err);
+      return 'date';
+    }
+  }
+
+  function loadCbrRatesCache() {
+    const empty = { rates: {}, date: '', fetched_at: '', source: '' };
+    try {
+      const raw = localStorage.getItem(CBR_RATES_STORAGE_KEY);
+      if (!raw) return empty;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !parsed.rates || typeof parsed.rates !== 'object') {
+        return empty;
+      }
+      const rates = {};
+      Object.keys(parsed.rates).forEach(function (key) {
+        const code = String(key).trim().toUpperCase();
+        const value = Number(parsed.rates[key]);
+        if (/^[A-Z]{3}$/.test(code) && Number.isFinite(value) && value > 0) {
+          rates[code] = value;
+        }
+      });
+      return {
+        rates: rates,
+        date: String(parsed.date || ''),
+        fetched_at: String(parsed.fetched_at || ''),
+        source: String(parsed.source || ''),
+      };
+    } catch (err) {
+      debugLog('loadCbrRatesCache', err);
+      return empty;
+    }
+  }
+
+  function saveCbrRatesCache(payload) {
+    try {
+      localStorage.setItem(CBR_RATES_STORAGE_KEY, JSON.stringify(payload));
+    } catch (err) {
+      debugLog('saveCbrRatesCache', err);
+    }
+  }
+
   const state = {
     tab: 'cards',
     loading: true,
@@ -531,6 +589,8 @@ import {
     templateQuery: '',
     templateGroup: 'all',
     subscriptionQuery: '',
+    subscriptionSort: loadSubscriptionSort(),
+    cbrRates: loadCbrRatesCache(),
     urgentOnly: false,
     pickerAmount: '',
     pickerOpType: 'purchase',
@@ -566,6 +626,54 @@ import {
     receiptDetailsBusy: false,
     androidUpdate: null,
   };
+
+  let cbrRatesFetchPromise = null;
+
+  function ensureCbrRates(force) {
+    const current = state.cbrRates || { rates: {} };
+    const hasRates = Boolean(current.rates && Object.keys(current.rates).length > 0);
+    const fetchedMs = Date.parse(current.fetched_at || '');
+    const fresh =
+      hasRates &&
+      Number.isFinite(fetchedMs) &&
+      Date.now() >= fetchedMs &&
+      Date.now() - fetchedMs < CBR_CACHE_TTL_MS;
+    if (fresh && !force) return Promise.resolve(current);
+    if (cbrRatesFetchPromise) return cbrRatesFetchPromise;
+    cbrRatesFetchPromise = callEndpoint('getCbrRates', {})
+      .then(function (res) {
+        if (!res || res.ok === false || !res.rates || typeof res.rates !== 'object') {
+          return current;
+        }
+        const rates = {};
+        Object.keys(res.rates).forEach(function (key) {
+          const code = String(key).trim().toUpperCase();
+          const value = Number(res.rates[key]);
+          if (/^[A-Z]{3}$/.test(code) && Number.isFinite(value) && value > 0) {
+            rates[code] = value;
+          }
+        });
+        if (!Object.keys(rates).length) return current;
+        const next = {
+          rates: rates,
+          date: String(res.date || ''),
+          fetched_at: String(res.fetched_at || new Date().toISOString()),
+          source: String(res.source || 'cbr'),
+        };
+        state.cbrRates = next;
+        saveCbrRatesCache(next);
+        if (!state.loading && state.data && !state.vaultGate && !state.setup) render();
+        return next;
+      })
+      .catch(function (err) {
+        debugLog('ensureCbrRates', err);
+        return current;
+      })
+      .finally(function () {
+        cbrRatesFetchPromise = null;
+      });
+    return cbrRatesFetchPromise;
+  }
 
   let toastTimer = null;
   let themeMediaQuery = null;
@@ -1669,6 +1777,7 @@ import {
       state.offline = false;
       state.cachedAt = null;
       await saveStateCache(data);
+      ensureCbrRates();
       queueTelegramNotifications();
       if (APP_MODE === 'local') {
         syncLocalNotifications();
@@ -3742,15 +3851,6 @@ import {
     );
   }
 
-  function subscriptionPriceLabel(sub) {
-    const amount = formatCurrencyAmount(sub && sub.amount, sub && sub.currency);
-    if (sub && sub.period === 'yearly') return amount + '/год';
-    if (sub && sub.period === 'days') {
-      return amount + '/' + (Number(sub.period_days) || 30) + ' дн.';
-    }
-    return amount + '/мес';
-  }
-
   function subscriptionTemplatePriceLabel(tpl) {
     const amount = formatCurrencyAmount(tpl && tpl.amount, tpl && tpl.currency);
     if (tpl && tpl.period === 'yearly') return amount + '/год';
@@ -3879,7 +3979,9 @@ import {
     }).join('');
     const isTrial = existing ? Boolean(existing.is_trial) : false;
     const remindDays =
-      existing && existing.remind_days != null ? existing.remind_days : 2;
+      existing && existing.remind_days != null
+        ? existing.remind_days
+        : subscriptionRemindDefault(period);
     const paused = existing ? Boolean(existing.paused) : false;
     const owner = existing ? existing.owner || '' : '';
     const periodOptions = [
@@ -3942,6 +4044,8 @@ import {
       '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
       '<form id="subscription-form" class="modal-form" data-id="' +
       (existing ? existing.id : '') +
+      '" data-remind-touched="' +
+      (existing ? '1' : '0') +
       '">' +
       '<div class="field"><label>Название сервиса</label><input name="name" type="text" maxlength="120" required placeholder="например Яндекс Плюс" value="' +
       esc(name) +
@@ -3986,7 +4090,7 @@ import {
       '<div class="field"><label>Следующее списание / конец триала</label><input name="next_date" type="date" required value="' +
       esc(nextDate) +
       '"><div class="field-hint">Любой год, включая 2030+ (например, до 2031 года).</div></div>' +
-      '<div class="field"><label>Напомнить за, дней</label><input name="remind_days" type="number" inputmode="numeric" min="0" max="365" value="' +
+      '<div class="field"><label>Напомнить за, дней</label><input id="subscription-remind-days" name="remind_days" type="number" inputmode="numeric" min="0" max="365" value="' +
       esc(remindDays) +
       '"></div>' +
       '</div>' +
@@ -4045,7 +4149,7 @@ import {
       return;
     }
     const remindRaw = String(fd.get('remind_days') || '').trim();
-    const remindDays = remindRaw === '' ? 2 : Number(remindRaw);
+    const remindDays = remindRaw === '' ? subscriptionRemindDefault(period) : Number(remindRaw);
     if (!Number.isInteger(remindDays) || remindDays < 0 || remindDays > 365) {
       toast('Напомнить за: целое число дней 0–365', 'error');
       return;
@@ -4173,29 +4277,12 @@ import {
     const paused = Boolean(s.paused);
     const longTerm = Boolean(s.long_term);
     const date = s.next_date ? formatDateRu(s.next_date) : '—';
-    const year = s.next_date ? String(s.next_date).slice(0, 4) : '';
-    let badge;
+    const priceLabel = subscriptionPriceLabel(s);
+    let badge = '';
     if (trial) {
-      badge =
-        '<span class="subscription-badge subscription-badge-trial">Триал до ' +
-        esc(date) +
-        ' · далее ' +
-        esc(formatCurrencyAmount(s.amount, s.currency)) +
-        '</span>';
+      badge = '<span class="subscription-badge subscription-badge-trial">🎁 Триал</span>';
     } else if (longTerm) {
-      badge =
-        '<span class="subscription-badge subscription-badge-long">Оплачено до ' +
-        esc(year) +
-        ' г. · далее ' +
-        esc(subscriptionPriceLabel(s)) +
-        '</span>';
-    } else {
-      badge =
-        '<span class="subscription-badge subscription-badge-regular">Следующее списание: ' +
-        esc(date) +
-        ' · ' +
-        esc(subscriptionPriceLabel(s)) +
-        '</span>';
+      badge = '<span class="subscription-badge subscription-badge-long">Оплачено надолго</span>';
     }
     const pausedBadge = paused
       ? '<span class="subscription-badge subscription-badge-paused">⏸ На паузе</span>'
@@ -4206,6 +4293,7 @@ import {
           esc(s.card_name) +
           '</span>'
         : '';
+    const badges = [badge, pausedBadge, cardBadge].filter(Boolean).join('');
     const advanceLabel = trial
       ? '🎁 Триал завершён / Перевести в платную'
       : '✅ Оплачено / Следующий период';
@@ -4216,21 +4304,40 @@ import {
       '" data-subscription-id="' +
       esc(s.id) +
       '">' +
+      '<div class="subscription-head">' +
       '<div class="subscription-name">' +
       esc(s.name) +
       (s.owner_label
         ? '<span class="card-owner">' + esc(s.owner_label) + '</span>'
         : '') +
       '</div>' +
-      '<div class="subscription-badges">' +
-      badge +
-      pausedBadge +
-      cardBadge +
+      '<button type="button" class="subscription-menu-btn" data-action="toggle-subscription-menu" data-id="' +
+      esc(s.id) +
+      '" aria-label="Действия с подпиской" aria-expanded="false">•••</button>' +
+      '</div>' +
+      (badges ? '<div class="subscription-badges">' + badges + '</div>' : '') +
+      '<div class="subscription-next-charge">Следующее списание: ' +
+      esc(date) +
+      ' • ' +
+      esc(priceLabel) +
       '</div>' +
       '<div class="subscription-meta">Напомнить за ' +
       esc(s.remind_days) +
-      ' дн. · ' +
-      esc(s.period_label || subscriptionPriceLabel(s)) +
+      ' дн.</div>' +
+      '<div class="subscription-menu hidden" data-subscription-menu="' +
+      esc(s.id) +
+      '">' +
+      '<button type="button" class="subscription-menu-item" data-action="toggle-subscription-paused" data-id="' +
+      esc(s.id) +
+      '">' +
+      (paused ? '▶️ Возобновить' : '⏸ На паузу') +
+      '</button>' +
+      '<button type="button" class="subscription-menu-item" data-action="edit-subscription" data-id="' +
+      esc(s.id) +
+      '">✏️ Изменить</button>' +
+      '<button type="button" class="subscription-menu-item danger" data-action="delete-subscription" data-id="' +
+      esc(s.id) +
+      '">🗑 Удалить</button>' +
       '</div>' +
       '<div class="subscription-actions">' +
       '<button type="button" class="btn btn-ghost subscription-advance-btn" data-action="advance-subscription" data-id="' +
@@ -4238,17 +4345,6 @@ import {
       '">' +
       esc(advanceLabel) +
       '</button>' +
-      '<button type="button" class="btn btn-ghost" data-action="toggle-subscription-paused" data-id="' +
-      esc(s.id) +
-      '">' +
-      (paused ? '▶️ Возобновить' : '⏸ На паузу') +
-      '</button>' +
-      '<button type="button" class="btn btn-ghost" data-action="edit-subscription" data-id="' +
-      esc(s.id) +
-      '">✏️ Изменить</button>' +
-      '<button type="button" class="btn btn-ghost danger" data-action="delete-subscription" data-id="' +
-      esc(s.id) +
-      '">🗑 Удалить</button>' +
       '</div>' +
       '</article>'
     );
@@ -4327,27 +4423,26 @@ import {
     };
   }
 
-  function renderSubscriptionsSection() {
+  function renderSubscriptionsSection(options) {
+    const opts = options && typeof options === 'object' ? options : {};
     const d = state.data || {};
     const stats = subscriptionStatsOf(d);
-    const list = stats.list;
-    const activeCount = stats.activeCount;
-    const trialCount = stats.trialCount;
-    const longTermCount = stats.longTermCount;
-    const mainList = list.filter(function (s) {
-      return !s.long_term;
+    const rates = state.cbrRates && state.cbrRates.rates ? state.cbrRates.rates : {};
+    const sortMode = normalizeSubscriptionSort(state.subscriptionSort);
+    const metrics = computeSubscriptionMetrics(stats.list, rates);
+    const sorted = sortSubscriptionsForDisplay(stats.list, sortMode, rates);
+    const pausedList = sorted.filter(function (s) {
+      return Boolean(s.paused);
     });
-    const longList = list.filter(function (s) {
+    const activeList = sorted.filter(function (s) {
+      return !s.paused;
+    });
+    const longList = activeList.filter(function (s) {
       return Boolean(s.long_term);
     });
-    const summaryText =
-      'Активных: ' +
-      activeCount +
-      ' · Триалов: ' +
-      trialCount +
-      ' · Расход в месяц: ' +
-      formatCurrencyTotals(stats.monthlyLoadByCurrency) +
-      (longTermCount ? ' · Оплачено надолго: ' + longTermCount : '');
+    const mainList = activeList.filter(function (s) {
+      return !s.long_term;
+    });
     let itemsHtml = mainList.map(renderSubscriptionItem).join('');
     if (longList.length) {
       itemsHtml +=
@@ -4357,17 +4452,50 @@ import {
         longList.map(renderSubscriptionItem).join('') +
         '</div>';
     }
-    if (!list.length) {
+    if (pausedList.length) {
+      itemsHtml +=
+        '<div class="subscription-paused-group"><div class="subscription-paused-title">На паузе · ' +
+        pausedList.length +
+        '</div>' +
+        pausedList.map(renderSubscriptionItem).join('') +
+        '</div>';
+    }
+    if (!stats.list.length) {
       itemsHtml =
         '<div class="subscription-empty">Подписок пока нет — нажмите «+ Подписка» сверху и выберите сервис из каталога.</div>';
     }
+    const sortLabel = sortMode === 'amount' ? 'По сумме' : 'По дате';
+    const sortIcon = sortMode === 'amount' ? '💰 ' : '📅 ';
+    const showAdd = Boolean(opts.showAdd);
     return (
       '<section class="subscriptions-section" id="subscriptions-section" aria-label="Подписки и регулярные платежи">' +
       '<div class="subscriptions-head">' +
-      '<div><div class="section-title">🔁 Подписки</div>' +
-      '<div class="field-hint" id="subscriptions-summary">' +
-      esc(summaryText) +
-      '</div></div>' +
+      '<div class="subscriptions-title-row">' +
+      '<div class="section-title">🔁 Подписки</div>' +
+      '<div class="subscriptions-head-actions">' +
+      '<button type="button" class="subscriptions-sort-btn" data-action="toggle-subscriptions-sort" aria-label="Сортировка подписок: ' +
+      esc(sortLabel) +
+      '" title="Сортировка: ' +
+      esc(sortLabel) +
+      '">' +
+      esc(sortIcon + sortLabel) +
+      '</button>' +
+      (showAdd
+        ? '<button type="button" class="subscriptions-add-btn" data-action="add-subscription">+ Подписка</button>'
+        : '') +
+      '</div>' +
+      '</div>' +
+      '<div class="subscription-metrics" id="subscriptions-summary">' +
+      '<div class="subscription-metric"><span>В год</span><b>' +
+      esc(metrics.annualText) +
+      '</b></div>' +
+      '<div class="subscription-metric"><span>В среднем в месяц</span><b>' +
+      esc(metrics.monthlyText) +
+      '</b></div>' +
+      '<div class="subscription-metric"><span>Ближайшее списание</span><b>' +
+      esc(metrics.nearestText) +
+      '</b></div>' +
+      '</div>' +
       '</div>' +
       itemsHtml +
       '</section>'
@@ -4535,7 +4663,7 @@ import {
       renderPaymentsTopbar(view) +
       renderCarouselProfitCard(d) +
       cardsPart +
-      (showSubs ? renderSubscriptionsSection() : '')
+      (showSubs ? renderSubscriptionsSection({ showAdd: false }) : '')
     );
   }
 
@@ -6612,13 +6740,11 @@ import {
   }
 
   function renderAnalyticsHtml() {
-    const d = state.data;
     const month = normalizeMonthKey(state.analyticsMonth);
     state.analyticsMonth = month;
     const list = getMonthTransactions(month);
     const loading = list === null;
     const summary = getMonthSummary(month) || summarizeTransactionsClient([]);
-    const subStats = subscriptionStatsOf(d);
     let analysisBody = '<div class="loader"><div class="spinner"></div><div>Загрузка аналитики…</div></div>';
     if (!loading) {
       const hasData = summary.income > 0 || summary.expense > 0;
@@ -6660,16 +6786,7 @@ import {
       '<button type="button" class="payments-quick-btn" data-action="add-transaction">+ Операция</button>' +
       '</div>' +
       analysisBody +
-      '<div class="section-card analytics-subs-head"><div class="section-title">🔁 Подписки</div>' +
-      '<div class="field-hint">Активных: ' +
-      esc(subStats.activeCount) +
-      ' из ' +
-      esc(subStats.total) +
-      '. Расход в месяц по RUB: ' +
-      esc(fmtMoney((d.subscription_summary && d.subscription_summary.monthly_load) || 0)) +
-      '.</div>' +
-      '<button type="button" class="btn btn-ghost" data-action="add-subscription">+ Подписка</button></div>' +
-      renderSubscriptionsSection()
+      renderSubscriptionsSection({ showAdd: true })
     );
   }
 
@@ -11158,6 +11275,39 @@ import {
       openSubscriptionPickerModal();
     } else if (action === 'open-payment-picker') {
       openPaymentPickerModal();
+    } else if (action === 'toggle-subscriptions-sort') {
+      state.subscriptionSort =
+        normalizeSubscriptionSort(state.subscriptionSort) === 'amount' ? 'date' : 'amount';
+      try {
+        localStorage.setItem(SUBSCRIPTION_SORT_STORAGE_KEY, state.subscriptionSort);
+      } catch (err) {
+        debugLog('handleViewClick', err);
+      }
+      haptic('selection');
+      render();
+    } else if (action === 'toggle-subscription-menu') {
+      const item = btn.closest('.subscription-item');
+      const menu = item ? item.querySelector('[data-subscription-menu]') : null;
+      if (menu) {
+        const willOpen = menu.classList.contains('hidden');
+        Array.prototype.forEach.call(
+          viewEl.querySelectorAll('.subscription-menu'),
+          function (m) {
+            m.classList.add('hidden');
+          },
+        );
+        Array.prototype.forEach.call(
+          viewEl.querySelectorAll('.subscription-menu-btn'),
+          function (b) {
+            b.setAttribute('aria-expanded', 'false');
+          },
+        );
+        if (willOpen) {
+          menu.classList.remove('hidden');
+          btn.setAttribute('aria-expanded', 'true');
+        }
+        haptic('selection');
+      }
     } else if (action === 'edit-subscription') {
       openSubscriptionEditModal(Number(btn.dataset.id));
     } else if (action === 'advance-subscription') {
@@ -11641,6 +11791,13 @@ import {
     } else if (target && target.id === 'subscription-search') {
       state.subscriptionQuery = target.value || '';
       renderSubscriptionTemplateList();
+    } else if (
+      target &&
+      target.name === 'remind_days' &&
+      target.closest &&
+      target.closest('#subscription-form')
+    ) {
+      target.closest('#subscription-form').dataset.remindTouched = '1';
     } else if (target && target.id === 'picker-amount') {
       state.pickerAmount = target.value || '';
       renderPaymentPickerResults();
@@ -11679,6 +11836,11 @@ import {
     }
     if (target && target.id === 'subscription-period') {
       updateSubscriptionPeriodFields();
+      const subForm = target.closest && target.closest('#subscription-form');
+      if (subForm && subForm.dataset.remindTouched !== '1') {
+        const remindInput = subForm.querySelector('input[name="remind_days"]');
+        if (remindInput) remindInput.value = String(subscriptionRemindDefault(target.value));
+      }
     }
     if (target && target.id === 'tx-type') {
       syncTransactionTypeFields();

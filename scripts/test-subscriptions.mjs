@@ -25,6 +25,21 @@ const {
   formatCurrencyAmount,
   formatCurrencyTotals,
 } = await import('../tgcloud/lib/format.js');
+const {
+  computeSubscriptionMetrics,
+  sortSubscriptionsForDisplay,
+  subscriptionAnnualNative,
+  subscriptionMonthlyRub,
+  subscriptionPriceLabel,
+  subscriptionRemindDefault,
+  normalizeSubscriptionSort,
+} = await import('../webapp/src/subscriptions.js');
+const {
+  parseCbrXmlRates,
+  parseCbrMirrorRates,
+  fetchCbrRates,
+  CBR_CACHE_KEY,
+} = await import('../tgcloud/lib/cbr.js');
 
 let checks = 0;
 function ok(cond, msg) {
@@ -961,6 +976,404 @@ try {
     days_left: 1,
   });
   ok(directSubText.includes('Рублёвый эквивалент не указан'), 'L-1: валютная подписка без курса явно помечена');
+
+  /* 9. Сводка «В год / В среднем в месяц / Ближайшее списание», курс ЦБ и сортировка */
+  const metricSubs = [
+    {
+      id: 1,
+      name: 'Яндекс Плюс',
+      amount: 399,
+      currency: 'RUB',
+      period: 'monthly',
+      next_date: '2027-01-10',
+      paused: false,
+      is_trial: false,
+    },
+    {
+      id: 2,
+      name: 'Годовой тариф',
+      amount: 5999,
+      currency: 'RUB',
+      period: 'yearly',
+      next_date: '2027-01-15',
+      paused: false,
+      is_trial: false,
+    },
+    {
+      id: 3,
+      name: 'OpenCode Go',
+      amount: 10,
+      currency: 'USD',
+      period: 'monthly',
+      next_date: '2027-01-12',
+      paused: false,
+      is_trial: false,
+    },
+    {
+      id: 4,
+      name: 'USD годовой',
+      amount: 20,
+      currency: 'USD',
+      period: 'yearly',
+      next_date: '2027-02-01',
+      paused: false,
+      is_trial: false,
+    },
+    {
+      id: 5,
+      name: 'Каждые 45 дней',
+      amount: 900,
+      currency: 'RUB',
+      period: 'days',
+      period_days: 45,
+      next_date: '2027-01-20',
+      paused: false,
+      is_trial: false,
+    },
+    {
+      id: 6,
+      name: 'На паузе',
+      amount: 100,
+      currency: 'RUB',
+      period: 'monthly',
+      next_date: '2027-01-05',
+      paused: true,
+      is_trial: false,
+    },
+    {
+      id: 7,
+      name: 'Триал',
+      amount: 50,
+      currency: 'RUB',
+      period: 'monthly',
+      next_date: '2027-01-08',
+      paused: false,
+      is_trial: true,
+    },
+  ];
+  eq(subscriptionAnnualNative(metricSubs[0]), 4788, 'годовая сумма: месячная * 12');
+  eq(subscriptionAnnualNative(metricSubs[1]), 5999, 'годовая сумма: годовая как есть');
+  eq(subscriptionAnnualNative(metricSubs[4]), 7300, 'годовая сумма: каждые 45 дней = 900 * 365/45');
+  eq(subscriptionPriceLabel(metricSubs[2]), '$10/мес', 'подпись суммы/период: $10/мес');
+  eq(subscriptionPriceLabel(metricSubs[1]), '5 999 ₽/год', 'подпись суммы/период: 5 999 ₽/год');
+  eq(
+    subscriptionPriceLabel(metricSubs[4]),
+    '900 ₽/45 дн.',
+    'подпись суммы/период: 900 ₽/45 дн.',
+  );
+
+  const rated = computeSubscriptionMetrics(metricSubs, { USD: 80, EUR: 90 });
+  // RUB: 399*12 + 5999 + 900*365/45 = 18087; USD: (10*12 + 20)*80 = 11200; итого 29287.
+  eq(rated.annualRub, 29287, 'сводка с курсом: годовая сумма в ₽');
+  ok(rated.annualText.includes('29 287 ₽'), 'сводка с курсом: «В год» 29 287 ₽');
+  ok(rated.monthlyText.includes('2 440,58 ₽'), 'сводка с курсом: «В среднем в месяц» 2 440,58 ₽');
+  eq(rated.nearest && rated.nearest.id, 7, 'ближайшее списание: триал 08.01');
+  eq(rated.nearestText, '08.01.2027 · 50 ₽/мес', 'ближайшее списание: дата и сумма');
+  eq(rated.hasUnconverted, false, 'сводка с курсом: все валюты сконвертированы');
+
+  const unrated = computeSubscriptionMetrics(metricSubs, {});
+  eq(unrated.hasUnconverted, true, 'сводка без курса: есть несконвертированные валюты');
+  eq(unrated.annualText, '18 087 ₽ + $140', 'сводка без курса: «В год» отдельно ₽ + $');
+  eq(unrated.monthlyText, '1 507,25 ₽ + $11,67', 'сводка без курса: «В среднем в месяц» отдельно');
+  eq(unrated.nearestText, '08.01.2027 · 50 ₽/мес', 'ближайшее списание без курса всё равно считается');
+
+  eq(subscriptionMonthlyRub(metricSubs[2], { USD: 80 }), 800, 'валютная подписка: месячный эквивалент в ₽');
+  eq(subscriptionMonthlyRub(metricSubs[2], {}), null, 'валютная подписка без курса: null');
+  eq(normalizeSubscriptionSort('amount'), 'amount', 'сортировка: amount');
+  eq(normalizeSubscriptionSort('bad'), 'date', 'сортировка: неизвестное → date');
+  eq(normalizeSubscriptionSort(null), 'date', 'сортировка: null → date');
+
+  const byDate = sortSubscriptionsForDisplay(metricSubs, 'date', { USD: 80 });
+  eq(
+    byDate.map((s) => s.id).join(','),
+    '7,1,3,2,5,4,6',
+    'сортировка по дате: ближайшие сверху, пауза в самом низу',
+  );
+  const byAmount = sortSubscriptionsForDisplay(metricSubs, 'amount', { USD: 80 });
+  eq(
+    byAmount.map((s) => s.id).join(','),
+    '3,5,2,1,4,7,6',
+    'сортировка по сумме: дорогие в ₽/мес сверху, пауза в самом низу',
+  );
+
+  /* 10. Напоминание за 3 дня для годовых и миграция существующих */
+  eq(subscriptionRemindDefault('yearly'), 3, 'дефолт напоминания: годовая = 3 дня');
+  eq(subscriptionRemindDefault('monthly'), 2, 'дефолт напоминания: месячная = 2 дня');
+  eq(subscriptionRemindDefault('days'), 2, 'дефолт напоминания: кастомные дни = 2 дня');
+
+  kv._reset();
+  const autoYearly = await cardsLib.saveSubscription({
+    name: 'Авто годовая',
+    amount: 1200,
+    period: 'yearly',
+    next_date: '2027-06-01',
+  });
+  eq(autoYearly.subscription.remind_days, 3, 'новая годовая без remind_days: 3 дня');
+  const autoMonthly = await cardsLib.saveSubscription({
+    name: 'Авто месячная',
+    amount: 300,
+    period: 'monthly',
+    next_date: '2027-02-01',
+  });
+  eq(autoMonthly.subscription.remind_days, 2, 'новая месячная без remind_days: 2 дня');
+
+  // Миграция при загрузке/миграции: yearly 2 → 3, кастомные 1/5/7 и месячные не трогаем.
+  kv._reset();
+  await kv.set('cardminder:subscriptions', [
+    {
+      id: 1,
+      name: 'Год 2 дня',
+      amount: 1200,
+      currency: 'RUB',
+      period: 'yearly',
+      period_days: null,
+      next_date: '2027-01-10',
+      is_trial: false,
+      remind_days: 2,
+      paused: false,
+      owner: '',
+    },
+    {
+      id: 2,
+      name: 'Год 1 день',
+      amount: 1200,
+      currency: 'RUB',
+      period: 'yearly',
+      period_days: null,
+      next_date: '2027-01-11',
+      is_trial: false,
+      remind_days: 1,
+      paused: false,
+      owner: '',
+    },
+    {
+      id: 3,
+      name: 'Год 5 дней',
+      amount: 1200,
+      currency: 'RUB',
+      period: 'yearly',
+      period_days: null,
+      next_date: '2027-01-12',
+      is_trial: false,
+      remind_days: 5,
+      paused: false,
+      owner: '',
+    },
+    {
+      id: 4,
+      name: 'Год 7 дней',
+      amount: 1200,
+      currency: 'RUB',
+      period: 'yearly',
+      period_days: null,
+      next_date: '2027-01-13',
+      is_trial: false,
+      remind_days: 7,
+      paused: false,
+      owner: '',
+    },
+    {
+      id: 5,
+      name: 'Месячная 2 дня',
+      amount: 400,
+      currency: 'RUB',
+      period: 'monthly',
+      period_days: null,
+      next_date: '2027-01-14',
+      is_trial: false,
+      remind_days: 2,
+      paused: false,
+      owner: '',
+    },
+    {
+      id: 6,
+      name: 'Год без поля',
+      amount: 1200,
+      currency: 'RUB',
+      period: 'yearly',
+      period_days: null,
+      next_date: '2027-01-15',
+      is_trial: false,
+      paused: false,
+      owner: '',
+    },
+  ]);
+  state = await cardsLib.buildState();
+  const reminderById = {};
+  for (const sub of state.subscriptions) reminderById[sub.id] = sub.remind_days;
+  eq(reminderById[1], 3, 'миграция: годовая с 2 днями → 3');
+  eq(reminderById[2], 1, 'миграция: годовая с 1 днём не изменена');
+  eq(reminderById[3], 5, 'миграция: годовая с 5 днями не изменена');
+  eq(reminderById[4], 7, 'миграция: годовая с 7 днями не изменена');
+  eq(reminderById[5], 2, 'миграция: месячная с 2 днями не изменена');
+  eq(reminderById[6], 3, 'миграция: годовая без remind_days → 3');
+  const storedAfterMigration = await kv.get('cardminder:subscriptions');
+  eq(
+    storedAfterMigration.find((sub) => sub.id === 1).remind_days,
+    3,
+    'миграция сохранена в KV',
+  );
+  ok(
+    state.notification_timelines.d90.some(
+      (ev) => ev.kind === 'subscription' && ev.subscription_id === 1 && ev.date === '2027-01-07',
+    ),
+    'миграция: напоминание за 3 дня попало в таймлайн (10.01 − 3 = 07.01)',
+  );
+
+  // Импорт старого бэкапа: yearly 2 → 3, custom 5 сохраняется.
+  kv._reset();
+  const reminderBackup = await cardsLib.buildBackup();
+  reminderBackup.subscriptions = [
+    {
+      id: 1,
+      name: 'Импорт год 2',
+      amount: 1200,
+      currency: 'RUB',
+      period: 'yearly',
+      period_days: null,
+      next_date: '2027-01-10',
+      is_trial: false,
+      remind_days: 2,
+      paused: false,
+      owner: '',
+    },
+    {
+      id: 2,
+      name: 'Импорт год 5',
+      amount: 1200,
+      currency: 'RUB',
+      period: 'yearly',
+      period_days: null,
+      next_date: '2027-01-11',
+      is_trial: false,
+      remind_days: 5,
+      paused: false,
+      owner: '',
+    },
+  ];
+  await cardsLib.restoreBackup({ backup: reminderBackup });
+  state = await cardsLib.buildState();
+  eq(
+    state.subscriptions.find((sub) => sub.id === 1).remind_days,
+    3,
+    'импорт бэкапа: yearly 2 → 3',
+  );
+  eq(
+    state.subscriptions.find((sub) => sub.id === 2).remind_days,
+    5,
+    'импорт бэкапа: yearly 5 сохранены',
+  );
+
+  /* 11. Курс ЦБ РФ: парсинг XML/JSON, KV-кэш и офлайн-фолбэк */
+  const xmlSample =
+    '<?xml version="1.0" encoding="windows-1251"?>' +
+    '<ValCurs Date="30.12.2026" name="Foreign Currency Market">' +
+    '<Valute ID="R01235"><NumCode>840</NumCode><CharCode>USD</CharCode><Nominal>1</Nominal><Name>Доллар США</Name><Value>78,1234</Value></Valute>' +
+    '<Valute ID="R01239"><NumCode>978</NumCode><CharCode>EUR</CharCode><Nominal>1</Nominal><Name>Евро</Name><Value>91,5678</Value></Valute>' +
+    '<Valute ID="R01375"><NumCode>392</NumCode><CharCode>JPY</CharCode><Nominal>100</Nominal><Name>Иена</Name><Value>52,5000</Value></Valute>' +
+    '</ValCurs>';
+  const parsedXml = parseCbrXmlRates(xmlSample);
+  eq(parsedXml.date, '2026-12-30', 'ЦБ XML: дата курса');
+  eq(parsedXml.rates.USD, 78.1234, 'ЦБ XML: USD');
+  eq(parsedXml.rates.EUR, 91.5678, 'ЦБ XML: EUR');
+  eq(parsedXml.rates.JPY, 0.525, 'ЦБ XML: номинал 100 → курс за 1');
+  eq(parseCbrXmlRates('<html>error</html>'), null, 'ЦБ XML: мусор → null');
+
+  const mirrorSample = JSON.stringify({
+    Date: '2026-12-30T11:30:00+03:00',
+    Valute: {
+      USD: { CharCode: 'USD', Nominal: 1, Value: 78.5 },
+      EUR: { CharCode: 'EUR', Nominal: 1, Value: 92.25 },
+    },
+  });
+  const parsedMirror = parseCbrMirrorRates(mirrorSample);
+  eq(parsedMirror.date, '2026-12-30', 'зеркало ЦБ JSON: дата');
+  eq(parsedMirror.rates.USD, 78.5, 'зеркало ЦБ JSON: USD');
+  eq(parsedMirror.rates.EUR, 92.25, 'зеркало ЦБ JSON: EUR');
+  eq(parseCbrMirrorRates('not json'), null, 'зеркало ЦБ JSON: мусор → null');
+
+  function makeMemoryStore() {
+    const map = new Map();
+    return {
+      map,
+      async get(key) {
+        return map.has(key) ? JSON.parse(JSON.stringify(map.get(key))) : null;
+      },
+      async set(key, value) {
+        map.set(key, JSON.parse(JSON.stringify(value)));
+        return true;
+      },
+    };
+  }
+  const store = makeMemoryStore();
+  let fetchCalls = 0;
+  const okFetch = async () => {
+    fetchCalls++;
+    return { ok: true, status: 200, text: async () => xmlSample };
+  };
+  const firstRates = await fetchCbrRates({
+    fetchFn: okFetch,
+    kvStore: store,
+    nowMs: Date.parse('2026-12-29T10:00:00Z'),
+    timeoutMs: 1000,
+  });
+  eq(firstRates.ok, true, 'ЦБ: первый запрос успешен');
+  eq(firstRates.source, 'cbr', 'ЦБ: источник официальный XML');
+  eq(firstRates.rates.USD, 78.1234, 'ЦБ: USD в ответе');
+  eq(firstRates.cached, false, 'ЦБ: свежий ответ не из кэша');
+  eq(fetchCalls, 1, 'ЦБ: один сетевой запрос');
+  ok(store.map.has(CBR_CACHE_KEY), 'ЦБ: успешный курс сохранён в KV');
+
+  const fromFreshCache = await fetchCbrRates({
+    fetchFn: async () => {
+      fetchCalls++;
+      throw new Error('network should not be called');
+    },
+    kvStore: store,
+    nowMs: Date.parse('2026-12-29T11:00:00Z'),
+    timeoutMs: 1000,
+  });
+  eq(fromFreshCache.cached, true, 'ЦБ: свежий кэш отдаётся без сети');
+  eq(fromFreshCache.rates.USD, 78.1234, 'ЦБ: курс из кэша');
+  eq(fetchCalls, 1, 'ЦБ: сеть повторно не вызывалась');
+
+  const staleOffline = await fetchCbrRates({
+    fetchFn: async () => {
+      fetchCalls++;
+      return { ok: false, status: 503 };
+    },
+    kvStore: store,
+    nowMs: Date.parse('2026-12-29T20:00:00Z'),
+    timeoutMs: 1000,
+    ttlMs: 1000,
+  });
+  eq(staleOffline.ok, true, 'ЦБ офлайн: последний успешный кэш доступен');
+  eq(staleOffline.stale, true, 'ЦБ офлайн: кэш помечен stale');
+  eq(staleOffline.rates.EUR, 91.5678, 'ЦБ офлайн: курс EUR из кэша');
+  eq(fetchCalls, 3, 'ЦБ офлайн: пробовали XML и зеркало');
+
+  const mirrorStore = makeMemoryStore();
+  const mirrorRates = await fetchCbrRates({
+    fetchFn: async (url) => {
+      if (String(url).includes('cbr.ru')) return { ok: false, status: 503 };
+      return { ok: true, status: 200, text: async () => mirrorSample };
+    },
+    kvStore: mirrorStore,
+    nowMs: Date.parse('2026-12-29T10:00:00Z'),
+    timeoutMs: 1000,
+  });
+  eq(mirrorRates.ok, true, 'ЦБ: резервное зеркало JSON работает');
+  eq(mirrorRates.source, 'cbr-mirror', 'ЦБ: источник — зеркало');
+  eq(mirrorRates.rates.USD, 78.5, 'ЦБ: курс из зеркала');
+
+  const noCacheRates = await fetchCbrRates({
+    fetchFn: async () => ({ ok: false, status: 500 }),
+    kvStore: makeMemoryStore(),
+    nowMs: Date.parse('2026-12-29T10:00:00Z'),
+    timeoutMs: 1000,
+  });
+  eq(noCacheRates.ok, false, 'ЦБ без кэша и сети: ok=false');
+  eq(Object.keys(noCacheRates.rates).length, 0, 'ЦБ без кэша и сети: пустые курсы');
 
   console.log(`ALL SUBSCRIPTION TESTS PASSED (${checks} assertions)`);
 } finally {

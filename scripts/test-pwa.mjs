@@ -49,6 +49,7 @@ function readAppSrc() {
     'webapp/src/debug.js',
     'webapp/src/telegram.js',
     'webapp/src/reminders.js',
+    'webapp/src/subscriptions.js',
   ]
     .map((rel) => read(ROOT, rel))
     .join('\n');
@@ -740,7 +741,12 @@ try {
   ok(icsBundlePart.includes('BEGIN:VALARM') && icsBundlePart.includes('TRIGGER;VALUE=DATE-TIME:'), 'в бандле нет VALARM для .ics');
   ok(!/Банк\s*\*[0-9]{4}/.test(bundle), 'в бандле есть номера реальных карт');
   ok(!/\b\d{9,}\b/.test(bundle), 'в бандле есть 9+ значные идентификаторы');
-  ok(/https?:\/\/(?!cloud-api\.yandex\.net|proverkacheka\.com)/.test(bundle) === false, 'в бандле есть посторонние внешние URL');
+  ok(
+    /https?:\/\/(?!cloud-api\.yandex\.net|proverkacheka\.com|www\.cbr\.ru|www\.cbr-xml-daily\.ru)/.test(
+      bundle,
+    ) === false,
+    'в бандле есть посторонние внешние URL',
+  );
   ok(!/token"\s*:\s*"[0-9a-f]{32,}"/.test(bundle), 'в бандле есть токен');
 
   console.log(`ALL PWA BUILD TESTS PASSED (${checks} assertions)`);

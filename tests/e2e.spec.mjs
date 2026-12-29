@@ -12,6 +12,36 @@ const QR_FP = ['9876543', '210'].join('');
 const QR_STR =
   't=20261225T2030&s=3450.00&fn=' + QR_FN + '&i=123456&fp=' + QR_FP + '&n=1';
 
+function formatRuDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  return m ? m[3] + '.' + m[2] + '.' + m[1] : '—';
+}
+
+test.beforeEach(async ({ context }) => {
+  // Детерминированный кэш курсов ЦБ (USD 80, EUR 90) и запрет реальной сети.
+  await context.route('https://www.cbr.ru/**', function (route) {
+    return route.abort();
+  });
+  await context.route('https://www.cbr-xml-daily.ru/**', function (route) {
+    return route.abort();
+  });
+  await context.addInitScript(function () {
+    try {
+      if (String(location.search || '').indexOf('nocbr=1') >= 0) return;
+      if (localStorage.getItem('cardminder_cbr_rates_v1')) return;
+      localStorage.setItem(
+        'cardminder_cbr_rates_v1',
+        JSON.stringify({
+          rates: { USD: 80, EUR: 90 },
+          date: '2026-12-29',
+          fetched_at: new Date().toISOString(),
+          source: 'cbr',
+        }),
+      );
+    } catch (e) {}
+  });
+});
+
 async function openSecondary(page, tab) {
   await page.click('#menu-btn');
   const item = page.locator(
@@ -423,7 +453,7 @@ test('Подписки: каталог, поиск, триал +1/+3 мес, д�
   const section = page.locator('#subscriptions-section');
   await expect(section).toBeVisible({ timeout: 15000 });
   await expect(section).toContainText('Подписки');
-  await expect(section).toContainText('Расход в месяц');
+  await expect(section).toContainText('В среднем в месяц');
   await expect(page.locator('[data-action="add-subscription"]')).toBeVisible();
 
   // Пикер: живой поиск по названию/категории, 16px на iOS, «Своя подписка».
@@ -484,21 +514,30 @@ test('Подписки: каталог, поиск, триал +1/+3 мес, д�
     d.setUTCDate(d.getUTCDate() + days);
     return d.toISOString().slice(0, 10);
   };
-  await page.fill('#subscription-form input[name="next_date"]', inDays(today, 3));
+  const trialDate = inDays(today, 3);
+  await page.fill('#subscription-form input[name="next_date"]', trialDate);
   await page.click('#subscription-form button[type="submit"]');
   await expect(page.locator('#subscription-form')).toHaveCount(0);
   await expect(section).toContainText('ChatGPT Plus');
-  await expect(section.locator('.subscription-item').first()).toContainText('Триал до');
-  await expect(section.locator('.subscription-item').first()).toContainText('далее $20');
-  await expect(section.locator('#subscriptions-summary')).toContainText('Триалов: 1');
-  await expect(section.locator('#subscriptions-summary')).toContainText('Расход в месяц: 0 ₽');
+  await expect(section.locator('.subscription-item').first().locator('.subscription-badge-trial')).toContainText('Триал');
+  await expect(
+    section.locator('.subscription-item').first().locator('.subscription-next-charge'),
+  ).toContainText('Следующее списание: ' + formatRuDate(trialDate) + ' • $20/мес');
+  await expect(
+    section.locator('#subscriptions-summary .subscription-metric', { hasText: 'В среднем в месяц' }),
+  ).toContainText('0 ₽');
+  await expect(
+    section.locator('#subscriptions-summary .subscription-metric', { hasText: 'Ближайшее списание' }),
+  ).toContainText(formatRuDate(trialDate) + ' · $20/мес');
 
   // Перевод триала в платную.
   await page.click('[data-action="advance-subscription"]');
-  await expect(section.locator('#subscriptions-summary')).toContainText('Триалов: 0', {
-    timeout: 15000,
-  });
-  await expect(section.locator('#subscriptions-summary')).toContainText('Расход в месяц: $20');
+  await expect(
+    section.locator('#subscriptions-summary .subscription-metric', { hasText: 'В среднем в месяц' }),
+  ).toContainText('1 600 ₽', { timeout: 15000 });
+  await expect(
+    section.locator('#subscriptions-summary .subscription-metric', { hasText: 'В год' }),
+  ).toContainText('19 200 ₽');
   await expect(section.locator('.subscription-badge-trial')).toHaveCount(0);
 
   // Своя долгосрочная подписка до 2031 года.
@@ -512,13 +551,19 @@ test('Подписки: каталог, поиск, триал +1/+3 мес, д�
   await page.click('#subscription-form button[type="submit"]');
   await expect(page.locator('#subscription-form')).toHaveCount(0);
   await expect(section).toContainText('Долгая подписка');
-  await expect(section.locator('.subscription-badge-long')).toContainText(
-    'Оплачено до 2031 г. · далее 5 999 ₽/год',
-  );
+  await expect(section.locator('.subscription-badge-long')).toContainText('Оплачено надолго');
+  await expect(section.locator('.subscription-badge-long')).not.toContainText('Оплачено до');
+  await expect(
+    section.locator('.subscription-item', { hasText: 'Долгая подписка' }).locator('.subscription-next-charge'),
+  ).toContainText('Следующее списание: 01.05.2031 • 5 999 ₽/год');
   await expect(section.locator('.subscription-long-term')).toContainText('Оплачено надолго');
-  await expect(section.locator('#subscriptions-summary')).toContainText('Оплачено надолго: 1');
-  // Долгосрочная предоплата не завышает расход в месяц.
-  await expect(section.locator('#subscriptions-summary')).toContainText('Расход в месяц: $20');
+  // В год: $20/мес * 12 * 80 = 19 200 ₽ + 5 999 ₽/год = 25 199 ₽; в месяц 2 099,92 ₽.
+  await expect(
+    section.locator('#subscriptions-summary .subscription-metric', { hasText: 'В год' }),
+  ).toContainText('25 199 ₽');
+  await expect(
+    section.locator('#subscriptions-summary .subscription-metric', { hasText: 'В среднем в месяц' }),
+  ).toContainText('2 099,92 ₽');
 });
 
 test('Подписки: новые шаблоны и валюты RUB / USD / EUR, сводка по валютам', async ({
@@ -614,10 +659,13 @@ test('Подписки: новые шаблоны и валюты RUB / USD / EU
     '€15/мес',
   );
 
-  // Сводка группирует итоги по валютам, не складывая ₽/$/€ как одинаковые числа.
-  await expect(section.locator('#subscriptions-summary')).toContainText(
-    'Расход в месяц: 399 ₽ + $30 + €15',
-  );
+  // Сводка пересчитывает валюты по курсу ЦБ: $30*80 + €15*90 + 399 ₽ = 4 149 ₽/мес.
+  await expect(
+    section.locator('#subscriptions-summary .subscription-metric', { hasText: 'В среднем в месяц' }),
+  ).toContainText('4 149 ₽');
+  await expect(
+    section.locator('#subscriptions-summary .subscription-metric', { hasText: 'В год' }),
+  ).toContainText('49 788 ₽');
   await openSecondary(page, 'debt');
   await expect(page.locator('#debt-subscriptions-stats')).toContainText('399 ₽ + $30 + €15');
 
@@ -634,6 +682,236 @@ test('Подписки: новые шаблоны и валюты RUB / USD / EU
     return document.documentElement.scrollWidth - window.innerWidth;
   });
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('Подписки на Аналитике: единый блок, сводка с курсом ЦБ, сортировка, карточки и меню', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+
+  await page.click('[data-tab="analytics"]');
+  const section = page.locator('#subscriptions-section');
+  const summary = section.locator('#subscriptions-summary');
+  await expect(section).toBeVisible({ timeout: 15000 });
+  // Единый блок на Аналитике: нет второго дублирующего заголовка.
+  await expect(page.locator('.analytics-subs-head')).toHaveCount(0);
+  await expect(page.locator('#subscriptions-section')).toHaveCount(1);
+  await expect(section.locator('.section-title')).toHaveText('🔁 Подписки');
+  await expect(section.locator('[data-action="toggle-subscriptions-sort"]')).toContainText('По дате');
+  await expect(section.locator('[data-action="add-subscription"]')).toBeVisible();
+
+  const today = await page.evaluate(function () {
+    return new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  });
+  const inDays = function (dateStr, days) {
+    const d = new Date(dateStr + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+  const urgentDate = inDays(today, 5);
+
+  // 1. RUB 399/мес (Яндекс Плюс).
+  await page.click('#subscriptions-section [data-action="add-subscription"]');
+  await page.fill('#subscription-search', 'яндекс');
+  await page.click('[data-modal-action="pick-subscription-template"][data-key="yandex_plus"]');
+  await expect(page.locator('#subscription-form')).toBeVisible();
+  await expect(page.locator('#subscription-remind-days')).toHaveValue('2');
+  await page.click('#subscription-form button[type="submit"]');
+  await expect(page.locator('#subscription-form')).toHaveCount(0);
+
+  // 2. USD 10/мес (OpenCode Go) — курс ЦБ в кэше: 80 ₽/$.
+  await page.click('#subscriptions-section [data-action="add-subscription"]');
+  await page.fill('#subscription-search', 'opencode');
+  await page.click('[data-modal-action="pick-subscription-template"][data-key="opencode_go"]');
+  await page.click('#subscription-form button[type="submit"]');
+  await expect(page.locator('#subscription-form')).toHaveCount(0);
+
+  // 3. Срочная RUB 700/мес с ближайшей датой today+5.
+  await page.click('#subscriptions-section [data-action="add-subscription"]');
+  await page.click('[data-modal-action="pick-subscription-template"][data-key="custom"]');
+  await page.fill('#subscription-form input[name="name"]', 'Срочная подписка');
+  await page.fill('#subscription-form input[name="amount"]', '700');
+  await page.fill('#subscription-form input[name="next_date"]', urgentDate);
+  await page.click('#subscription-form button[type="submit"]');
+  await expect(page.locator('#subscription-form')).toHaveCount(0);
+
+  // 4. Автоподстановка напоминания «за 3 дня» для годовых (если поле не меняли вручную).
+  await page.click('#subscriptions-section [data-action="add-subscription"]');
+  await page.click('[data-modal-action="pick-subscription-template"][data-key="custom"]');
+  await expect(page.locator('#subscription-remind-days')).toHaveValue('2');
+  await page.selectOption('#subscription-period', 'yearly');
+  await expect(page.locator('#subscription-remind-days')).toHaveValue('3');
+  // Ручное значение не затирается сменой периода.
+  await page.fill('#subscription-remind-days', '5');
+  await page.selectOption('#subscription-period', 'monthly');
+  await expect(page.locator('#subscription-remind-days')).toHaveValue('5');
+  await page.selectOption('#subscription-period', 'yearly');
+  await expect(page.locator('#subscription-remind-days')).toHaveValue('5');
+  await page.click('.modal-close[data-modal-action="close"]');
+  await expect(page.locator('#subscription-form')).toHaveCount(0);
+
+  // 5. Годовая 5 999 ₽/год (долгосрочная, до 2031) — дефолт напоминания 3 дня.
+  await page.click('#subscriptions-section [data-action="add-subscription"]');
+  await page.click('[data-modal-action="pick-subscription-template"][data-key="custom"]');
+  await page.fill('#subscription-form input[name="name"]', 'Долгий годовой');
+  await page.fill('#subscription-form input[name="amount"]', '5999');
+  await page.selectOption('#subscription-period', 'yearly');
+  await expect(page.locator('#subscription-remind-days')).toHaveValue('3');
+  await page.fill('#subscription-form input[name="next_date"]', '2031-05-01');
+  await page.click('#subscription-form button[type="submit"]');
+  await expect(page.locator('#subscription-form')).toHaveCount(0);
+
+  // Сводка из 3 метрик: (399*12 + 700*12 + 10*80*12 + 5999) = 28 787 ₽/год; /12 = 2 398,92 ₽.
+  await expect(summary.locator('.subscription-metric', { hasText: 'В год' })).toContainText(
+    '28 787 ₽',
+  );
+  await expect(
+    summary.locator('.subscription-metric', { hasText: 'В среднем в месяц' }),
+  ).toContainText('2 398,92 ₽');
+  await expect(
+    summary.locator('.subscription-metric', { hasText: 'Ближайшее списание' }),
+  ).toContainText(formatRuDate(urgentDate) + ' · 700 ₽/мес');
+
+  // Полная дата на карточке долгой подписки + бейдж «Оплачено надолго».
+  const longCard = section.locator('.subscription-item', { hasText: 'Долгий годовой' });
+  await expect(longCard.locator('.subscription-badge-long')).toHaveText('Оплачено надолго');
+  await expect(longCard.locator('.subscription-next-charge')).toHaveText(
+    'Следующее списание: 01.05.2031 • 5 999 ₽/год',
+  );
+  await expect(longCard.locator('.subscription-meta')).toContainText('Напомнить за 3 дн.');
+  await expect(longCard).not.toContainText('Оплачено до');
+
+  const itemNames = function () {
+    return section.locator('.subscription-item .subscription-name').evaluateAll(function (els) {
+      return els.map(function (el) {
+        return String(el.textContent || '').trim();
+      });
+    });
+  };
+
+  // По дате: срочная (today+5) → Яндекс Плюс / OpenCode (одинаковая дата) → долгосрочная.
+  await expect
+    .poll(async function () {
+      return (await itemNames()).slice(0, 3);
+    })
+    .toEqual(['Срочная подписка', 'Яндекс Плюс', 'OpenCode Go']);
+  await expect.poll(itemNames).toEqual([
+    'Срочная подписка',
+    'Яндекс Плюс',
+    'OpenCode Go',
+    'Долгий годовой',
+  ]);
+
+  // Компактная карточка: видима только «Оплачено / Следующий период», остальное в «•••».
+  const urgentCard = section.locator('.subscription-item', { hasText: 'Срочная подписка' });
+  await expect(urgentCard.locator('[data-action="advance-subscription"]')).toBeVisible();
+  await expect(urgentCard.locator('.subscription-menu')).toHaveClass(/hidden/);
+  await expect(urgentCard.locator('[data-action="edit-subscription"]')).toBeHidden();
+  await urgentCard.locator('.subscription-menu-btn').click();
+  await expect(urgentCard.locator('.subscription-menu')).not.toHaveClass(/hidden/);
+  await expect(urgentCard.locator('[data-action="toggle-subscription-paused"]')).toBeVisible();
+  await expect(urgentCard.locator('[data-action="edit-subscription"]')).toBeVisible();
+  await expect(urgentCard.locator('[data-action="delete-subscription"]')).toBeVisible();
+  await urgentCard.locator('.subscription-menu-btn').click();
+  await expect(urgentCard.locator('.subscription-menu')).toHaveClass(/hidden/);
+
+  // Сортировка по сумме: OpenCode $10*80=800 → срочная 700 → Яндекс 399.
+  await section.locator('[data-action="toggle-subscriptions-sort"]').click();
+  await expect(section.locator('[data-action="toggle-subscriptions-sort"]')).toContainText(
+    'По сумме',
+  );
+  expect(await page.evaluate(function () {
+    return localStorage.getItem('cardminder_subscriptions_sort');
+  })).toBe('amount');
+  await expect.poll(async function () {
+    return (await itemNames()).slice(0, 3);
+  }).toEqual(['OpenCode Go', 'Срочная подписка', 'Яндекс Плюс']);
+
+  // Пауза: карточка уходит в самый низ списка и исключается из сводки.
+  const yandexCard = section.locator('.subscription-item', { hasText: 'Яндекс Плюс' });
+  await yandexCard.locator('.subscription-menu-btn').click();
+  await yandexCard.locator('[data-action="toggle-subscription-paused"]').click();
+  await expect(section.locator('.subscription-paused-group')).toContainText('На паузе · 1');
+  await expect(section.locator('.subscription-paused-group')).toContainText('Яндекс Плюс');
+  await expect
+    .poll(async function () {
+      const names = await itemNames();
+      return names[names.length - 1];
+    })
+    .toBe('Яндекс Плюс');
+  // 28 787 − 4 788 = 23 999 ₽/год; 1 999,92 ₽/мес.
+  await expect(summary.locator('.subscription-metric', { hasText: 'В год' })).toContainText(
+    '23 999 ₽',
+  );
+  await expect(
+    summary.locator('.subscription-metric', { hasText: 'В среднем в месяц' }),
+  ).toContainText('1 999,92 ₽');
+
+  // Режим сортировки сохраняется после перезагрузки.
+  await page.reload({ waitUntil: 'load' });
+  const gate = page.locator('#vault-pass');
+  if (await gate.isVisible().catch(function () {
+    return false;
+  })) {
+    await gate.fill(PASSPHRASE);
+    await page.click('[data-action="vault-unlock"]');
+  }
+  await page.click('[data-tab="analytics"]');
+  await expect(page.locator('#subscriptions-section')).toBeVisible({ timeout: 20000 });
+  await expect(
+    page.locator('#subscriptions-section [data-action="toggle-subscriptions-sort"]'),
+  ).toContainText('По сумме');
+  const overflow = await page.evaluate(function () {
+    return document.documentElement.scrollWidth - window.innerWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('Подписки на Аналитике без кэша ЦБ: валюты показываются отдельно «X ₽ + $Y»', async ({
+  page,
+}) => {
+  await page.goto('/?nocbr=1', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+
+  await page.click('[data-tab="analytics"]');
+  const section = page.locator('#subscriptions-section');
+  await expect(section).toBeVisible({ timeout: 15000 });
+
+  await page.click('#subscriptions-section [data-action="add-subscription"]');
+  await page.fill('#subscription-search', 'яндекс');
+  await page.click('[data-modal-action="pick-subscription-template"][data-key="yandex_plus"]');
+  await page.click('#subscription-form button[type="submit"]');
+  await expect(page.locator('#subscription-form')).toHaveCount(0);
+
+  await page.click('#subscriptions-section [data-action="add-subscription"]');
+  await page.fill('#subscription-search', 'opencode');
+  await page.click('[data-modal-action="pick-subscription-template"][data-key="opencode_go"]');
+  await page.click('#subscription-form button[type="submit"]');
+  await expect(page.locator('#subscription-form')).toHaveCount(0);
+
+  const summary = section.locator('#subscriptions-summary');
+  await expect(summary.locator('.subscription-metric', { hasText: 'В год' })).toContainText(
+    '4 788 ₽ + $120',
+  );
+  await expect(
+    summary.locator('.subscription-metric', { hasText: 'В среднем в месяц' }),
+  ).toContainText('399 ₽ + $10');
+  expect(await page.evaluate(function () {
+    return localStorage.getItem('cardminder_cbr_rates_v1');
+  })).toBeNull();
 });
 
 test('iPhone 17 (402×874): верхние кнопки добавления и фильтр Все / Карты / Подписки', async ({
@@ -1760,7 +2038,10 @@ test('Подписка: выбор карты оплаты в форме и бе
   await expect(cardBadge).toBeVisible();
   await expect(cardBadge).toContainText('💳 Карта для подписки');
 
-  // При редактировании выбранная карта сохраняется в селекте.
+  // Действия скрыты в меню «•••»; при редактировании выбранная карта сохраняется в селекте.
+  await expect(subItem.locator('.subscription-menu')).toHaveClass(/hidden/);
+  await subItem.locator('.subscription-menu-btn').click();
+  await expect(subItem.locator('.subscription-menu')).not.toHaveClass(/hidden/);
   await subItem.locator('[data-action="edit-subscription"]').click();
   await expect(page.locator('#subscription-form select[name="card_id"]')).toHaveValue(cardId);
   await page.click('.modal-close[data-modal-action="close"]');

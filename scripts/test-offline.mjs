@@ -113,10 +113,10 @@ async function main() {
   ok(!/Банк\s*\*[0-9]{4}/.test(bundleSource), 'бандл не содержит номеров реальных карт');
   ok(!/\b\d{9,}\b/.test(bundleSource), 'бандл не содержит 9-значных идентификаторов (Telegram-ID и т.п.)');
   ok(
-    !/https?:\/\/(?!cloud-api\.yandex\.net|proverkacheka\.com)/.test(
+    !/https?:\/\/(?!cloud-api\.yandex\.net|proverkacheka\.com|www\.cbr\.ru|www\.cbr-xml-daily\.ru)/.test(
       bundleSource,
     ),
-    'бандл не содержит внешних URL кроме API Яндекс Диска и проверки чеков',
+    'бандл не содержит внешних URL кроме API Яндекс Диска, проверки чеков и курсов ЦБ РФ',
   );
   ok(!/token"\s*:\s*"[0-9a-f]{32,}"/.test(bundleSource), 'в бандле нет зашитого токена сервера');
 

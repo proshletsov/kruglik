@@ -101,6 +101,7 @@ const CASH_ALLOWANCE_RESET = ['calendar', 'billing'];
 const CASH_OPERATION_TYPES = ['purchase', 'atm', 'transfer'];
 export const SUBSCRIPTION_PERIODS = ['monthly', 'yearly', 'days'];
 export const SUBSCRIPTION_REMIND_DEFAULT = 2;
+export const SUBSCRIPTION_REMIND_YEARLY_DEFAULT = 3;
 
 function isEndOfMonthType(type) {
   return type === 'end_of_month_offset' || type === 'end_of_month';
@@ -669,6 +670,35 @@ export async function syncFloatingGraceDeadlines() {
     return { nextCards, result: { cards: nextCards, changed: true, migrated } };
   });
   return result;
+}
+
+/**
+ * Разовая миграция: у существующих годовых подписок старое значение
+ * напоминания по умолчанию (2 дня) заменяется на 3 дня. Кастомные значения
+ * (0, 1, 5, 7 и т.д.) и не-годовые подписки не трогаем.
+ */
+export async function syncYearlySubscriptionReminders() {
+  return mutateSubscriptions((subscriptions) => {
+    let changed = false;
+    let migrated = 0;
+    const nextSubscriptions = subscriptions.map((sub) => {
+      if (!sub || typeof sub !== 'object') return sub;
+      if (sub.period !== 'yearly') return sub;
+      if (Number(sub.remind_days) !== SUBSCRIPTION_REMIND_DEFAULT) return sub;
+      changed = true;
+      migrated++;
+      return { ...sub, remind_days: SUBSCRIPTION_REMIND_YEARLY_DEFAULT };
+    });
+    if (!changed) {
+      return {
+        result: { changed: false, migrated: 0, subscriptions: nextSubscriptions },
+      };
+    }
+    return {
+      nextSubscriptions,
+      result: { changed: true, migrated, subscriptions: nextSubscriptions },
+    };
+  });
 }
 
 export async function syncFixedCycleStatements(today = mskDateString()) {
@@ -1545,12 +1575,14 @@ export function buildNotificationTimeline(cards, today, horizonDays = 90, settin
   //     Долгосрочные (2031 и т.п.) не попадают в текущий горизонт, но сработают позже.
   for (const sub of Array.isArray(subscriptions) ? subscriptions : []) {
     if (!sub || sub.paused || !isValidDateOnly(sub.next_date)) continue;
+    const period = SUBSCRIPTION_PERIODS.includes(sub.period) ? sub.period : 'monthly';
+    const defaultRemind =
+      period === 'yearly' ? SUBSCRIPTION_REMIND_YEARLY_DEFAULT : SUBSCRIPTION_REMIND_DEFAULT;
     const remindRaw = Number(sub.remind_days);
     const remindDays =
       Number.isInteger(remindRaw) && remindRaw >= 0 && remindRaw <= 365
         ? remindRaw
-        : SUBSCRIPTION_REMIND_DEFAULT;
-    const period = SUBSCRIPTION_PERIODS.includes(sub.period) ? sub.period : 'monthly';
+        : defaultRemind;
     const periodDays = period === 'days' ? parseIntInRange(sub.period_days, 1, 36500) : null;
     const occurrences = [];
     if (sub.is_trial) {
@@ -1756,12 +1788,16 @@ export async function buildState() {
   const today = mskDateString();
   const syncedFixed = await syncFixedCycleStatements(today);
   const syncedFloating = await syncFloatingGraceDeadlines();
+  const syncedReminders = await syncYearlySubscriptionReminders();
   const {
     settings,
     savings_history: savingsHistory,
-    subscriptions: rawSubscriptions,
     accounts: rawAccounts,
   } = seeded;
+  const rawSubscriptions =
+    syncedReminders && Array.isArray(syncedReminders.subscriptions)
+      ? syncedReminders.subscriptions
+      : seeded.subscriptions;
   const accounts = (Array.isArray(rawAccounts) ? rawAccounts : [])
     .filter((a) => a && typeof a === 'object')
     .map(decorateAccount);
@@ -2660,13 +2696,15 @@ function normalizeSubscriptionRecord(rawInput, existing, today, ownerMap) {
   let isTrial = existing ? Boolean(existing.is_trial) : false;
   if (hasOwn(input, 'is_trial')) isTrial = parseBoolFlag(input.is_trial, false);
 
+  const defaultRemindDays =
+    period === 'yearly' ? SUBSCRIPTION_REMIND_YEARLY_DEFAULT : SUBSCRIPTION_REMIND_DEFAULT;
   let remindDays =
     existing &&
     Number.isInteger(Number(existing.remind_days)) &&
     Number(existing.remind_days) >= 0 &&
     Number(existing.remind_days) <= 365
       ? Number(existing.remind_days)
-      : SUBSCRIPTION_REMIND_DEFAULT;
+      : defaultRemindDays;
   if (hasOwn(input, 'remind_days')) {
     const raw = input.remind_days;
     if (raw !== null && raw !== undefined && raw !== '') {
@@ -2674,7 +2712,7 @@ function normalizeSubscriptionRecord(rawInput, existing, today, ownerMap) {
       if (parsed === null) throw bad('Напомнить за: целое число дней 0–365', 'INVALID_REMIND_DAYS');
       remindDays = parsed;
     } else if (!existing) {
-      remindDays = SUBSCRIPTION_REMIND_DEFAULT;
+      remindDays = defaultRemindDays;
     }
   }
 
@@ -2780,7 +2818,9 @@ export function enrichSubscription(subscription, today, cards) {
     is_trial: isTrial,
     remind_days: Number.isInteger(Number(s.remind_days))
       ? Number(s.remind_days)
-      : SUBSCRIPTION_REMIND_DEFAULT,
+      : period === 'yearly'
+        ? SUBSCRIPTION_REMIND_YEARLY_DEFAULT
+        : SUBSCRIPTION_REMIND_DEFAULT,
     paused,
     card_id: cardId,
     card_name: cardName,
@@ -4421,7 +4461,20 @@ export async function restoreBackup(rawInput) {
       }
       seenSubscriptions.add(id);
       try {
-        return normalizeSubscriptionRecord({ ...s, id }, null, mskDateString(), subscriptionOwnerMap);
+        const normalized = normalizeSubscriptionRecord(
+          { ...s, id },
+          null,
+          mskDateString(),
+          subscriptionOwnerMap,
+        );
+        // Миграция старых годовых подписок: дефолтные 2 дня → 3 дня.
+        if (
+          normalized.period === 'yearly' &&
+          Number(normalized.remind_days) === SUBSCRIPTION_REMIND_DEFAULT
+        ) {
+          normalized.remind_days = SUBSCRIPTION_REMIND_YEARLY_DEFAULT;
+        }
+        return normalized;
       } catch (err) {
         const code = err && err.parameters && err.parameters.code
           ? err.parameters.code
