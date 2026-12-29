@@ -236,8 +236,8 @@ const newCycleEnriched = cardsLib.enrichCard(
   { ...oldCard, debt: 0, due_date: null },
   '2026-12-25',
 );
-eq(newCycleEnriched.pick_due_date, '2027-04-04', 'enrich pick_due_date (100d from today)');
-eq(newCycleEnriched.pick_free_days, 100, 'enrich pick_free_days (new cycle)');
+eq(newCycleEnriched.pick_due_date, '2027-04-03', 'enrich pick_due_date (100d inclusive from today)');
+eq(newCycleEnriched.pick_free_days, 99, 'enrich pick_free_days (99 full days to inclusive deadline)');
 
 // fair-грейс сохраняется при обогащении
 const fairEnriched = cardsLib.enrichCard({ ...oldCard, grace_type: 'fair' }, '2026-12-25');
@@ -262,13 +262,13 @@ eq(vtbActivePick.pick_free_days, 26, 'ВТБ active debt pick free days 26');
 
 // ВТБ без долга / с просроченным дедлайном → новый цикл от today (1-е число + 110 дн.).
 const vtbNewPick = cardsLib.enrichCard({ ...vtbActive, debt: 0, due_date: null }, '2026-12-25');
-eq(vtbNewPick.pick_due_date, '2027-03-21', 'ВТБ no debt new cycle due');
-eq(vtbNewPick.pick_free_days, 86, 'ВТБ no debt new cycle free days');
+eq(vtbNewPick.pick_due_date, '2027-03-20', 'ВТБ no debt new cycle due');
+eq(vtbNewPick.pick_free_days, 85, 'ВТБ no debt new cycle free days');
 const vtbOverduePick = cardsLib.enrichCard(
   { ...vtbActive, due_date: '2026-12-01' },
   '2026-12-25',
 );
-eq(vtbOverduePick.pick_due_date, '2027-03-21', 'ВТБ overdue starts new cycle');
+eq(vtbOverduePick.pick_due_date, '2027-03-20', 'ВТБ overdue starts new cycle');
 
 // Сбер tranche_grace с траншами 25.01 / 25.02 / 25.03: трата 25.12.2026
 // попадает в декабрьский транш → 25.03.2027 (90 дней), а не 25.01.2027.

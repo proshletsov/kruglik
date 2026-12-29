@@ -1360,16 +1360,17 @@ import {
   }
 
   function floatingGraceDueClient(spendDate, card) {
-    const grace = Number(card.grace_days) || 100;
+    const grace = Math.max(1, Number(card.grace_days) || 100);
     const base = /^\d{4}-\d{2}-\d{2}$/.test(String(spendDate || ''))
       ? spendDate
       : todayStr();
     const startDay = Number(card.grace_start_day) || 0;
-    if (!startDay) return addDaysClient(base, grace);
+    // День старта входит в грейс: 60 дней с 29.12 → 26.02 (start + grace - 1).
+    if (!startDay) return addDaysClient(base, grace - 1);
     const p = parseDateOnly(base);
-    if (!p) return addDaysClient(base, grace);
+    if (!p) return addDaysClient(base, grace - 1);
     const start = dateOnly(p.y, p.m, clampClientDay(p.y, p.m, startDay));
-    return addDaysClient(start, grace);
+    return addDaysClient(start, grace - 1);
   }
 
   function updateSpendDeadlinePreview() {
@@ -9760,7 +9761,7 @@ import {
         '<div class="field"><label>Мин. сумма платежа, ₽ (опц.)</label><input name="min_payment_min" type="number" step="0.01" inputmode="decimal" placeholder="0" value="' +
         (Number(c.min_payment_min) > 0 ? esc(c.min_payment_min) : '') +
         '"></div></div>' +
-        '<div class="field"><label>Новая дата снятия (опционально)</label><input name="spend_date" type="date" value=""><div class="field-hint">Если указать — дедлайн автоматически = дата снятия + грейс (или 1-е число месяца снятия + грейс для ВТБ). При полном погашении карта переходит в «Ожидает новой траты».</div></div>' +
+        '<div class="field"><label>Новая дата снятия (опционально)</label><input name="spend_date" type="date" value=""><div class="field-hint">Если указать — дедлайн автоматически = дата снятия + (грейс − 1) дн. (день снятия входит в грейс; для ВТБ — 1-е число месяца снятия + грейс − 1 дн.). При полном погашении карта переходит в «Ожидает новой траты».</div></div>' +
         (Number(c.debt) <= 0.005
           ? '<div class="field-hint">Сейчас карта ожидает новой траты: укажите сумму долга и дату снятия.</div>'
           : '')

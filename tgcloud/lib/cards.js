@@ -159,8 +159,8 @@ function fixedCycleDueAfterStatement(statementDate, card) {
   return fixedCycleGraceDue(base, card);
 }
 
-/** Дедлайн floating_grace: от даты покупки либо от grace_start_day (например 1-го числа месяца покупки). */
-function floatingGraceDueFrom(spendDate, card) {
+/** Старая (до 29.12.2026) формула floating_grace: start + grace (без включения дня старта). */
+function legacyFloatingGraceDueFrom(spendDate, card) {
   const grace = Number(card && card.grace_days) || 100;
   const startDay = parseIntInRange(card && card.grace_start_day, 1, 31);
   const base = isValidDateOnly(spendDate) ? spendDate : mskDateString();
@@ -169,6 +169,17 @@ function floatingGraceDueFrom(spendDate, card) {
   if (!p) return addDays(base, grace);
   const start = dateOnly(p.y, p.m, clampMonthDay(p.y, p.m, startDay));
   return addDays(start, grace);
+}
+
+/**
+ * Дедлайн floating_grace: день старта (покупки или grace_start_day) входит в срок.
+ * Например, Альфа 60 дней с 29.12.2026 → 26.02.2027 (29.12 — день 1, 26.02 — день 60).
+ * ВТБ 110 дней с 1-го числа месяца → 20-е число 110-го дня включительно.
+ */
+function floatingGraceDueFrom(spendDate, card) {
+  const legacy = legacyFloatingGraceDueFrom(spendDate, card);
+  if (!isValidDateOnly(legacy)) return legacy;
+  return addDays(legacy, -1);
 }
 
 function monthlyTrancheDueDate(spendDate, card) {
@@ -626,6 +637,40 @@ function normalizeFixedCycleCard(card, today) {
 }
 
 /** Автоматически формирует новую выписку по fixed_cycle в день выписки. */
+/** Разовая миграция: старые floating_grace дедлайны (+grace) заменяются на инклюзивные (+grace-1). */
+export async function syncFloatingGraceDeadlines() {
+  const result = await mutateCards((cards) => {
+    let changed = false;
+    let migrated = 0;
+    const nextCards = cards.map((card) => {
+      if (!card || card.type !== 'floating_grace' || card.grace_inclusive === true) {
+        return card;
+      }
+      if (!isValidDateOnly(card.last_spend_date) || !isValidDateOnly(card.due_date)) {
+        return card;
+      }
+      const legacyDue = legacyFloatingGraceDueFrom(card.last_spend_date, card);
+      const newDue = floatingGraceDueFrom(card.last_spend_date, card);
+      if (!isValidDateOnly(legacyDue) || !isValidDateOnly(newDue) || card.due_date !== legacyDue) {
+        return card;
+      }
+      changed = true;
+      migrated++;
+      return {
+        ...card,
+        due_date: newDue,
+        grace_inclusive: true,
+        updated_at: new Date().toISOString(),
+      };
+    });
+    if (!changed) {
+      return { result: { cards: nextCards, changed: false, migrated: 0 } };
+    }
+    return { nextCards, result: { cards: nextCards, changed: true, migrated } };
+  });
+  return result;
+}
+
 export async function syncFixedCycleStatements(today = mskDateString()) {
   const events = [];
   const result = await mutateCards((cards) => {
@@ -1709,7 +1754,8 @@ export async function buildState() {
   const warnings = Array.isArray(seeded.warnings) ? seeded.warnings.slice() : [];
   const owners = await loadOwners();
   const today = mskDateString();
-  const synced = await syncFixedCycleStatements(today);
+  const syncedFixed = await syncFixedCycleStatements(today);
+  const syncedFloating = await syncFloatingGraceDeadlines();
   const {
     settings,
     savings_history: savingsHistory,
@@ -1724,7 +1770,12 @@ export async function buildState() {
   const savingsSettings = primarySavings
     ? { ...settings, savings_override: round2(primarySavings.balance) }
     : settings;
-  const cards = synced && Array.isArray(synced.cards) ? synced.cards : seeded.cards;
+  const cards =
+    syncedFloating && Array.isArray(syncedFloating.cards)
+      ? syncedFloating.cards
+      : syncedFixed && Array.isArray(syncedFixed.cards)
+        ? syncedFixed.cards
+        : seeded.cards;
   const history = await getRecentHistory(60);
   const recentTransactions = await getRecentTransactions(today);
   const transactionMonths = await getTransactionMonths();
@@ -2230,6 +2281,7 @@ export async function saveCard(rawInput) {
       Object.assign(base, {
         grace_days: graceDays,
         grace_start_day: graceStartDay,
+        grace_inclusive: true,
         due_date: due,
         last_spend_date: spendDate,
         min_payment_day: minPaymentDay,
@@ -3392,6 +3444,7 @@ export function applySpendingToCards(cards, rawInput, today = mskDateString()) {
       const storedDue = isValidDateOnly(card.due_date) ? card.due_date : null;
       const hasActiveCycle = debtNow > 0.005 && Boolean(storedDue) && storedDue >= today;
       next.debt = round2(debtNow + amt);
+      next.grace_inclusive = true;
       if (!hasActiveCycle || recalcDue) {
         next.last_spend_date = spendDate;
         next.due_date = floatingGraceDueFrom(spendDate, card);
@@ -3681,6 +3734,7 @@ export async function quickEditCard(rawInput) {
         if (date) next.due_date = date;
       } else if (card.type === 'floating_grace') {
         next.due_date = next.debt > 0.005 ? date : null;
+        next.grace_inclusive = true;
       } else if (card.type === 'kubyshka') {
         next.due_date = date;
       } else if (isTrancheType(card.type)) {
