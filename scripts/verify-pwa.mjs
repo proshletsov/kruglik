@@ -218,20 +218,20 @@ check('Иконки PNG (размеры и apple-touch-icon)', () => {
   return '180/192/512/512 OK';
 });
 
-check('Версия релиза 2.5.5 согласована', () => {
+check('Версия релиза 2.5.6 согласована', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert(pkg.version === '2.5.5', 'package.json version должна быть 2.5.5');
+  assert(pkg.version === '2.5.6', 'package.json version должна быть 2.5.6');
   const lock = JSON.parse(read('package-lock.json'));
-  assert(lock.version === '2.5.5' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.5', 'package-lock.json version должна быть 2.5.5');
+  assert(lock.version === '2.5.6' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.6', 'package-lock.json version должна быть 2.5.6');
   const manifest = read('android/AndroidManifest.xml');
-  assert(manifest.includes('android:versionCode="20505"') && manifest.includes('android:versionName="2.5.5"'), 'AndroidManifest.xml не обновлён до 2.5.5/20505');
+  assert(manifest.includes('android:versionCode="20506"') && manifest.includes('android:versionName="2.5.6"'), 'AndroidManifest.xml не обновлён до 2.5.6/20506');
   const constants = read('webapp/src/constants.js');
-  assert(constants.includes("APP_VERSION = '2.5.5'"), 'constants.js: APP_VERSION должен быть 2.5.5');
+  assert(constants.includes("APP_VERSION = '2.5.6'"), 'constants.js: APP_VERSION должен быть 2.5.6');
   const main = read('webapp/src/main.js');
   assert(main.includes('APP_VERSION') && main.includes('Круглик'), 'main.js: экран «О приложении» должен использовать APP_VERSION');
   const entry = read('standalone/local-backend-entry.js');
-  assert(entry.includes("version: '2.5.5'"), 'local-backend-entry.js: version должен быть 2.5.5');
-  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.5 / 20505';
+  assert(entry.includes("version: '2.5.6'"), 'local-backend-entry.js: version должен быть 2.5.6');
+  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.6 / 20506';
 });
 
 check('Операции: три кнопки быстрого действия «Расход / Доход / Перевод»', () => {
@@ -1075,6 +1075,29 @@ check('Smart Card Picker, тарифы, комиссии и неустойка',
     assert(css.includes(marker), `style.css: нет стиля пикера/грейса ${marker}`);
   }
   return 'tariffs.js, picker.js, cards.js, notify.js, main.js и style.css — тарифы, комиссии, проценты без грейса и неустойка на месте';
+});
+
+check('WebView 83: .app не зависит от CSS inset shorthand', () => {
+  const css = read('webapp/style.css');
+  const match = /\.app\s*\{[^}]*\}/.exec(css);
+  assert(match, 'style.css: не найден блок .app');
+  const block = match[0];
+  for (const marker of [
+    'position: fixed;',
+    'top: 0;',
+    'right: 0;',
+    'bottom: 0;',
+    'left: 0;',
+  ]) {
+    assert(block.includes(marker), `style.css: в .app нет ${marker}`);
+  }
+  assert(!/\binset\s*:/.test(css), 'style.css: остался inset shorthand (ломает WebView < 87)');
+  const buildApp = read('scripts/build-app.mjs');
+  assert(
+    buildApp.includes("target: ['chrome83']") || buildApp.includes('target: ["chrome83"]'),
+    'build-app.mjs: CSS-минификатор должен иметь target chrome83, иначе inset вернётся',
+  );
+  return '.app использует top/right/bottom/left, CSS-минификатор ориентирован на Chrome 83';
 });
 
 check('Модульность UI и дедупликация хелперов', () => {

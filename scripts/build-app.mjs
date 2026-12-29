@@ -66,6 +66,8 @@ async function buildCss(dest) {
     entryPoints: [cssEntry],
     minify: true,
     charset: 'utf8',
+    // Не сворачивать top/right/bottom/left в inset shorthand: его нет в WebView 83 (Android 11).
+    target: ['chrome83'],
     outfile: dest,
   });
 }

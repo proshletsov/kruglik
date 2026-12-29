@@ -131,8 +131,8 @@ try {
     'Telegram-скрипт должен грузиться асинхронно и только при Telegram-контексте',
   );
   const appJs = readAppSrc();
-  ok(appJs.includes("APP_VERSION = '2.5.5'"), 'constants.js: версия приложения 2.5.5');
-  ok(read(outA, appFile).includes('2.5.5'), 'dist-pwa app.js содержит версию 2.5.5');
+  ok(appJs.includes("APP_VERSION = '2.5.6'"), 'constants.js: версия приложения 2.5.6');
+  ok(read(outA, appFile).includes('2.5.6'), 'dist-pwa app.js содержит версию 2.5.6');
   ok(appJs.includes("APP_MODE = 'local'") && appJs.includes('ensureLocalBackend'), 'app.js не умеет включать локальный режим PWA (lazy backend)');
   ok(appJs.includes('CARDMINDER_PWA') && appJs.includes('CARDMINDER_BACKEND_URL'), 'app.js не определяет PWA-режим/URL backend');
   ok(appJs.includes('is-tg-miniapp') && appJs.includes('applyTelegramMiniAppUi') && appJs.includes('BackButton'), 'app.js: нет Telegram Mini App окружения');
@@ -582,7 +582,7 @@ try {
 
   /* 6. Offline-бандл: ядро на месте, секретов и реальных данных нет */
   const bundle = read(outA, backendFile);
-  ok(bundle.includes('2.5.5'), 'backend-бандл содержит версию 2.5.5');
+  ok(bundle.includes('2.5.6'), 'backend-бандл содержит версию 2.5.6');
   ok(bundle.includes('CardMinderBackend'), 'backend-бандл не регистрирует CardMinderBackend');
   ok(bundle.includes('buildNotificationSchedule'), 'в бандле нет buildNotificationSchedule');
   ok(bundle.includes('cardminder-pwa') && bundle.includes('indexedDB'), 'в бандле нет браузерного IndexedDB-хранилища');
@@ -686,6 +686,22 @@ try {
   );
   ok(appJs.includes('applyStandaloneViewportHeight') && !appJs.includes('target * (iw / sw)'), 'app.js: масштабирование высоты не убрано');
   const css = read(ROOT, 'webapp/style.css');
+  const appBlockMatch = /\.app\s*\{[^}]*\}/.exec(css);
+  const appBlockCss = appBlockMatch ? appBlockMatch[0] : '';
+  ok(
+    appBlockCss.includes('position: fixed;') &&
+      appBlockCss.includes('top: 0;') &&
+      appBlockCss.includes('right: 0;') &&
+      appBlockCss.includes('bottom: 0;') &&
+      appBlockCss.includes('left: 0;') &&
+      !/\binset\s*:/.test(css),
+    'style.css: .app должен использовать top/right/bottom/left без inset (WebView 83)',
+  );
+  const builtCss = read(outA, styleFile);
+  ok(
+    !/\binset\s*:/.test(builtCss),
+    'собранный style.<hash>.css не должен сворачивать .app в inset (WebView 83)',
+  );
   ok(
     css.includes('safe-area-inset-top') &&
       css.includes('safe-area-inset-bottom') &&

@@ -1,6 +1,6 @@
 {
   "name": "kruglik",
-  "version": "2.5.5",
+  "version": "2.5.6",
   "private": true,
   "type": "module",
   "description": "Круглик — кредитные карты, «кредитная карусель», счета, операции, подписки и QR-чеки (Telegram Mini App + офлайн PWA + Android APK)",
