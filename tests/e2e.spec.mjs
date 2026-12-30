@@ -2139,6 +2139,8 @@ test('Профит от карусели: настройка ставки в «�
     const cancel = document.querySelector('.savings-modal-actions [data-modal-action="close"]');
     const save = document.querySelector('.savings-modal-actions [data-modal-action="save-savings-rate-modal"]');
     const breakdown = document.querySelector('.carousel-profit-breakdown');
+    const modalEl = document.querySelector('#modal-root .modal');
+    const previewEl = document.querySelector('#savings-modal-preview');
     const style = breakdown ? getComputedStyle(breakdown) : null;
     return {
       vh: window.innerHeight,
@@ -2147,6 +2149,11 @@ test('Профит от карусели: настройка ставки в «�
       cancel: rect(cancel),
       save: rect(save),
       breakdownOverflow: style ? style.overflowY : '',
+      modalWidth: modalEl.clientWidth,
+      modalScrollWidth: modalEl.scrollWidth,
+      previewWidth: previewEl.clientWidth,
+      previewScrollWidth: previewEl.scrollWidth,
+      modalHeight: modalEl.getBoundingClientRect().height,
     };
   });
   expect(modalGeometry.input).toBeTruthy();
@@ -2160,6 +2167,12 @@ test('Профит от карусели: настройка ставки в «�
   expect(modalGeometry.cancel.right).toBeLessThanOrEqual(modalGeometry.vw);
   expect(modalGeometry.save.left).toBeGreaterThanOrEqual(0);
   expect(modalGeometry.breakdownOverflow).toBe('auto');
+  expect(modalGeometry.modalScrollWidth).toBeLessThanOrEqual(modalGeometry.modalWidth);
+  expect(modalGeometry.previewScrollWidth).toBeLessThanOrEqual(modalGeometry.previewWidth);
+  expect(modalGeometry.modalHeight).toBeLessThanOrEqual(modalGeometry.vh - 100);
+  await expect(modal.locator('.savings-formula-details summary')).toHaveText('Как считается');
+  await expect(modal.locator('.savings-formula-details')).toContainText('До дедлайна');
+  await modal.locator('.savings-breakdown-details summary').click();
   const breakdownText = await page.locator('.carousel-profit-breakdown').innerText();
   expect(breakdownText).not.toContain('₽ ₽');
   await page.keyboard.press('Escape');
@@ -2320,6 +2333,8 @@ test('Профит от карусели: компактная карточка 
     const modal = page.locator('#modal-root .modal');
     await expect(modal).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(260);
+    await modal.locator('.savings-breakdown-details summary').click();
+    await expect(modal.locator('.carousel-profit-breakdown')).toBeVisible();
     const geom = await page.evaluate(function () {
       function rect(sel) {
         const el = document.querySelector(sel);

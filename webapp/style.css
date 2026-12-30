@@ -6994,3 +6994,187 @@ a:focus-visible {
   height: 32px;
   display: block;
 }
+
+/* ---------- Модалки: системная защита от горизонтального переполнения ---------- */
+
+.modal,
+.modal *,
+.modal *::before,
+.modal *::after {
+  box-sizing: border-box;
+}
+
+.modal-body,
+.modal-form,
+.modal-form-body,
+.modal .section-card,
+.modal .modal-info,
+.modal .savings-results,
+.modal .carousel-profit-breakdown,
+.modal .carousel-profit-breakdown-row,
+.modal .savings-row,
+.modal .field,
+.modal .field-row,
+.modal .receipt-paste-row,
+.modal .picker-card,
+.modal .subscription-trial-box {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.modal-body,
+.modal-form,
+.modal-form-body {
+  overflow-x: hidden;
+}
+
+.modal .field-hint,
+.modal .section-subtitle,
+.modal .modal-info,
+.modal .rule-item,
+.modal .savings-formula,
+.modal .savings-row > span,
+.modal .savings-row > b,
+.modal .carousel-profit-note,
+.modal .carousel-profit-excluded,
+.modal .carousel-profit-breakdown-row span,
+.modal .receipt-item-name,
+.modal .receipt-info-row span,
+.modal .picker-ineligible-reason {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.savings-results {
+  overflow-x: hidden;
+}
+
+.savings-row {
+  align-items: flex-start;
+}
+
+.savings-row > span {
+  min-width: 0;
+}
+
+.savings-row b {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: right;
+}
+
+.savings-row b .nowrap {
+  white-space: nowrap;
+}
+
+.modal-savings .carousel-profit-note {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.modal.modal-savings {
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.modal-savings > .savings-modal-head {
+  gap: 8px;
+}
+
+.modal-savings .savings-results {
+  gap: 6px;
+  padding: 10px;
+}
+
+.modal-savings .savings-row {
+  gap: 8px;
+}
+
+.modal-savings .carousel-profit-breakdown {
+  max-height: min(24vh, 168px);
+}
+
+.modal-savings > .savings-modal-body {
+  overflow-x: hidden;
+}
+
+.savings-formula-details,
+.savings-breakdown-details {
+  min-width: 0;
+  max-width: 100%;
+  border-top: 1px dashed var(--border);
+  padding-top: 4px;
+}
+
+.savings-formula-details > summary,
+.savings-breakdown-details > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.savings-formula-details > summary::-webkit-details-marker,
+.savings-breakdown-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.savings-formula-details > summary::before,
+.savings-breakdown-details > summary::before {
+  content: '+';
+  display: inline-block;
+  width: 16px;
+  color: var(--hint);
+  font-family: var(--font-mono);
+}
+
+.savings-formula-details[open] > summary::before,
+.savings-breakdown-details[open] > summary::before {
+  content: '−';
+}
+
+.savings-formula-details .savings-formula {
+  padding: 0 2px 4px 18px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.savings-breakdown-details .carousel-profit-breakdown {
+  margin-top: 0;
+  padding-right: 2px;
+  max-height: min(30vh, 220px);
+  overflow-y: auto;
+}
+
+.modal .subscription-template-main,
+.modal .subscription-template-main b,
+.modal .subscription-template-category {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.modal .subscription-template-item > * {
+  min-width: 0;
+}
+
+.modal .subscription-template-price {
+  max-width: 52%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+}

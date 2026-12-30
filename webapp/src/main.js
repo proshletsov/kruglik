@@ -9519,27 +9519,29 @@ import {
     const excluded = profit && Array.isArray(profit.excluded) ? profit.excluded : [];
     let html = '';
     if (breakdown.length) {
+      const rows = breakdown
+        .map(function (item) {
+          const days = Number(item.days_left);
+          const safeDays = Number.isFinite(days) ? Math.max(0, days) : 0;
+          return (
+            '<div class="carousel-profit-breakdown-row"><span>' +
+            esc(item.name || 'Карта') +
+            ' · база ' +
+            moneyHtml(Number(item.base_debt != null ? item.base_debt : item.debt) || 0) +
+            ' · ' +
+            nowrapHtml(safeDays + ' дн.') +
+            '</span><b>' +
+            nowrapHtml('+' + fmtMoney(Math.round(Number(item.until_due_profit) || 0))) +
+            '</b></div>'
+          );
+        })
+        .join('');
       html +=
-        '<div class="carousel-profit-breakdown-title">Разбивка по картам</div>' +
-        '<div class="carousel-profit-breakdown">' +
-        breakdown
-          .map(function (item) {
-            const days = Number(item.days_left);
-            const safeDays = Number.isFinite(days) ? Math.max(0, days) : 0;
-            return (
-              '<div class="carousel-profit-breakdown-row"><span>' +
-              esc(item.name || 'Карта') +
-              ' · база ' +
-              moneyHtml(Number(item.base_debt != null ? item.base_debt : item.debt) || 0) +
-              ' · ' +
-              nowrapHtml(safeDays + ' дн.') +
-              '</span><b>' +
-              nowrapHtml('+' + fmtMoney(Math.round(Number(item.until_due_profit) || 0))) +
-              '</b></div>'
-            );
-          })
-          .join('') +
-        '</div>';
+        '<details class="savings-breakdown-details"><summary>Разбивка по картам · ' +
+        breakdown.length +
+        '</summary><div class="carousel-profit-breakdown">' +
+        rows +
+        '</div></details>';
     }
     if (excluded.length) {
       const reasonLabel = function (reason) {
@@ -9670,18 +9672,17 @@ import {
     box.innerHTML =
       '<div class="savings-row main"><span>Профит от карусели</span><b id="savings-modal-monthly">' +
       nowrapHtml((zero ? '' : '≈') + fmtMoney(monthly) + '/мес') +
-      ' <span class="carousel-profit-caption">(при сохранении текущей суммы на НС весь месяц)</span></b></div>' +
+      '</b></div>' +
       '<div class="field-hint" id="savings-modal-balance-source">' +
       esc(source.label) +
       (source.hasExplicit ? ' · ' + moneyHtml(calc.amount) : '') +
-      '</div>' +
+      ' · при сохранении суммы на НС весь месяц</div>' +
       '<div class="savings-row"><span>В грейсе</span><b>' +
       moneyHtml(totalDebt) +
       '</b></div>' +
       '<div class="savings-row"><span>До дат погашения набежит</span><b>' +
       nowrapHtml('≈' + fmtMoney(untilDue)) +
       '</b></div>' +
-      '<div class="savings-formula">Как считается: до дедлайна = база в грейсе × (ставка НС / 100 / 365) × дни; в месяц = сумма НС × (ставка НС / 100 / 12).</div>' +
       carouselBreakdownHtml(profit) +
       (limited
         ? '<div class="carousel-profit-note">На НС ' +
@@ -9694,7 +9695,10 @@ import {
           percentHtml(rate) +
           ' годовых · сумма НС ' +
           moneyHtml(calc.amount) +
-          '.</div>');
+          '.</div>') +
+      '<details class="savings-formula-details"><summary>Как считается</summary>' +
+      '<div class="savings-formula">До дедлайна = база в грейсе × (ставка НС / 100 / 365) × дни; в месяц = сумма НС × (ставка НС / 100 / 12). Профит в месяц показан при сохранении текущей суммы на НС весь месяц.</div>' +
+      '</details>';
   }
 
   function openSavingsRateModal() {
@@ -9710,7 +9714,7 @@ import {
       '<div class="modal-header"><div class="modal-title">' + icon('info') + ' Ставка НС</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="savings-modal-head">' +
-      '<div class="field-hint">Ставка влияет на доход по НС и «Профит от карусели». Дробные значения можно вводить через точку или запятую.</div>' +
+      '<div class="field-hint">Влияет на доход по НС и «Профит от карусели». Дробные значения — через точку или запятую.</div>' +
       '<div class="field"><label for="savings-modal-rate">Ставка НС, % годовых</label>' +
       '<input id="savings-modal-rate" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="например, 16,5" value="' +
       esc(currentRate) +
