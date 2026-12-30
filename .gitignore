@@ -50,3 +50,6 @@ promo/
 
 # Локальные инструменты агента
 .agents/
+opencode.json
+.serena/
+.playwright-mcp/
