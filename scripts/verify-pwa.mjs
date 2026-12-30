@@ -43,6 +43,7 @@ function readAppSrc() {
     'webapp/src/payment-preview.js',
     'webapp/src/yandex-sync.js',
     'webapp/src/receipts-ui.js',
+    'webapp/src/handlers.js',
     'webapp/src/debug.js',
     'webapp/src/telegram.js',
     'webapp/src/reminders.js',
@@ -77,6 +78,7 @@ const PUBLIC_FILES = [
   'webapp/src/payment-preview.js',
   'webapp/src/yandex-sync.js',
   'webapp/src/receipts-ui.js',
+  'webapp/src/handlers.js',
   'webapp/src/debug.js',
   'webapp/src/telegram.js',
   'webapp/src/reminders.js',
@@ -1185,6 +1187,12 @@ check('Модульность UI и дедупликация хелперов', 
     receiptsUi.includes('export function createReceiptsUiController') &&
       main.includes("from './receipts-ui.js'"),
     'receipts-ui.js не выделен из main.js через createReceiptsUiController',
+  );
+  const handlers = read('webapp/src/handlers.js');
+  assert(
+    handlers.includes('export function createEventHandlersController') &&
+      main.includes("from './handlers.js'"),
+    'handlers.js не выделен из main.js через createEventHandlersController',
   );
   const apkBuild = read('scripts/build-apk.sh');
   assert(apkBuild.includes('CARDMINDER_BACKEND_URL') && apkBuild.includes('style.min.css'), 'build-apk не lazy-загружает backend/не берёт минифицированный CSS');
