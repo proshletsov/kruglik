@@ -103,6 +103,12 @@ try {
   ok(html.includes(`window.CARDMINDER_BACKEND_URL = "./${backendFile}"`), 'не передан URL offline-бэкенда (lazy-загрузка)');
   ok(html.includes(`src="./${pwaRegisterFile}"`), 'не подключена регистрация SW');
   ok(html.includes(`src="./${appFile}"`) && html.includes(`href="./${styleFile}"`), 'скрипт/стиль не подключены с хешем');
+  ok(html.includes(`src="./${appFile}" defer></script>`), 'app-скрипт должен подключаться с defer');
+  ok(html.includes(`src="./${pwaRegisterFile}" defer></script>`), 'pwa-register должен подключаться с defer');
+  ok(
+    !/<script[^>]+src="[^"]*backend\.[0-9a-f]{10}\.js/.test(html),
+    'backend.bundle.js не должен подключаться тегом script в HTML',
+  );
   ok(!html.includes('standalone-config') && !html.includes('CARDMINDER_STANDALONE'), 'в index.html остался standalone-config/сервер');
   ok(!fs.existsSync(path.join(outA, 'oauth-google.html')), 'в dist-pwa не должно быть удалённой oauth-google.html');
   ok(!html.includes('CARDMINDER_GOOGLE_CLIENT_ID'), 'в index.html остался Google Client ID');
@@ -135,6 +141,8 @@ try {
   const appJs = readAppSrc();
   ok(appJs.includes("APP_VERSION = '2.6.1'"), 'constants.js: версия приложения 2.6.1');
   ok(read(outA, appFile).includes('2.6.1'), 'dist-pwa app.js содержит версию 2.6.1');
+  eq(read(outA, appFile), read(ROOT, 'webapp/app.js'), 'dist-pwa app.js должен совпадать с esbuild-минифицированным webapp/app.js');
+  eq(read(outA, styleFile), read(ROOT, 'webapp/style.min.css'), 'dist-pwa style должен совпадать с esbuild-минифицированным webapp/style.min.css');
   ok(appJs.includes("APP_MODE = 'local'") && appJs.includes('ensureLocalBackend'), 'app.js не умеет включать локальный режим PWA (lazy backend)');
   ok(appJs.includes('CARDMINDER_PWA') && appJs.includes('CARDMINDER_BACKEND_URL'), 'app.js не определяет PWA-режим/URL backend');
   ok(appJs.includes('is-tg-miniapp') && appJs.includes('applyTelegramMiniAppUi') && appJs.includes('BackButton'), 'app.js: нет Telegram Mini App окружения');

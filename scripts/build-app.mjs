@@ -30,8 +30,8 @@ const cssOut = path.join(outRoot, 'style.min.css');
 const qrEntry = path.join(ROOT, 'webapp', 'src', 'qr-decoder.js');
 const qrOut = path.join(outRoot, 'qr-decoder.js');
 
-async function buildJs(dest) {
-  await build({
+export async function buildJs(dest) {
+  const result = await build({
     entryPoints: [jsEntry],
     bundle: true,
     format: 'iife',
@@ -40,14 +40,17 @@ async function buildJs(dest) {
     charset: 'utf8',
     minify: true,
     banner: { js: '"use strict";' },
-    outfile: dest,
     legalComments: 'none',
     treeShaking: true,
+    write: false,
   });
+  const contents = result.outputFiles[0].contents;
+  if (dest) fs.writeFileSync(dest, contents);
+  return contents;
 }
 
-async function buildQr(dest) {
-  await build({
+export async function buildQr(dest) {
+  const result = await build({
     entryPoints: [qrEntry],
     bundle: true,
     format: 'iife',
@@ -55,21 +58,27 @@ async function buildQr(dest) {
     target: ['es2020'],
     charset: 'utf8',
     minify: true,
-    outfile: dest,
     legalComments: 'none',
     treeShaking: true,
+    write: false,
   });
+  const contents = result.outputFiles[0].contents;
+  if (dest) fs.writeFileSync(dest, contents);
+  return contents;
 }
 
-async function buildCss(dest) {
-  await build({
+export async function buildCss(dest) {
+  const result = await build({
     entryPoints: [cssEntry],
     minify: true,
     charset: 'utf8',
     // Не сворачивать top/right/bottom/left в inset shorthand: его нет в WebView 83 (Android 11).
     target: ['chrome83'],
-    outfile: dest,
+    write: false,
   });
+  const contents = result.outputFiles[0].contents;
+  if (dest) fs.writeFileSync(dest, contents);
+  return contents;
 }
 
 function sameContent(a, b) {
@@ -77,6 +86,7 @@ function sameContent(a, b) {
   return fs.readFileSync(a, 'utf8') === fs.readFileSync(b, 'utf8');
 }
 
+async function main() {
 if (checkOnly) {
   const tmpDir = '/tmp/opencode';
   const tmpJs = path.join(tmpDir, 'cardminder-app-check-' + process.pid + '.js');
@@ -116,3 +126,9 @@ if (checkOnly) {
   console.log(`CSS minify: ${path.relative(ROOT, cssOut)} (${cssKb} KB)`);
   console.log(`QR fallback: ${path.relative(ROOT, qrOut)} (${qrKb} KB, lazy)`);
 }
+}
+
+const isMain =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) await main();

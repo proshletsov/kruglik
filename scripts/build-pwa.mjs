@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { finalizeHtmlCsp } from './csp-finalize.mjs';
+import { buildCss, buildJs } from './build-app.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -49,6 +50,13 @@ function copyHashed(srcRel, baseName, ext) {
   return name;
 }
 
+async function buildHashed(builder, baseName, ext) {
+  const buf = Buffer.from(await builder());
+  const name = `${baseName}.${shortHash(buf)}${ext}`;
+  fs.writeFileSync(path.join(outDir, name), buf);
+  return name;
+}
+
 function buildBackendBundle() {
   const tmpOut = path.join(outDir, 'backend.bundle.tmp.js');
   const res = spawnSync(
@@ -64,10 +72,6 @@ function buildBackendBundle() {
   const name = `backend.${shortHash(buf)}.js`;
   fs.writeFileSync(path.join(outDir, name), buf);
   return name;
-}
-
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function transformIndexHtml(html, assets) {
@@ -117,7 +121,11 @@ function transformIndexHtml(html, assets) {
   // Все локальные ссылки/скрипты — явно относительные ./ для подпапки Pages.
   // Имена ассетов хешированы, чтобы старый SW/HTTP-кэш не мог отдать прежнюю версию.
   out = out.replace(/href="style\.css"/g, `href="./${assets.style}"`);
-  out = out.replace(/src="app\.js"/g, `src="./${assets.app}"`);
+  const appTag = `<script src="./${assets.app}" defer></script>`;
+  out = out.replace(
+    /<script src="app\.js"(?:\s+defer)?><\/script>/g,
+    appTag,
+  );
 
   // PWA meta/иконки/manifest.
   if (!out.includes('manifest.webmanifest')) {
@@ -135,20 +143,21 @@ function transformIndexHtml(html, assets) {
   }
 
   // Офлайн-бэкенд подключается лениво из app.js по URL (не блокирует старт).
-  // Регистрация SW — синхронно (маленький скрипт).
+  // Регистрация SW и app подключаются с defer, не блокируя парсинг HTML.
   if (!out.includes('CARDMINDER_BACKEND_URL')) {
-    const re = new RegExp(`(<script src="\\./${escapeRegExp(assets.app)}"></script>)`);
     const qrScript = assets.qr
       ? `<script>window.CARDMINDER_QR_DECODER_URL = "./${assets.qr}";</script>\n    `
       : '';
     out = out.replace(
-      re,
-      `<script>window.CARDMINDER_BACKEND_URL = "./${assets.backend}";</script>\n    ${qrScript}<script src="./${assets.pwaRegister}"></script>\n    $1`,
+      appTag,
+      `<script>window.CARDMINDER_BACKEND_URL = "./${assets.backend}";</script>\n    ${qrScript}<script src="./${assets.pwaRegister}" defer></script>\n    ${appTag}`,
     );
   }
   if (!out.includes(assets.pwaRegister)) {
-    const re = new RegExp(`(<script src="\\./${escapeRegExp(assets.app)}"></script>)`);
-    out = out.replace(re, `<script src="./${assets.pwaRegister}"></script>\n    $1`);
+    out = out.replace(
+      appTag,
+      `<script src="./${assets.pwaRegister}" defer></script>\n    ${appTag}`,
+    );
   }
   return out;
 }
@@ -177,8 +186,8 @@ copyFile('webapp/icons/icon-192.png', 'icons/icon-192.png');
 copyFile('webapp/icons/icon-512.png', 'icons/icon-512.png');
 copyFile('webapp/icons/icon-maskable-512.png', 'icons/icon-maskable-512.png');
 const assets = {
-  style: copyHashed('webapp/style.min.css', 'style', '.css'),
-  app: copyHashed('webapp/app.js', 'app', '.js'),
+  style: await buildHashed(buildCss, 'style', '.css'),
+  app: await buildHashed(buildJs, 'app', '.js'),
   pwaRegister: copyHashed('webapp/pwa-register.js', 'pwa-register', '.js'),
   qr: copyHashed('webapp/qr-decoder.js', 'qr-decoder', '.js'),
   backend: '',

@@ -1134,6 +1134,18 @@ check('Модульность UI и дедупликация хелперов', 
   assert(debug.includes('debugEnabled') && debug.includes('debugLog'), 'debug.js: нет debugEnabled/debugLog');
   const pwaBuild = read('scripts/build-pwa.mjs');
   assert(pwaBuild.includes('CARDMINDER_BACKEND_URL'), 'build-pwa не передаёт URL backend для lazy-загрузки');
+  assert(
+    pwaBuild.includes("from './build-app.mjs'") &&
+      pwaBuild.includes('buildCss') &&
+      pwaBuild.includes('buildJs'),
+    'build-pwa не минифицирует app/style через esbuild в процессе сборки',
+  );
+  assert(
+    !pwaBuild.includes("copyHashed('webapp/app.js'") &&
+      !pwaBuild.includes("copyHashed('webapp/style.min.css'"),
+    'build-pwa всё ещё копирует предсобранные app.js/style.min.css',
+  );
+  assert(pwaBuild.includes('defer'), 'build-pwa не подключает app/регистрацию SW с defer');
   const apkBuild = read('scripts/build-apk.sh');
   assert(apkBuild.includes('CARDMINDER_BACKEND_URL') && apkBuild.includes('style.min.css'), 'build-apk не lazy-загружает backend/не берёт минифицированный CSS');
   return 'src-модули, esbuild-бандл+minify, единые хелперы ядра, debug-флаг, lazy-backend';
