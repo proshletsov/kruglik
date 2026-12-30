@@ -114,7 +114,7 @@ const telegramBridge = {
 };
 
 const backend = {
-  version: '2.5.7',
+  version: '2.6.0',
   invoke,
   buildNotificationSchedule,
   vault,

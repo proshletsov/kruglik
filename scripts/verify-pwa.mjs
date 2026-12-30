@@ -218,20 +218,20 @@ check('Иконки PNG (размеры и apple-touch-icon)', () => {
   return '180/192/512/512 OK';
 });
 
-check('Версия релиза 2.5.7 согласована', () => {
+check('Версия релиза 2.6.0 согласована', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert(pkg.version === '2.5.7', 'package.json version должна быть 2.5.7');
+  assert(pkg.version === '2.6.0', 'package.json version должна быть 2.6.0');
   const lock = JSON.parse(read('package-lock.json'));
-  assert(lock.version === '2.5.7' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.5.7', 'package-lock.json version должна быть 2.5.7');
+  assert(lock.version === '2.6.0' && lock.packages && lock.packages[''] && lock.packages[''].version === '2.6.0', 'package-lock.json version должна быть 2.6.0');
   const manifest = read('android/AndroidManifest.xml');
-  assert(manifest.includes('android:versionCode="20507"') && manifest.includes('android:versionName="2.5.7"'), 'AndroidManifest.xml не обновлён до 2.5.7/20507');
+  assert(manifest.includes('android:versionCode="20600"') && manifest.includes('android:versionName="2.6.0"'), 'AndroidManifest.xml не обновлён до 2.6.0/20600');
   const constants = read('webapp/src/constants.js');
-  assert(constants.includes("APP_VERSION = '2.5.7'"), 'constants.js: APP_VERSION должен быть 2.5.7');
+  assert(constants.includes("APP_VERSION = '2.6.0'"), 'constants.js: APP_VERSION должен быть 2.6.0');
   const main = read('webapp/src/main.js');
   assert(main.includes('APP_VERSION') && main.includes('Круглик'), 'main.js: экран «О приложении» должен использовать APP_VERSION');
   const entry = read('standalone/local-backend-entry.js');
-  assert(entry.includes("version: '2.5.7'"), 'local-backend-entry.js: version должен быть 2.5.7');
-  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.5.7 / 20507';
+  assert(entry.includes("version: '2.6.0'"), 'local-backend-entry.js: version должен быть 2.6.0');
+  return 'package.json, package-lock.json, AndroidManifest.xml, constants.js, main.js и local-backend-entry.js — 2.6.0 / 20600';
 });
 
 check('Операции: три кнопки быстрого действия «Расход / Доход / Перевод»', () => {

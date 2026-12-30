@@ -2,7 +2,7 @@
 // Запуск:
 //   node scripts/release-screenshots.mjs [--scene=sync|subscriptions|quick-actions|cards|analytics]
 //        [--out=notes/release-preview/collage.png] [--frames-dir=notes/release-preview/frames]
-//        [--version=2.5.7] [--title="Круглик v2.5.7"]
+//        [--version=2.6.0] [--title="Круглик v2.6.0"]
 //
 // Скрипт поднимает локальный сервер dist-pwa, открывает приложение в Playwright
 // с deviceScaleFactor: 2, принудительно включает тёмную тему, загружает только
@@ -32,7 +32,7 @@ function argValue(name) {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const version = argValue('version') || pkg.version || '2.5.7';
+const version = argValue('version') || pkg.version || '2.6.0';
 const title = argValue('title') || `Круглик v${version}`;
 const scene = String(argValue('scene') || 'sync').trim().toLowerCase();
 const outPath = path.resolve(ROOT, argValue('out') || 'notes/release-preview/collage.png');
