@@ -2,8 +2,8 @@
 // Использует существующую MTProto-сессию userbot из notes/.tg-test-session/.env.
 //
 // Запуск:
-//   node scripts/publish-release.mjs --version=2.6.0 \
-//     --text-file=notes/release-preview/post-v2.6.0.txt \
+//   node scripts/publish-release.mjs --version=2.6.1 \
+//     --text-file=notes/release-preview/post-v2.6.1.txt \
 //     --media=notes/release-preview/collage.png \
 //     [--dry-run | --publish] [--target=@kruglik_app]
 //

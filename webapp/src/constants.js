@@ -1,7 +1,7 @@
 // Карточные шаблоны, категории владельцев и константы Круглик.
 // Чистые данные без состояния — импортируются UI-ядром (src/main.js).
 
-export const APP_VERSION = '2.6.0';
+export const APP_VERSION = '2.6.1';
 
 export const YANDEX_OAUTH_CLIENT_ID_DEFAULT = 'fc908c9a6cb54b8bb14514c71d6025a4';
 export const YANDEX_OAUTH_REDIRECT_FALLBACK = 'https://proshletsov.github.io/kruglik/';
