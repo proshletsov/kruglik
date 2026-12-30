@@ -54,6 +54,7 @@ function readAppSrc() {
     'webapp/src/receipts-ui.js',
     'webapp/src/handlers.js',
     'webapp/src/vault-ui.js',
+    'webapp/src/render-cards.js',
     'webapp/src/debug.js',
     'webapp/src/telegram.js',
     'webapp/src/reminders.js',
