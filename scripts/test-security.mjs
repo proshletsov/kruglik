@@ -790,7 +790,7 @@ try {
     !format.escapeHtml(xssTx.transaction.note).includes('<img'),
     'заметка экранируется перед HTML-выводом',
   );
-  const mainSrc = read('webapp/src/main.js');
+  const mainSrc = read('webapp/src/main.js') + '\n' + read('webapp/src/receipts-ui.js');
   for (const marker of [
     'esc(r.merchant)',
     'esc(title)',

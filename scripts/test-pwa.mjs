@@ -51,6 +51,7 @@ function readAppSrc() {
     'webapp/src/apk-update.js',
     'webapp/src/payment-preview.js',
     'webapp/src/yandex-sync.js',
+    'webapp/src/receipts-ui.js',
     'webapp/src/debug.js',
     'webapp/src/telegram.js',
     'webapp/src/reminders.js',
