@@ -44,6 +44,7 @@ function readAppSrc() {
     'webapp/src/yandex-sync.js',
     'webapp/src/receipts-ui.js',
     'webapp/src/handlers.js',
+    'webapp/src/vault-ui.js',
     'webapp/src/debug.js',
     'webapp/src/telegram.js',
     'webapp/src/reminders.js',
@@ -79,6 +80,7 @@ const PUBLIC_FILES = [
   'webapp/src/yandex-sync.js',
   'webapp/src/receipts-ui.js',
   'webapp/src/handlers.js',
+  'webapp/src/vault-ui.js',
   'webapp/src/debug.js',
   'webapp/src/telegram.js',
   'webapp/src/reminders.js',
@@ -1194,6 +1196,12 @@ check('Модульность UI и дедупликация хелперов', 
       main.includes("from './handlers.js'"),
     'handlers.js не выделен из main.js через createEventHandlersController',
   );
+  const vaultUi = read('webapp/src/vault-ui.js');
+  assert(
+    vaultUi.includes('export function createVaultUiController') &&
+      main.includes("from './vault-ui.js'"),
+    'vault-ui.js не выделен из main.js через createVaultUiController',
+  );
   const apkBuild = read('scripts/build-apk.sh');
   assert(apkBuild.includes('CARDMINDER_BACKEND_URL') && apkBuild.includes('style.min.css'), 'build-apk не lazy-загружает backend/не берёт минифицированный CSS');
   return 'src-модули, esbuild-бандл+minify, единые хелперы ядра, debug-флаг, lazy-backend';
@@ -1587,7 +1595,7 @@ check('Защитные meta-теги PWA (CSP и Referrer-Policy)', () => {
 });
 
 check('Публичный приватный режим Telegram Mini App', () => {
-  const src = read('webapp/src/main.js');
+  const src = readAppSrc();
   const app = read('webapp/app.js');
   for (const marker of [
     'cardminder_tg_local_mode_',

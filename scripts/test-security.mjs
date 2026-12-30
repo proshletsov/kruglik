@@ -1191,7 +1191,9 @@ try {
     'сейф: подмена ciphertext отклонена',
   );
   ok(
-    !/cardminder_vault_pass|vault_passphrase|passphrase\s*:\s*true/.test(read('webapp/src/main.js')),
+    !/cardminder_vault_pass|vault_passphrase|passphrase\s*:\s*true/.test(
+      read('webapp/src/main.js') + '\n' + read('webapp/src/vault-ui.js'),
+    ),
     'main.js: парольная фраза не сохраняется в открытом виде',
   );
 

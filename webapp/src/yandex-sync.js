@@ -3,8 +3,6 @@
 // передаются через init-объект createYandexSyncController().
 
 import {
-  AUTO_LOCK_BG_MS,
-  AUTO_LOCK_IDLE_MS,
   DONATE_URL,
   YANDEX_CLIENT_ID_STORAGE,
   YANDEX_OAUTH_CLIENT_ID_DEFAULT,
@@ -64,10 +62,10 @@ export function createYandexSyncController(options) {
     typeof opts.markSyncDirty === 'function' ? opts.markSyncDirty : function () {};
   const markSyncCompleted =
     typeof opts.markSyncCompleted === 'function' ? opts.markSyncCompleted : function () {};
-  const openVaultGate =
-    typeof opts.openVaultGate === 'function'
-      ? opts.openVaultGate
-      : function () { return Promise.resolve(); };
+  const isVaultUnlockedLocal =
+    typeof opts.isVaultUnlockedLocal === 'function'
+      ? opts.isVaultUnlockedLocal
+      : function () { return false; };
   const isCloudSyncConfigured =
     typeof opts.isCloudSyncConfigured === 'function'
       ? opts.isCloudSyncConfigured
@@ -433,74 +431,6 @@ export function createYandexSyncController(options) {
       state.busy = false;
       if (btn) btn.disabled = false;
     }
-  }
-
-  function isVaultUnlockedLocal() {
-    return Boolean(
-      vaultSupport() &&
-        !state.vaultGate &&
-        state.data &&
-        window.CardMinderBackend &&
-        window.CardMinderBackend.vault &&
-        typeof window.CardMinderBackend.vault.isUnlocked === 'function' &&
-        window.CardMinderBackend.vault.isUnlocked(),
-    );
-  }
-
-  async function autoLockNow(reason) {
-    if (!vaultSupport() || state.vaultGate) return;
-    try {
-      await window.CardMinderBackend.vault.lock();
-    } catch (err) {
-      debugLog('autoLockNow', err);
-    }
-    closeModal();
-    state.data = null;
-    state.deviceUnlock = null;
-    state.sync = null;
-    state.loading = false;
-    state.error = null;
-    state.busy = false;
-    state.lastActivity = Date.now();
-    await openVaultGate();
-    toast(
-      reason === 'idle'
-        ? 'Сейф заблокирован по неактивности'
-        : 'Сейф заблокирован (приложение было в фоне)',
-    );
-  }
-
-  function setupAutoLock() {
-    if (state.autoLockBound) return;
-    state.autoLockBound = true;
-    state.lastActivity = Date.now();
-    const touch = function () {
-      state.lastActivity = Date.now();
-    };
-    ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
-      document.addEventListener(ev, touch, { passive: true });
-    });
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'hidden') {
-        state.hiddenAt = Date.now();
-        return;
-      }
-      const away = state.hiddenAt ? Date.now() - state.hiddenAt : 0;
-      state.hiddenAt = null;
-      state.lastActivity = Date.now();
-      if (!isVaultUnlockedLocal()) return;
-      if (away >= AUTO_LOCK_BG_MS) {
-        autoLockNow('background');
-      } else {
-        maybeAutoSync();
-      }
-    });
-    setInterval(function () {
-      if (!isVaultUnlockedLocal()) return;
-      if (state.lastActivity && Date.now() - state.lastActivity >= AUTO_LOCK_IDLE_MS) {
-        autoLockNow('idle');
-      }
-    }, 30000);
   }
 
   function openSyncSettingsWithHint(hint) {
@@ -1114,9 +1044,6 @@ export function createYandexSyncController(options) {
     openYandexBackupsModal: openYandexBackupsModal,
     runYandexRestore: runYandexRestore,
     logoutYandexFromUi: logoutYandexFromUi,
-    isVaultUnlockedLocal: isVaultUnlockedLocal,
-    autoLockNow: autoLockNow,
-    setupAutoLock: setupAutoLock,
     openSyncSettingsWithHint: openSyncSettingsWithHint,
     handleHeaderSyncClick: handleHeaderSyncClick,
     maybeAutoSync: maybeAutoSync,

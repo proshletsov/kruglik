@@ -40,6 +40,7 @@ export function createEventHandlersController(options) {
   const paymentPreviewController = opts.paymentPreviewController || {};
   const yandexSyncController = opts.yandexSyncController || {};
   const receiptsUiController = opts.receiptsUiController || {};
+  const vaultUiController = opts.vaultUiController || {};
   const callbacks = opts.callbacks && typeof opts.callbacks === 'object' ? opts.callbacks : {};
 
   const { setThemePreference } = themeController;
@@ -116,24 +117,9 @@ export function createEventHandlersController(options) {
     sendTest,
     sendTelegramTest,
     sendPwaPushTest,
-    createVaultFromUi,
-    openNewDeviceRestoreModal,
-    unlockVaultFromUi,
-    showVaultRecoveryScreen,
-    openVaultGate,
-    resetVaultFromUi,
-    vaultUnlockWithDeviceFromUi,
-    enableDeviceUnlockFromUi,
-    disableDeviceUnlockFromUi,
-    openChangePassModal,
-    lockVaultNow,
-    openLogoutKruglikModal,
     openOwnersEditorModal,
-    isAppLockedOrEmpty,
     openSafeSettingsModal,
     openHelpModal,
-    openLocalResetConfirmModal,
-    performLocalReset,
     markOnboardingSeen,
     renderSubscriptionTemplateList,
     limitRowHtml,
@@ -143,18 +129,12 @@ export function createEventHandlersController(options) {
     collectDatedRows,
     runImport,
     handleDeleteCard,
-    changePassFromModal,
-    openSetNewPassModal,
-    setNewPassFromModal,
     addOwnerRow,
     removeOwnerRow,
     saveOwnersFromModal,
     confirmOwnerReassign,
     applyYandexManualToken,
     copyYandexManualToken,
-    runNewDeviceDownload,
-    runNewDeviceRestore,
-    performLogoutKruglik,
     downloadEncryptedBackup,
     exportJsonBackupStandalone,
     shareEncryptedBackup,
@@ -176,6 +156,29 @@ export function createEventHandlersController(options) {
     submitAccountForm,
     saveSavingsRateModal,
   } = callbacks;
+  const {
+    createVaultFromUi,
+    openNewDeviceRestoreModal,
+    unlockVaultFromUi,
+    showVaultRecoveryScreen,
+    openVaultGate,
+    resetVaultFromUi,
+    vaultUnlockWithDeviceFromUi,
+    enableDeviceUnlockFromUi,
+    disableDeviceUnlockFromUi,
+    openChangePassModal,
+    lockVaultNow,
+    openLogoutKruglikModal,
+    isAppLockedOrEmpty,
+    openLocalResetConfirmModal,
+    performLocalReset,
+    changePassFromModal,
+    openSetNewPassModal,
+    setNewPassFromModal,
+    runNewDeviceDownload,
+    runNewDeviceRestore,
+    performLogoutKruglik,
+  } = vaultUiController;
 
   function handleViewClick(e) {
     const btn = e.target.closest('[data-action]');

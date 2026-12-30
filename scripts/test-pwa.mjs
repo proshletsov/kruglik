@@ -53,6 +53,7 @@ function readAppSrc() {
     'webapp/src/yandex-sync.js',
     'webapp/src/receipts-ui.js',
     'webapp/src/handlers.js',
+    'webapp/src/vault-ui.js',
     'webapp/src/debug.js',
     'webapp/src/telegram.js',
     'webapp/src/reminders.js',
