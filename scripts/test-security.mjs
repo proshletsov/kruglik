@@ -795,7 +795,9 @@ try {
     '\n' +
     read('webapp/src/receipts-ui.js') +
     '\n' +
-    read('webapp/src/render-cards.js');
+    read('webapp/src/render-cards.js') +
+    '\n' +
+    read('webapp/src/render-operations.js');
   for (const marker of [
     'esc(r.merchant)',
     'esc(title)',
@@ -1370,7 +1372,8 @@ try {
     !format.escapeHtml(secAcc1.name).includes('<img'),
     'XSS-счёт: имя экранируется перед выводом',
   );
-  const secMainSrc = read('webapp/src/main.js');
+  const secMainSrc =
+    read('webapp/src/main.js') + '\n' + read('webapp/src/render-operations.js');
   for (const marker of [
     'esc(badge)',
     'txBadgeLabel(tx)',
