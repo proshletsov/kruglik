@@ -1,57 +1,69 @@
-# Cloudflare Worker: CORS-прокси Web Push
+# Cloudflare Worker: автономный Web Push backend
 
-Лёгкий публичный прокси для standalone-PWA Круглика (GitHub Pages), чтобы браузер мог отправлять подписку и расписание в защищённый endpoint `tgcloud`, который принимает только `Authorization: TMA <base64(initData)>`.
+Worker полностью заменяет tgcloud-endpoint для standalone-PWA Круглик: хранит подписки и обезличенные напоминания в собственном Cloudflare KV (`WEBPUSH_KV`) и рассылает Web Push по Cron Trigger `*/15 * * * *` через VAPID ES256. Внешних обращений к tgcloud и Telegram-авторизации нет.
 
-> **Статус живой проверки 2026-12-30:** `OPTIONS` с разрешённым Origin → `204`, чужой Origin → `403`; `POST {}` через развёрнутый Worker `https://kruglik-push.simpsonne1.workers.dev` → `401 UNAUTHORIZED` от tgcloud. Шлюз отклонил HMAC-only `initData` без Ed25519-поля `signature`, поэтому в текущем виде прокси не проходит авторизацию tgcloud. Нужен собственный публичный Web Push endpoint (KV + Cron) либо иной способ авторизации.
+- `POST` только с `Origin: https://proshletsov.github.io` (остальным — `403`), `OPTIONS` → `204`.
+- Лимит тела запроса — 64 КБ.
+- Zero-Knowledge: в KV лежат только `webpush:<sha256(deviceToken)>` (подписка + нейтральные `{ id, at, text }`) и индекс `webpush_index`; имена карт/банков/суммы не передаются и не хранятся.
+- Валидация: `deviceToken` (32 байта base64url), allowlist push-хостов (`googleapis.com`, `push.services.mozilla.com`, `push.apple.com`, `notify.windows.com`), до 100 напоминаний на устройство, `replace-all` при повторной подписке, `test: true`, `unsubscribe: true`.
+- Cron: отправляет наступившие напоминания, удаляет отправленные/пустые записи, чистит `404`/`410` и битые записи из индекса; временные ошибки оставляют due-напоминание до следующего тика.
 
-Worker:
+## Секреты и привязки Worker
 
-- принимает только `OPTIONS` и `POST` с `Origin: https://proshletsov.github.io` (остальным — `403`);
-- ограничивает тело запроса 64 КБ;
-- сам генерирует свежий `initData` (`auth_date` = текущее время) через `HMAC-SHA256` с секретом `BOT_TOKEN`;
-- пересылает тело как `application/json` в `TGCLOUD_WEBPUSH_URL`;
-- возвращает ответ tgcloud с CORS-заголовками для GitHub Pages.
+Секреты задаются в Cloudflare Workers → `kruglik-push` → Settings → Variables and Secrets:
 
-Секреты в коде и `wrangler.toml` не хранятся.
+- `VAPID_PUBLIC_KEY` — публичный VAPID P-256 ключ (base64url).
+- `VAPID_PRIVATE_JWK` — приватный VAPID JWK (JSON-строка, только как Secret).
+- `VAPID_SUBJECT` — `https://t.me/kruglikapp`.
 
-## Деплой (один раз)
+Переменные `BOT_TOKEN` и `TGCLOUD_WEBPUSH_URL` больше не нужны — их можно удалить.
+
+Нужны также:
+
+- KV namespace с именем переменной **`WEBPUSH_KV`** (Dashboard → Storage & Databases → KV → Create namespace, затем Workers → Settings → Bindings → KV namespace → Variable name `WEBPUSH_KV`).
+- Cron Trigger **`*/15 * * * *`** (Dashboard → Worker → Settings → Triggers → Cron Triggers).
+
+## Обновление через Cloudflare Dashboard (без CLI)
+
+1. Создайте KV namespace (например, `kruglik-webpush`).
+2. В Worker `kruglik-push`: Settings → Bindings → Add → KV namespace, Variable name `WEBPUSH_KV`, выберите namespace.
+3. Settings → Variables and Secrets: добавьте секреты `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK`, `VAPID_SUBJECT`; удалите `BOT_TOKEN` и `TGCLOUD_WEBPUSH_URL`.
+4. Settings → Triggers → Cron Triggers: добавьте `*/15 * * * *`.
+5. Вставьте актуальный `worker.js` в редактор Worker и нажмите **Deploy**.
+6. URL Worker и GitHub Actions variable `WEBPUSH_ENDPOINT_URL` (`https://kruglik-push.simpsonne1.workers.dev`) остаются прежними.
+
+## Деплой через Wrangler
 
 ```bash
 cd cf-webpush-proxy
-npx wrangler login   # если ещё не авторизованы в Cloudflare
+
+# 1. Создать KV namespace и вставить его id в wrangler.toml вместо REPLACE_WITH_WEBPUSH_KV_NAMESPACE_ID:
+npx wrangler kv namespace create WEBPUSH_KV
+
+# 2. Задеплоить Worker, привязку KV и Cron Trigger:
 npx wrangler deploy
 
-# После деплоя задайте секреты (значения вводятся интерактивно и не попадают в репозиторий):
-npx wrangler secret put BOT_TOKEN
-npx wrangler secret put TGCLOUD_WEBPUSH_URL
+# 3. Задать секреты (значения вводятся интерактивно):
+npx wrangler secret put VAPID_PUBLIC_KEY
+npx wrangler secret put VAPID_PRIVATE_JWK
+npx wrangler secret put VAPID_SUBJECT
 ```
-
-- `BOT_TOKEN` — токен бота из BotFather (тот же бот, к которому привязан проект tgcloud).
-- `TGCLOUD_WEBPUSH_URL` — полный URL задеплоенного endpoint `/api/webpush`.
-
-`npx wrangler deploy` выведет публичный адрес вида `https://kruglik-webpush-proxy.<subdomain>.workers.dev`. Укажите его в переменной GitHub Actions:
-
-```bash
-gh variable set WEBPUSH_ENDPOINT_URL --body "https://kruglik-webpush-proxy.<subdomain>.workers.dev"
-```
-
-После этого перезапустите workflow `Deploy Круглик PWA to GitHub Pages` (push в `main` или `workflow_dispatch`), чтобы новая сборка PWA получила новый URL endpoint и origin в CSP `connect-src`.
 
 ## Проверка после деплоя
 
 ```bash
-# OPTIONS с разрешённым Origin → 204 и CORS-заголовки
-curl -i -X OPTIONS "https://kruglik-webpush-proxy.<subdomain>.workers.dev" \
+# OPTIONS разрешённого Origin → 204 + CORS
+curl -i -X OPTIONS "https://kruglik-push.simpsonne1.workers.dev" \
   -H "Origin: https://proshletsov.github.io" \
   -H "Access-Control-Request-Method: POST" \
   -H "Access-Control-Request-Headers: Content-Type"
 
 # Чужой Origin → 403
-curl -i -X OPTIONS "https://kruglik-webpush-proxy.<subdomain>.workers.dev" \
+curl -i -X OPTIONS "https://kruglik-push.simpsonne1.workers.dev" \
   -H "Origin: https://evil.example"
 
-# POST с пустым JSON → должен вернуть ошибку endpoint tgcloud (400), а не 401 платформы
-curl -i -X POST "https://kruglik-webpush-proxy.<subdomain>.workers.dev" \
+# Пустой JSON → 400 ENDPOINT_ERROR/UNAUTHORIZED (валидация Worker, без записи в KV)
+curl -i -X POST "https://kruglik-push.simpsonne1.workers.dev" \
   -H "Origin: https://proshletsov.github.io" \
   -H "Content-Type: application/json" \
   --data '{}'

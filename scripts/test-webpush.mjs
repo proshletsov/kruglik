@@ -456,22 +456,76 @@ try {
   fs.rmSync(outDir, { recursive: true, force: true });
 }
 
-/* 10. Cloudflare Worker CORS-прокси: Origin, OPTIONS, лимит тела, свежий TMA */
-const worker = (await import('../cf-webpush-proxy/worker.js')).default;
-const workerHelpers = await import('../cf-webpush-proxy/worker.js');
-const { verifyTelegramInitData } = await import('../tgcloud/lib/initdata.js');
-const workerBotToken = '12345678:TEST_BOT_TOKEN_FOR_WORKER_TESTS';
-const workerInitData = await workerHelpers.buildInitData(workerBotToken, NOW);
-const workerVerified = verifyTelegramInitData(workerInitData, workerBotToken, { nowMs: NOW });
-ok(workerVerified.ok, 'worker: buildInitData проходит HMAC-проверку Telegram');
-eq(workerVerified.userId, 1, 'worker: buildInitData user.id=1');
+/* 10. Автономный Cloudflare Worker: KV, CORS, режимы, VAPID, scheduled */
+const workerModule = await import('../cf-webpush-proxy/worker.js');
+const worker = workerModule.default;
+const workerHelpers = workerModule;
+
+function createWorkerKv() {
+  const data = new Map();
+  return {
+    async get(key) {
+      return data.has(String(key)) ? data.get(String(key)) : null;
+    },
+    async put(key, value) {
+      data.set(String(key), String(value));
+    },
+    async delete(key) {
+      return data.delete(String(key));
+    },
+    _dump() {
+      return Object.fromEntries(data);
+    },
+    _setRaw(key, value) {
+      data.set(String(key), typeof value === 'string' ? value : JSON.stringify(value));
+    },
+  };
+}
+
+const workerKv = createWorkerKv();
 const workerEnv = {
-  BOT_TOKEN: workerBotToken,
-  TGCLOUD_WEBPUSH_URL: 'https://push.example.test/api/webpush',
+  VAPID_PUBLIC_KEY: vapidPublicKey,
+  VAPID_PRIVATE_JWK: vapidPrivateJwk,
+  VAPID_SUBJECT: vapidSubject,
+  WEBPUSH_KV: workerKv,
 };
+const workerOrigin = 'https://proshletsov.github.io';
+
+async function workerPost(payload, env = workerEnv, extraHeaders = {}) {
+  return worker.fetch(
+    new Request('https://kruglik-push.simpsonne1.workers.dev/', {
+      method: 'POST',
+      headers: { Origin: workerOrigin, 'Content-Type': 'text/plain;charset=UTF-8', ...extraHeaders },
+      body: typeof payload === 'string' ? payload : JSON.stringify(payload),
+    }),
+    env,
+  );
+}
+
+async function workerJson(res) {
+  return res.json();
+}
+
+/* 10.1 VAPID ES256 Worker */
+const workerJwt = await workerHelpers.buildVapidJwt(sub.endpoint, workerEnv, { nowMs: NOW });
+const workerJwtParts = workerJwt.split('.');
+eq(workerJwtParts.length, 3, 'worker: VAPID JWT из 3 частей');
+const workerJwtPayload = JSON.parse(Buffer.from(workerJwtParts[1], 'base64url').toString('utf8'));
+eq(workerJwtPayload.aud, 'https://fcm.googleapis.com', 'worker: VAPID aud');
+eq(workerJwtPayload.sub, vapidSubject, 'worker: VAPID sub');
+eq(workerJwtPayload.exp, Math.floor(NOW / 1000) + 12 * 3600, 'worker: VAPID exp 12ч');
+const workerVerified = await webcrypto.subtle.verify(
+  { name: 'ECDSA', hash: 'SHA-256' },
+  verifyKey,
+  Buffer.from(workerJwtParts[2], 'base64url'),
+  new TextEncoder().encode(workerJwtParts[0] + '.' + workerJwtParts[1]),
+);
+ok(workerVerified, 'worker: подпись VAPID JWT проверяется публичным ключом');
+
+/* 10.2 CORS, лимит тела, ошибки валидации */
 {
   const res = await worker.fetch(
-    new Request('https://proxy.example.test/', {
+    new Request('https://kruglik-push.simpsonne1.workers.dev/', {
       method: 'POST',
       headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
       body: '{}',
@@ -482,21 +536,19 @@ const workerEnv = {
 }
 {
   const res = await worker.fetch(
-    new Request('https://proxy.example.test/', {
+    new Request('https://kruglik-push.simpsonne1.workers.dev/', {
       method: 'OPTIONS',
       headers: {
-        Origin: 'https://proshletsov.github.io',
+        Origin: workerOrigin,
         'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Content-Type',
       },
     }),
     workerEnv,
   );
   eq(res.status, 204, 'worker: OPTIONS разрешённого Origin → 204');
-  eq(
-    res.headers.get('Access-Control-Allow-Origin'),
-    'https://proshletsov.github.io',
-    'worker: CORS Allow-Origin',
-  );
+  eq(res.headers.get('Access-Control-Allow-Origin'), workerOrigin, 'worker: CORS Allow-Origin');
+  eq(res.headers.get('Access-Control-Allow-Methods'), 'POST, OPTIONS', 'worker: CORS Allow-Methods');
   ok(
     String(res.headers.get('Access-Control-Allow-Headers') || '').includes('Content-Type'),
     'worker: CORS Allow-Headers содержит Content-Type',
@@ -504,9 +556,9 @@ const workerEnv = {
 }
 {
   const res = await worker.fetch(
-    new Request('https://proxy.example.test/', {
+    new Request('https://kruglik-push.simpsonne1.workers.dev/', {
       method: 'POST',
-      headers: { Origin: 'https://proshletsov.github.io', 'Content-Type': 'application/json' },
+      headers: { Origin: workerOrigin, 'Content-Type': 'application/json' },
       body: 'x'.repeat(64 * 1024 + 1),
     }),
     workerEnv,
@@ -514,48 +566,250 @@ const workerEnv = {
   eq(res.status, 413, 'worker: тело > 64 КБ → 413');
 }
 {
+  const res = await workerPost('{bad json');
+  eq(res.status, 400, 'worker: битый JSON → 400');
+  eq((await workerJson(res)).parameters.code, 'BAD_JSON', 'worker: код BAD_JSON');
+}
+{
+  const res = await workerPost({});
+  eq(res.status, 400, 'worker: нет deviceToken → 400');
+  eq((await workerJson(res)).parameters.code, 'UNAUTHORIZED', 'worker: код UNAUTHORIZED');
+}
+{
+  const res = await workerPost({ deviceToken: 'short' });
+  eq(res.status, 400, 'worker: некорректный deviceToken → 400');
+  eq((await workerJson(res)).parameters.code, 'BAD_DEVICE_TOKEN', 'worker: код BAD_DEVICE_TOKEN');
+}
+
+/* 10.3 subscribe / replace-all / Zero-Knowledge / test / unsubscribe */
+const workerToken = Buffer.alloc(32, 11).toString('base64url');
+const workerDeviceId = await workerHelpers.deviceIdFromToken(workerToken);
+ok(/^[a-f0-9]{64}$/.test(workerDeviceId), 'worker: deviceId = SHA-256(token)');
+const workerNow = Date.now();
+const workerSub = {
+  endpoint: 'https://fcm.googleapis.com/fcm/send/worker-device',
+  keys: { p256dh: 'worker-p256dh', auth: 'worker-auth' },
+};
+const workerReminders = [
+  { id: 'w-due', at: workerNow + 60 * 1000 },
+  { id: 'w-future', at: workerNow + 60 * 60 * 1000, text: 'Секретная карта', name: 'Секретный банк' },
+  { id: 'w-future', at: workerNow + 60 * 60 * 1000 },
+];
+{
+  const res = await workerPost({
+    deviceToken: workerToken,
+    subscription: { ...workerSub, extra: 'drop' },
+    reminders: workerReminders,
+  });
+  eq(res.status, 200, 'worker: subscribe → 200');
+  const body = await workerJson(res);
+  eq(body.ok, true, 'worker: subscribe ok');
+  eq(body.result.count, 2, 'worker: subscribe count после нормализации/дедупликации');
+  const dump = workerKv._dump();
+  ok(dump['webpush:' + workerDeviceId], 'worker: запись лежит в webpush:<deviceId>');
+  const record = JSON.parse(dump['webpush:' + workerDeviceId]);
+  eq(
+    Object.keys(record).sort().join(','),
+    'deviceId,reminders,subscription,tokenHash,updated_at',
+    'worker: только разрешённые поля записи',
+  );
+  eq(record.tokenHash, workerDeviceId, 'worker: tokenHash = deviceId');
+  eq(record.reminders.length, 2, 'worker: reminders сохранены');
+  ok(
+    record.reminders.every((r) => r.text === workerHelpers.NEUTRAL_REMINDER_TEXT || r.text === 'Круглик: приближается плановая дата платежа'),
+    'worker: нейтральный текст напоминаний',
+  );
+  ok(
+    !JSON.stringify(record).includes('Секретная карта') &&
+      !JSON.stringify(record).includes('Секретный банк') &&
+      !JSON.stringify(record).includes('extra'),
+    'worker: приватные поля/лишние ключи не попали в KV',
+  );
+  const index = JSON.parse(dump.webpush_index);
+  ok(index.includes(workerDeviceId), 'worker: deviceId добавлен в webpush_index');
+  eq(
+    typeof record.subscription.keys.p256dh,
+    'string',
+    'worker: subscription keys сохранены',
+  );
+  ok(!Object.prototype.hasOwnProperty.call(record.subscription, 'extra'), 'worker: лишние поля subscription отброшены');
+}
+{
+  const res = await workerPost({
+    deviceToken: workerToken,
+    subscription: workerSub,
+    reminders: [],
+  });
+  eq(res.status, 200, 'worker: replace-all с пустым списком → 200');
+  eq((await workerJson(res)).result.count, 0, 'worker: replace-all count=0');
+  eq(JSON.parse(workerKv._dump()['webpush:' + workerDeviceId]).reminders.length, 0, 'worker: replace-all заменил напоминания');
+}
+{
+  const res = await workerPost({
+    deviceToken: workerToken,
+    subscription: workerSub,
+    reminders: Array.from({ length: 125 }, (_, i) => ({ id: 'w-many-' + i, at: workerNow + 7200 * 1000 + i * 1000 })),
+  });
+  eq(res.status, 200, 'worker: лимит напоминаний → 200');
+  eq((await workerJson(res)).result.count, 100, 'worker: лимит 100 напоминаний');
+}
+{
+  const res = await workerPost({
+    deviceToken: workerToken,
+    subscription: { endpoint: 'https://evil.example/push', keys: workerSub.keys },
+    reminders: [],
+  });
+  eq(res.status, 400, 'worker: запрещённый push-домен → 400');
+  eq((await workerJson(res)).parameters.code, 'BAD_SUBSCRIPTION', 'worker: код BAD_SUBSCRIPTION');
+}
+{
+  const res = await workerPost({ deviceToken: workerToken, subscription: workerSub, reminders: 'bad' });
+  eq(res.status, 400, 'worker: reminders не массив → 400');
+  eq((await workerJson(res)).parameters.code, 'BAD_REMINDERS', 'worker: код BAD_REMINDERS');
+}
+{
+  const key = 'webpush:' + workerDeviceId;
+  const original = JSON.parse(workerKv._dump()[key]);
+  workerKv._setRaw(key, { ...original, tokenHash: '0'.repeat(64) });
+  const res = await workerPost({ deviceToken: workerToken, subscription: workerSub, reminders: [] });
+  eq(res.status, 400, 'worker: несовпадение tokenHash → 400');
+  eq((await workerJson(res)).parameters.code, 'UNAUTHORIZED', 'worker: tokenHash mismatch UNAUTHORIZED');
+  workerKv._setRaw(key, original);
+}
+
+/* 10.4 test: true: реальный VAPID-запрос к push-endpoint */
+{
   const originalFetch = globalThis.fetch;
-  let upstream = null;
-  globalThis.fetch = async (url, init) => {
-    upstream = { url, init };
-    return new Response(JSON.stringify({ ok: true, result: { count: 1 } }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    });
+  const pushCalls = [];
+  let pushStatus = 201;
+  globalThis.fetch = async (url, opts = {}) => {
+    pushCalls.push({ url: String(url), opts });
+    return new Response(null, { status: pushStatus });
   };
   try {
-    const payload = JSON.stringify({ deviceToken: 'test-token' });
-    const res = await worker.fetch(
-      new Request('https://proxy.example.test/', {
-        method: 'POST',
-        headers: {
-          Origin: 'https://proshletsov.github.io',
-          'Content-Type': 'text/plain;charset=UTF-8',
-        },
-        body: payload,
-      }),
-      workerEnv,
+    const res = await workerPost({ deviceToken: workerToken, subscription: workerSub, test: true });
+    eq(res.status, 200, 'worker: test push → 200');
+    const body = await workerJson(res);
+    eq(body.result.test, true, 'worker: test push result.test=true');
+    eq(body.result.sent, 1, 'worker: test push sent=1');
+    eq(pushCalls.length, 1, 'worker: test push делает один fetch');
+    eq(pushCalls[0].url, workerSub.endpoint, 'worker: test push URL endpoint');
+    eq(pushCalls[0].opts.method, 'POST', 'worker: test push POST');
+    eq(pushCalls[0].opts.body, undefined, 'worker: test push без тела (tickle)');
+    eq(pushCalls[0].opts.headers.TTL, '86400', 'worker: test push TTL 86400');
+    eq(pushCalls[0].opts.headers.Urgency, 'normal', 'worker: test push Urgency normal');
+    const auth = String(pushCalls[0].opts.headers.Authorization || '');
+    ok(/^vapid t=[A-Za-z0-9_.-]+, k=/.test(auth), 'worker: Authorization vapid t,k');
+    ok(auth.endsWith(', k=' + vapidPublicKey), 'worker: Authorization k= публичный ключ');
+    const jwt = auth.slice('vapid t='.length, auth.lastIndexOf(', k='));
+    const parts = jwt.split('.');
+    eq(parts.length, 3, 'worker: отправленный JWT из 3 частей');
+    const sigOk = await webcrypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      verifyKey,
+      Buffer.from(parts[2], 'base64url'),
+      new TextEncoder().encode(parts[0] + '.' + parts[1]),
     );
-    eq(res.status, 200, 'worker: POST проксируется');
-    eq(
-      res.headers.get('Access-Control-Allow-Origin'),
-      'https://proshletsov.github.io',
-      'worker: ответ содержит CORS Allow-Origin',
+    ok(sigOk, 'worker: подпись отправленного JWT валидна');
+    pushStatus = 410;
+    const goneRes = await workerPost({ deviceToken: workerToken, subscription: workerSub, test: true });
+    eq(goneRes.status, 400, 'worker: test push 410 → 400');
+    eq((await workerJson(goneRes)).parameters.code, 'WEBPUSH_GONE', 'worker: код WEBPUSH_GONE');
+    pushStatus = 500;
+    const failRes = await workerPost({ deviceToken: workerToken, subscription: workerSub, test: true });
+    eq(failRes.status, 400, 'worker: test push 500 → 400');
+    eq((await workerJson(failRes)).parameters.code, 'WEBPUSH_SEND_FAILED', 'worker: код WEBPUSH_SEND_FAILED');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+/* 10.5 unsubscribe: удаление записи и индекса */
+{
+  const res = await workerPost({ deviceToken: workerToken, unsubscribe: true });
+  eq(res.status, 200, 'worker: unsubscribe → 200');
+  const body = await workerJson(res);
+  eq(body.result.unsubscribed, true, 'worker: result.unsubscribed=true');
+  const dump = workerKv._dump();
+  ok(!dump['webpush:' + workerDeviceId], 'worker: unsubscribe удалил запись');
+  ok(!JSON.parse(dump.webpush_index || '[]').includes(workerDeviceId), 'worker: unsubscribe удалил из индекса');
+}
+
+/* 10.6 scheduled: due/pending/404/410/transient + чистка индекса */
+{
+  const cronKv = createWorkerKv();
+  const cronEnv = { ...workerEnv, WEBPUSH_KV: cronKv };
+  const cronNow = Date.now();
+  const dueAt = cronNow + 60 * 1000;
+  const futureAt = cronNow + 60 * 60 * 1000;
+  const scheduledAt = cronNow + 120 * 1000;
+  const okToken = Buffer.alloc(32, 21).toString('base64url');
+  const goneToken = Buffer.alloc(32, 22).toString('base64url');
+  const tempToken = Buffer.alloc(32, 23).toString('base64url');
+  const idleToken = Buffer.alloc(32, 24).toString('base64url');
+  const ids = {};
+  for (const [name, token] of [
+    ['ok', okToken],
+    ['gone', goneToken],
+    ['temp', tempToken],
+    ['idle', idleToken],
+  ]) {
+    ids[name] = await workerHelpers.deviceIdFromToken(token);
+  }
+  const mkSub = (name) => ({
+    endpoint: 'https://fcm.googleapis.com/fcm/send/cron-' + name,
+    keys: { p256dh: 'cron-' + name + '-p256dh', auth: 'cron-' + name + '-auth' },
+  });
+  const subscribe = async (token, name, reminders) => {
+    const res = await workerPost(
+      { deviceToken: token, subscription: mkSub(name), reminders },
+      cronEnv,
     );
-    ok(upstream, 'worker: вызван upstream fetch');
-    eq(upstream.url, workerEnv.TGCLOUD_WEBPUSH_URL, 'worker: upstream URL из env');
-    eq(upstream.init.method, 'POST', 'worker: upstream POST');
-    eq(upstream.init.headers['Content-Type'], 'application/json', 'worker: upstream Content-Type JSON');
-    ok(
-      String(upstream.init.headers.Authorization || '').startsWith('TMA '),
-      'worker: upstream Authorization TMA',
-    );
-    const decoded = Buffer.from(upstream.init.headers.Authorization.slice(4), 'base64').toString(
-      'utf8',
-    );
-    const upVerified = verifyTelegramInitData(decoded, workerBotToken);
-    ok(upVerified.ok, 'worker: Authorization содержит валидный свежий initData');
-    eq(Buffer.from(upstream.init.body).toString('utf8'), payload, 'worker: тело запроса сохранено');
+    eq(res.status, 200, `worker cron: subscribe ${name} → 200`);
+  };
+  await subscribe(okToken, 'ok', [
+    { id: 'cron-ok-due', at: dueAt },
+    { id: 'cron-ok-future', at: futureAt },
+  ]);
+  await subscribe(goneToken, 'gone', [{ id: 'cron-gone-due', at: dueAt }]);
+  await subscribe(tempToken, 'temp', [{ id: 'cron-temp-due', at: dueAt }]);
+  await subscribe(idleToken, 'idle', [{ id: 'cron-idle-future', at: futureAt }]);
+  const staleId = 'a'.repeat(64);
+  const indexBefore = JSON.parse(cronKv._dump().webpush_index);
+  indexBefore.push(staleId);
+  cronKv._setRaw('webpush_index', indexBefore);
+
+  const originalFetch = globalThis.fetch;
+  const cronCalls = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    cronCalls.push({ url: u, opts });
+    if (u.includes('cron-gone')) return new Response(null, { status: 410 });
+    if (u.includes('cron-temp')) return new Response(null, { status: 503 });
+    return new Response(null, { status: 201 });
+  };
+  try {
+    const summary = await worker.scheduled({ scheduledTime: scheduledAt }, cronEnv, {});
+    eq(summary.checked, 5, 'worker cron: проверено 5 записей (4 устройства + stale)');
+    eq(summary.sent, 1, 'worker cron: отправлено 1');
+    eq(summary.errors, 1, 'worker cron: временная ошибка 503 учтена');
+    eq(summary.removed, 2, 'worker cron: удалены 410-подписка и stale-запись');
+    eq(cronCalls.length, 3, 'worker cron: 3 запроса push (ok/gone/temp)');
+    const dump = cronKv._dump();
+    const okRecord = JSON.parse(dump['webpush:' + ids.ok]);
+    eq(okRecord.reminders.length, 1, 'worker cron: pending сохранён');
+    eq(okRecord.reminders[0].id, 'cron-ok-future', 'worker cron: pending = future');
+    ok(!dump['webpush:' + ids.gone], 'worker cron: 410 удалил запись');
+    const tempRecord = JSON.parse(dump['webpush:' + ids.temp]);
+    eq(tempRecord.reminders[0].id, 'cron-temp-due', 'worker cron: 503 оставил due');
+    const idleRecord = JSON.parse(dump['webpush:' + ids.idle]);
+    eq(idleRecord.reminders[0].id, 'cron-idle-future', 'worker cron: без due не отправлялось');
+    const indexAfter = JSON.parse(dump.webpush_index);
+    ok(indexAfter.includes(ids.ok), 'worker cron: индекс содержит ok');
+    ok(!indexAfter.includes(ids.gone), 'worker cron: 410 удалён из индекса');
+    ok(indexAfter.includes(ids.temp), 'worker cron: temp остался в индексе');
+    ok(indexAfter.includes(ids.idle), 'worker cron: idle остался в индексе');
+    ok(!indexAfter.includes(staleId), 'worker cron: stale удалён из индекса');
   } finally {
     globalThis.fetch = originalFetch;
   }
