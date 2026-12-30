@@ -40,6 +40,7 @@ function readAppSrc() {
     'webapp/src/format-ui.js',
     'webapp/src/theme.js',
     'webapp/src/apk-update.js',
+    'webapp/src/payment-preview.js',
     'webapp/src/debug.js',
     'webapp/src/telegram.js',
     'webapp/src/reminders.js',
@@ -71,6 +72,7 @@ const PUBLIC_FILES = [
   'webapp/src/format-ui.js',
   'webapp/src/theme.js',
   'webapp/src/apk-update.js',
+  'webapp/src/payment-preview.js',
   'webapp/src/debug.js',
   'webapp/src/telegram.js',
   'webapp/src/reminders.js',
@@ -1161,6 +1163,12 @@ check('Модульность UI и дедупликация хелперов', 
     theme.includes('export function createThemeController') &&
       main.includes("from './theme.js'"),
     'theme.js не выделен из main.js через createThemeController',
+  );
+  const paymentPreview = read('webapp/src/payment-preview.js');
+  assert(
+    paymentPreview.includes('export function createPaymentPreviewController') &&
+      main.includes("from './payment-preview.js'"),
+    'payment-preview.js не выделен из main.js через createPaymentPreviewController',
   );
   const apkBuild = read('scripts/build-apk.sh');
   assert(apkBuild.includes('CARDMINDER_BACKEND_URL') && apkBuild.includes('style.min.css'), 'build-apk не lazy-загружает backend/не берёт минифицированный CSS');
