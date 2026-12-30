@@ -2,7 +2,8 @@
 // Клиент вычисляет только даты/время ближайших событий и отправляет их
 // с подписанным initData; текст всегда нейтральный (без банков/карт/сумм).
 
-import { getInitData } from './telegram.js';
+import { getInitData, isTelegramMiniApp } from './telegram.js';
+import { debugLog } from './debug.js';
 
 export const TG_NOTIFY_KEY = 'cardminder_tg_notify';
 export const REMINDER_TEXT = 'Круглик: приближается плановая дата платежа';
@@ -531,4 +532,209 @@ export function queuePwaPushReminders(options = {}) {
     },
     options.delayMs == null ? 350 : Number(options.delayMs),
   );
+}
+
+export function createPwaPushUiController(options = {}) {
+  const state = options.state;
+  const isPwa = Boolean(options.isPwa);
+  const hasAndroidBridge = Boolean(options.hasAndroidBridge);
+  const getTg = typeof options.getTg === 'function' ? options.getTg : function () { return null; };
+  const toast = typeof options.toast === 'function' ? options.toast : function () {};
+  const haptic = typeof options.haptic === 'function' ? options.haptic : function () {};
+  const render = typeof options.render === 'function' ? options.render : function () {};
+
+  function isPwaPushContext() {
+    return Boolean(isPwa && !hasAndroidBridge && !isTelegramMiniApp(getTg()));
+  }
+
+  function isIosPushClient() {
+    try {
+      const nav = window.navigator || {};
+      const ua = String(nav.userAgent || '');
+      if (/iPhone|iPad|iPod/i.test(ua)) return true;
+      return String(nav.platform || '') === 'MacIntel' && Number(nav.maxTouchPoints) > 1;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function isStandalonePushMode() {
+    try {
+      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+        return true;
+      }
+      return window.navigator && window.navigator.standalone === true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function isPwaPushSupported() {
+    return Boolean(
+      typeof navigator !== 'undefined' &&
+        'serviceWorker' in navigator &&
+        typeof window !== 'undefined' &&
+        'PushManager' in window &&
+        typeof Notification !== 'undefined',
+    );
+  }
+
+  async function getPwaPushRegistration() {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return null;
+    try {
+      if (typeof navigator.serviceWorker.getRegistration === 'function') {
+        const reg = await navigator.serviceWorker.getRegistration('./');
+        if (reg) return reg;
+      }
+      if (navigator.serviceWorker.ready) return await navigator.serviceWorker.ready;
+    } catch (err) {
+      debugLog('getPwaPushRegistration', err);
+    }
+    return null;
+  }
+
+  function queuePwaPushNotifications() {
+    if (!isPwaPushContext() || !getPwaPushPref() || !state.data) return;
+    getPwaPushRegistration()
+      .then(function (reg) {
+        if (!reg || !reg.pushManager) return null;
+        return reg.pushManager.getSubscription();
+      })
+      .then(function (subscription) {
+        if (!subscription) return;
+        queuePwaPushReminders({
+          enabled: true,
+          data: state.data,
+          subscription: subscription,
+          deviceToken: getOrCreateDeviceToken(),
+          endpoint: getWebPushEndpoint(),
+          onError: function (err) {
+            debugLog('pwaPushQueue', err);
+          },
+        });
+      })
+      .catch(function (err) {
+        debugLog('pwaPushQueue', err);
+      });
+  }
+
+  async function setPwaPushEnabled(enabled) {
+    if (!isPwaPushContext()) return;
+    const deviceToken = getOrCreateDeviceToken();
+    if (!enabled) {
+      setPwaPushPref(false);
+      try {
+        const reg = await getPwaPushRegistration();
+        const subscription =
+          reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+        if (subscription) await subscription.unsubscribe();
+      } catch (err) {
+        debugLog('pwaPushUnsubscribe', err);
+      }
+      try {
+        await unsubscribeWebPush({
+          deviceToken: deviceToken,
+          endpoint: getWebPushEndpoint(),
+        });
+      } catch (err) {
+        debugLog('pwaPushUnsubscribePost', err);
+      }
+      haptic('selection');
+      toast('Push-уведомления выключены');
+      if (state.tab === 'backup' && !state.vaultGate) render();
+      return;
+    }
+    if (!isPwaPushSupported()) {
+      setPwaPushPref(false);
+      toast('Браузер не поддерживает Web Push', 'error');
+      if (state.tab === 'backup' && !state.vaultGate) render();
+      return;
+    }
+    if (!hasWebPushConfig()) {
+      setPwaPushPref(false);
+      toast('Web Push не настроен в этой сборке', 'error');
+      if (state.tab === 'backup' && !state.vaultGate) render();
+      return;
+    }
+    state.busy = true;
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setPwaPushPref(false);
+        toast('Разрешение на уведомления не выдано', 'error');
+        return;
+      }
+      const reg = await getPwaPushRegistration();
+      if (!reg || !reg.pushManager) throw new Error('Service Worker не готов');
+      const applicationServerKey = base64UrlToUint8Array(getWebPushVapidKey());
+      if (!applicationServerKey.length) throw new Error('Некорректный VAPID-ключ');
+      let subscription = await reg.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey,
+        });
+      }
+      await sendWebPushSubscription({
+        data: state.data,
+        deviceToken: deviceToken,
+        subscription: subscription,
+        endpoint: getWebPushEndpoint(),
+      });
+      setPwaPushPref(true);
+      haptic('success');
+      toast('Push-уведомления включены');
+    } catch (err) {
+      setPwaPushPref(false);
+      haptic('error');
+      debugLog('pwaPushEnable', err);
+      toast(
+        'Не удалось включить push: ' + (err && err.message ? err.message : String(err)),
+        'error',
+      );
+    } finally {
+      state.busy = false;
+      if (state.tab === 'backup' && !state.vaultGate) render();
+    }
+  }
+
+  async function sendPwaPushTest(btn) {
+    if (!isPwaPushContext() || state.busy) return;
+    state.busy = true;
+    if (btn) btn.disabled = true;
+    try {
+      const reg = await getPwaPushRegistration();
+      const subscription =
+        reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+      if (!subscription) throw new Error('Сначала включите Web Push');
+      await sendTestWebPush({
+        deviceToken: getOrCreateDeviceToken(),
+        subscription: subscription,
+        endpoint: getWebPushEndpoint(),
+      });
+      haptic('success');
+      toast('Тестовый push отправлен');
+    } catch (err) {
+      haptic('error');
+      debugLog('pwaPushTest', err);
+      toast(
+        'Не удалось отправить push: ' + (err && err.message ? err.message : String(err)),
+        'error',
+      );
+    } finally {
+      state.busy = false;
+      if (btn && document.body.contains(btn)) btn.disabled = false;
+    }
+  }
+
+  return {
+    isPwaPushContext: isPwaPushContext,
+    isIosPushClient: isIosPushClient,
+    isStandalonePushMode: isStandalonePushMode,
+    isPwaPushSupported: isPwaPushSupported,
+    getPwaPushRegistration: getPwaPushRegistration,
+    queuePwaPushNotifications: queuePwaPushNotifications,
+    setPwaPushEnabled: setPwaPushEnabled,
+    sendPwaPushTest: sendPwaPushTest,
+  };
 }

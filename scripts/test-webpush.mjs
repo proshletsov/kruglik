@@ -439,7 +439,7 @@ for (const marker of [
 ]) {
   ok(sw.includes(marker), `sw.template.js: нет маркера ${marker}`);
 }
-const main = read('webapp/src/main.js') + '\n' + read('webapp/src/render-settings.js');
+const main = read('webapp/src/main.js') + '\n' + read('webapp/src/render-settings.js') + '\n' + read('webapp/src/reminders.js');
 for (const marker of [
   'renderPwaPushHtml',
   'pwa-push-toggle',
