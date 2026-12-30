@@ -37,6 +37,9 @@ function readAppSrc() {
     'webapp/src/constants.js',
     'webapp/src/color.js',
     'webapp/src/format.js',
+    'webapp/src/format-ui.js',
+    'webapp/src/theme.js',
+    'webapp/src/apk-update.js',
     'webapp/src/debug.js',
     'webapp/src/telegram.js',
     'webapp/src/reminders.js',
@@ -65,6 +68,9 @@ const PUBLIC_FILES = [
   'webapp/src/constants.js',
   'webapp/src/color.js',
   'webapp/src/format.js',
+  'webapp/src/format-ui.js',
+  'webapp/src/theme.js',
+  'webapp/src/apk-update.js',
   'webapp/src/debug.js',
   'webapp/src/telegram.js',
   'webapp/src/reminders.js',
@@ -349,18 +355,22 @@ check('Android: двухшаговое обновление APK (allowlist, пр
     'UpdateFileProvider.java: нет read-only ContentProvider для cacheDir/updates',
   );
   const main = read('webapp/src/main.js');
+  const apkUpdate = read('webapp/src/apk-update.js');
+  const apkSource = main + '\n' + apkUpdate;
   assert(
-    main.includes('window.CardMinderAndroid') &&
-      main.includes('Проверить обновления') &&
-      main.includes('Установить обновление') &&
-      main.includes('Установлена актуальная версия (') &&
-      main.includes('__onApkUpdateProgress') &&
-      main.includes('compareSemver') &&
-      main.includes('ANDROID_UPDATE_TIMEOUT_MS = 8000') &&
-      main.includes('https://api.github.com/repos/proshletsov/kruglik/releases/latest') &&
-      main.includes('check-android-update') &&
-      main.includes('install-android-update'),
-    'webapp/src/main.js: нет двухшагового UI обновления APK',
+    main.includes("from './apk-update.js'") &&
+      apkUpdate.includes('createApkUpdateController') &&
+      apkSource.includes('window.CardMinderAndroid') &&
+      apkSource.includes('Проверить обновления') &&
+      apkSource.includes('Установить обновление') &&
+      apkSource.includes('Установлена актуальная версия (') &&
+      apkSource.includes('__onApkUpdateProgress') &&
+      apkSource.includes('compareSemver') &&
+      apkSource.includes('ANDROID_UPDATE_TIMEOUT_MS = 8000') &&
+      apkSource.includes('https://api.github.com/repos/proshletsov/kruglik/releases/latest') &&
+      apkSource.includes('check-android-update') &&
+      apkSource.includes('install-android-update'),
+    'webapp/src/apk-update.js: нет двухшагового UI обновления APK',
   );
   const cspPwa = finalizeHtmlCsp(read('webapp/index.html'), { connectUrls: [] });
   const cspApk = finalizeHtmlCsp(read('webapp/index.html'), { connectUrls: [], noTelegram: true });
@@ -1146,6 +1156,12 @@ check('Модульность UI и дедупликация хелперов', 
     'build-pwa всё ещё копирует предсобранные app.js/style.min.css',
   );
   assert(pwaBuild.includes('defer'), 'build-pwa не подключает app/регистрацию SW с defer');
+  const theme = read('webapp/src/theme.js');
+  assert(
+    theme.includes('export function createThemeController') &&
+      main.includes("from './theme.js'"),
+    'theme.js не выделен из main.js через createThemeController',
+  );
   const apkBuild = read('scripts/build-apk.sh');
   assert(apkBuild.includes('CARDMINDER_BACKEND_URL') && apkBuild.includes('style.min.css'), 'build-apk не lazy-загружает backend/не берёт минифицированный CSS');
   return 'src-модули, esbuild-бандл+minify, единые хелперы ядра, debug-флаг, lazy-backend';

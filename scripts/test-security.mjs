@@ -3225,7 +3225,8 @@ try {
     !/connect-src[^;]*https:\/\/api\.github\.com/.test(finalizedCsp),
     'updater: CSP PWA/Telegram не разрешает api.github.com',
   );
-  const mainUpd = read('webapp/src/main.js');
+  const mainUpd =
+    read('webapp/src/main.js') + '\n' + read('webapp/src/apk-update.js');
   ok(
     mainUpd.includes('https://api.github.com/repos/proshletsov/kruglik/releases/latest') &&
       mainUpd.includes('ANDROID_UPDATE_TIMEOUT_MS = 8000') &&

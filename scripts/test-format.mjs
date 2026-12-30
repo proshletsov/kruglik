@@ -21,6 +21,19 @@ import {
 } from '../webapp/src/format.js';
 
 import {
+  nbspText,
+  nowrapHtml,
+  moneyHtml,
+  currencyHtml,
+  percentText,
+  percentHtml,
+  moneyText,
+  dateHtml,
+  wrapNumericUnits,
+  currencyTotalsHtml,
+} from '../webapp/src/format-ui.js';
+
+import {
   escapeHtml,
   round2 as coreRound2,
   formatMoney as coreFormatMoney,
@@ -76,5 +89,51 @@ eq(formatMonthRu('2026-03'), 'Март 2026', 'formatMonthRu');
 eq(addDaysClient('2026-02-28', 1), '2026-03-01', 'addDaysClient');
 eq(daysBetweenClient('2026-01-01', '2026-01-05'), 4, 'daysBetweenClient');
 eq(formatDateTimeMsk('2026-03-05T08:00:00Z'), '05.03.2026 11:00', 'formatDateTimeMsk (МСК)');
+
+// UI-форматирование (format-ui.js): nowrap-обёртки и неразрывные пробелы.
+const NBSP = '\u00A0';
+eq(nbspText('1 000 ₽'), '1\u00A0000\u00A0₽', 'nbspText заменяет пробелы на NBSP');
+eq(
+  nowrapHtml('5 дн.'),
+  '<span class="nowrap">5\u00A0дн.</span>',
+  'nowrapHtml оборачивает в .nowrap',
+);
+eq(
+  moneyHtml(1234.5),
+  '<span class="nowrap">1\u00A0234,50\u00A0₽</span>',
+  'moneyHtml форматирует сумму в nowrap',
+);
+eq(
+  currencyHtml(10, 'USD'),
+  '<span class="nowrap">$10</span>',
+  'currencyHtml форматирует валюту',
+);
+eq(percentText(12.345), '12,35%', 'percentText округляет и использует запятую');
+eq(percentText('12,5'), '12,5%', 'percentText принимает запятую');
+eq(percentText('n/a'), 'n/a%', 'percentText: нечисловое значение с %');
+eq(percentHtml(10), '<span class="nowrap">10%</span>', 'percentHtml оборачивает процент');
+eq(moneyText(1234.5), '1\u00A0234,50\u00A0₽', 'moneyText возвращает текст с NBSP');
+eq(dateHtml(''), '', 'dateHtml: пустая дата → пусто');
+eq(
+  dateHtml('05.03.2026'),
+  '<span class="nowrap">05.03.2026</span>',
+  'dateHtml оборачивает дату',
+);
+eq(
+  wrapNumericUnits('Сумма 1 000 ₽ и 5%'),
+  'Сумма <span class="nowrap">1\u00A0000\u00A0₽</span> и <span class="nowrap">5%</span>',
+  'wrapNumericUnits экранирует и оборачивает суммы/проценты',
+);
+eq(
+  wrapNumericUnits('<b>10 дн.</b>'),
+  '&lt;b&gt;<span class="nowrap">10\u00A0дн.</span>&lt;/b&gt;',
+  'wrapNumericUnits экранирует HTML',
+);
+eq(
+  currencyTotalsHtml({ RUB: 1000, USD: 20 }),
+  '<span class="nowrap">1\u00A0000\u00A0₽</span> + <span class="nowrap">$20</span>',
+  'currencyTotalsHtml форматирует итоги по валютам',
+);
+ok(NBSP.length === 1, 'NBSP — один символ');
 
 console.log(`ALL FORMAT TESTS PASSED (${n} assertions)`);
