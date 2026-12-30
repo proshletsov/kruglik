@@ -140,6 +140,7 @@ const PUBLIC_FILES = [
   'tgcloud/lib/reminders-store.js',
   'tgcloud/lib/webpush.js',
   'tgcloud/lib/webpush-store.js',
+  'tgcloud/lib/webpush-cron.js',
   'tgcloud/lib/store.js',
   'tgcloud/lib/tariffs.js',
   'tgcloud/lib/yandex-backup.js',

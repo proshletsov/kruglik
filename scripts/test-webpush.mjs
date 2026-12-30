@@ -63,7 +63,7 @@ const webpush = await import('../tgcloud/lib/webpush.js');
 const store = await import('../tgcloud/lib/webpush-store.js');
 const remindersStore = await import('../tgcloud/lib/reminders-store.js');
 const endpoint = (await import('../tgcloud/endpoints/webpush.js')).default;
-const runReminders = (await import('../tgcloud/tasks/runReminders.js')).default;
+const { runWebPushReminders } = await import('../tgcloud/lib/webpush-cron.js');
 const client = await import('../webapp/src/reminders.js');
 
 const NOW = Date.UTC(2026, 11, 30, 12, 0, 0);
@@ -292,9 +292,9 @@ await store.upsertDevicePush(deviceToken, sub, [
   { id: 'due-1', at: Date.now() - 1000 },
   { id: 'future-1', at: future2 },
 ]);
-const cron1 = await runReminders();
-eq(cron1.webpush.sent, 1, 'runReminders: due push отправлен');
-eq(cron1.webpush.checked, 1, 'runReminders: устройство проверено');
+const cron1 = await runWebPushReminders();
+eq(cron1.sent, 1, 'runReminders: due push отправлен');
+eq(cron1.checked, 1, 'runReminders: устройство проверено');
 eq(fetchCalls.length, 1, 'runReminders: один Web Push запрос');
 const afterCron = await store.getDevicePush(deviceId);
 ok(afterCron && afterCron.reminders.length === 1 && afterCron.reminders[0].id === 'future-1', 'runReminders: pending сохранён');
@@ -302,8 +302,8 @@ kv._reset();
 fetchStatus = 410;
 installMockFetch();
 await store.upsertDevicePush(deviceToken, sub, [{ id: 'gone-1', at: Date.now() - 1000 }]);
-const cron2 = await runReminders();
-ok(cron2.webpush.removed >= 1, 'runReminders: 410 удаляет подписку устройства');
+const cron2 = await runWebPushReminders();
+ok(cron2.removed >= 1, 'runReminders: 410 удаляет подписку устройства');
 eq(await store.getDevicePush(deviceId), null, 'runReminders: запись удалена после gone');
 
 /* 7. Клиентские хелперы reminders.js */
