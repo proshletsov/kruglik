@@ -82,6 +82,12 @@
 ```
 webapp/                  # PWA/Mini App: index.html, style.css, app.js
   src/                   # модули UI-ядра: main.js, constants.js, format.js, color.js, debug.js
+  src/format.js          # форматирование чисел/дат, h/raw и реэкспорты ядра
+  src/format-ui.js       # nowrap-обёртки, NBSP, проценты/суммы/даты для UI
+  src/theme.js           # тема оформления (Telegram/системная/ручная), createThemeController
+  src/apk-update.js      # проверка и установка обновлений APK из GitHub Releases
+  src/payment-preview.js # превью платежей, комиссий и тарифов
+  src/yandex-sync.js     # OAuth, Яндекс Диск, облачные бэкапы и синхронизация
   src/telegram.js        # Telegram WebApp: initData, BackButton, тема, haptic
   src/reminders.js       # локальные напоминания, Telegram и Web Push хелперы
   manifest.webmanifest   # PWA-манифест (относительные пути ./)
