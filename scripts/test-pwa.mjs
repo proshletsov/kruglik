@@ -110,6 +110,8 @@ try {
   ok(!html.includes('__'), 'в index.html остались плейсхолдеры');
   ok(html.includes('<script>window.CARDMINDER_PWA = true;</script>'), 'нет маркера PWA в index.html');
   ok(html.includes('window.CARDMINDER_REMINDER_URL = ""'), 'не передана переменная URL уведомлений');
+  ok(html.includes('window.CARDMINDER_WEBPUSH_URL = ""'), 'не передана переменная URL Web Push');
+  ok(html.includes('window.CARDMINDER_VAPID_KEY = ""'), 'не передана переменная VAPID-ключа');
   ok(html.includes('http-equiv="Content-Security-Policy"'), 'в index.html нет CSP');
   ok(
     /script-src 'self' https:\/\/telegram\.org 'sha256-/.test(html),
@@ -239,6 +241,15 @@ try {
   ok(swB.includes("const CACHE_VERSION = 'test-build-b'"), 'SW B без версии');
   ok(swA !== swB, 'SW одинаков для разных версий сборки');
   ok(/qr-decoder\.[0-9a-f]+\.js/.test(swA), 'SW precache: нет ленивого jsQR-ассета');
+  ok(
+    swA.includes("addEventListener('push'") &&
+      swA.includes("showNotification('Круглик'") &&
+      swA.includes("tag: 'kruglik-reminder'") &&
+      swA.includes("addEventListener('notificationclick'") &&
+      swA.includes("postMessage({ type: 'OPEN_TIMELINE' })") &&
+      swA.includes("openWindow('./#timeline')"),
+    'SW: нет обработчиков Web Push/notificationclick',
+  );
   ok(!swA.includes('__CACHE_VERSION__') && !swA.includes('__PRECACHE__'), 'в sw.js остались плейсхолдеры');
   const m = /const PRECACHE_URLS = (\[[\s\S]*?\]);/.exec(swA);
   ok(Boolean(m), 'в sw.js не найден PRECACHE_URLS');

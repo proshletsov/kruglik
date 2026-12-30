@@ -39,3 +39,16 @@ export const PWA_INSTALL_URL =
   typeof real.PWA_INSTALL_URL === 'string' && real.PWA_INSTALL_URL
     ? real.PWA_INSTALL_URL
     : 'https://example.test/';
+
+export const VAPID_PUBLIC_KEY =
+  typeof real.VAPID_PUBLIC_KEY === 'string' && real.VAPID_PUBLIC_KEY
+    ? real.VAPID_PUBLIC_KEY
+    : String(process.env.VAPID_PUBLIC_KEY || '');
+export const VAPID_PRIVATE_JWK =
+  typeof real.VAPID_PRIVATE_JWK === 'string' && real.VAPID_PRIVATE_JWK
+    ? real.VAPID_PRIVATE_JWK
+    : String(process.env.VAPID_PRIVATE_JWK || '');
+export const VAPID_SUBJECT =
+  typeof real.VAPID_SUBJECT === 'string' && real.VAPID_SUBJECT
+    ? real.VAPID_SUBJECT
+    : String(process.env.VAPID_SUBJECT || '');

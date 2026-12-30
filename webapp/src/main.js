@@ -111,6 +111,17 @@ import {
   sendTelegramReminders,
   postReminders,
   sendTestReminder,
+  getPwaPushPref,
+  setPwaPushPref,
+  getWebPushEndpoint,
+  getWebPushVapidKey,
+  hasWebPushConfig,
+  getOrCreateDeviceToken,
+  base64UrlToUint8Array,
+  queuePwaPushReminders,
+  sendWebPushSubscription,
+  sendTestWebPush,
+  unsubscribeWebPush,
 } from './reminders.js';
 
   let tg = getTg();
@@ -1297,6 +1308,242 @@ import {
     }
   }
 
+  function isPwaPushContext() {
+    return Boolean(IS_PWA && !ANDROID_BRIDGE && !isTelegramMiniApp(tg));
+  }
+
+  function isIosPushClient() {
+    try {
+      const nav = window.navigator || {};
+      const ua = String(nav.userAgent || '');
+      if (/iPhone|iPad|iPod/i.test(ua)) return true;
+      return String(nav.platform || '') === 'MacIntel' && Number(nav.maxTouchPoints) > 1;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function isStandalonePushMode() {
+    try {
+      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+        return true;
+      }
+      return window.navigator && window.navigator.standalone === true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function isPwaPushSupported() {
+    return Boolean(
+      typeof navigator !== 'undefined' &&
+        'serviceWorker' in navigator &&
+        typeof window !== 'undefined' &&
+        'PushManager' in window &&
+        typeof Notification !== 'undefined',
+    );
+  }
+
+  async function getPwaPushRegistration() {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return null;
+    try {
+      if (typeof navigator.serviceWorker.getRegistration === 'function') {
+        const reg = await navigator.serviceWorker.getRegistration('./');
+        if (reg) return reg;
+      }
+      if (navigator.serviceWorker.ready) return await navigator.serviceWorker.ready;
+    } catch (err) {
+      debugLog('getPwaPushRegistration', err);
+    }
+    return null;
+  }
+
+  function openTimelineFromPush() {
+    closeModal();
+    if (state.tab !== 'timeline') {
+      state.tab = 'timeline';
+      if (state.data && !state.vaultGate) {
+        render();
+        if (viewEl) viewEl.scrollTop = 0;
+      }
+    }
+  }
+
+  function handleTimelineHash() {
+    try {
+      const hash = String((window.location && window.location.hash) || '').toLowerCase();
+      if (hash === '#timeline' || hash.indexOf('#timeline&') === 0) {
+        openTimelineFromPush();
+      }
+    } catch (err) {
+      debugLog('handleTimelineHash', err);
+    }
+  }
+
+  function queuePwaPushNotifications() {
+    if (!isPwaPushContext() || !getPwaPushPref() || !state.data) return;
+    getPwaPushRegistration()
+      .then(function (reg) {
+        if (!reg || !reg.pushManager) return null;
+        return reg.pushManager.getSubscription();
+      })
+      .then(function (subscription) {
+        if (!subscription) return;
+        queuePwaPushReminders({
+          enabled: true,
+          data: state.data,
+          subscription: subscription,
+          deviceToken: getOrCreateDeviceToken(),
+          endpoint: getWebPushEndpoint(),
+          onError: function (err) {
+            debugLog('pwaPushQueue', err);
+          },
+        });
+      })
+      .catch(function (err) {
+        debugLog('pwaPushQueue', err);
+      });
+  }
+
+  async function setPwaPushEnabled(enabled) {
+    if (!isPwaPushContext()) return;
+    const deviceToken = getOrCreateDeviceToken();
+    if (!enabled) {
+      setPwaPushPref(false);
+      try {
+        const reg = await getPwaPushRegistration();
+        const subscription =
+          reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+        if (subscription) await subscription.unsubscribe();
+      } catch (err) {
+        debugLog('pwaPushUnsubscribe', err);
+      }
+      try {
+        await unsubscribeWebPush({
+          deviceToken: deviceToken,
+          endpoint: getWebPushEndpoint(),
+        });
+      } catch (err) {
+        debugLog('pwaPushUnsubscribePost', err);
+      }
+      haptic('selection');
+      toast('Push-уведомления выключены');
+      if (state.tab === 'backup' && !state.vaultGate) render();
+      return;
+    }
+    if (!isPwaPushSupported()) {
+      setPwaPushPref(false);
+      toast('Браузер не поддерживает Web Push', 'error');
+      if (state.tab === 'backup' && !state.vaultGate) render();
+      return;
+    }
+    if (!hasWebPushConfig()) {
+      setPwaPushPref(false);
+      toast('Web Push не настроен в этой сборке', 'error');
+      if (state.tab === 'backup' && !state.vaultGate) render();
+      return;
+    }
+    state.busy = true;
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setPwaPushPref(false);
+        toast('Разрешение на уведомления не выдано', 'error');
+        return;
+      }
+      const reg = await getPwaPushRegistration();
+      if (!reg || !reg.pushManager) throw new Error('Service Worker не готов');
+      const applicationServerKey = base64UrlToUint8Array(getWebPushVapidKey());
+      if (!applicationServerKey.length) throw new Error('Некорректный VAPID-ключ');
+      let subscription = await reg.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey,
+        });
+      }
+      await sendWebPushSubscription({
+        data: state.data,
+        deviceToken: deviceToken,
+        subscription: subscription,
+        endpoint: getWebPushEndpoint(),
+      });
+      setPwaPushPref(true);
+      haptic('success');
+      toast('Push-уведомления включены');
+    } catch (err) {
+      setPwaPushPref(false);
+      haptic('error');
+      debugLog('pwaPushEnable', err);
+      toast(
+        'Не удалось включить push: ' + (err && err.message ? err.message : String(err)),
+        'error',
+      );
+    } finally {
+      state.busy = false;
+      if (state.tab === 'backup' && !state.vaultGate) render();
+    }
+  }
+
+  async function sendPwaPushTest(btn) {
+    if (!isPwaPushContext() || state.busy) return;
+    state.busy = true;
+    if (btn) btn.disabled = true;
+    try {
+      const reg = await getPwaPushRegistration();
+      const subscription =
+        reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+      if (!subscription) throw new Error('Сначала включите Web Push');
+      await sendTestWebPush({
+        deviceToken: getOrCreateDeviceToken(),
+        subscription: subscription,
+        endpoint: getWebPushEndpoint(),
+      });
+      haptic('success');
+      toast('Тестовый push отправлен');
+    } catch (err) {
+      haptic('error');
+      debugLog('pwaPushTest', err);
+      toast(
+        'Не удалось отправить push: ' + (err && err.message ? err.message : String(err)),
+        'error',
+      );
+    } finally {
+      state.busy = false;
+      if (btn && document.body.contains(btn)) btn.disabled = false;
+    }
+  }
+
+  function renderPwaPushHtml() {
+    if (!isPwaPushContext()) return '';
+    const enabled = getPwaPushPref();
+    const iosBlocked = isIosPushClient() && !isStandalonePushMode();
+    const supported = isPwaPushSupported();
+    const configured = hasWebPushConfig();
+    let hint = 'Push-уведомления приходят в этот браузер, когда приложение закрыто. Текст всегда нейтральный: «Круглик: приближается плановая дата платежа».';
+    if (iosBlocked) {
+      hint = 'Сначала добавьте сайт на экран «Домой» — в iOS Web Push работает только в standalone-режиме.';
+    } else if (!supported) {
+      hint = 'Браузер не поддерживает Web Push или Service Worker.';
+    } else if (!configured) {
+      hint = 'Web Push не настроен в этой сборке (нужны WEBPUSH_ENDPOINT_URL и VAPID_PUBLIC_KEY).';
+    }
+    const disabled = iosBlocked || !supported || !configured;
+    return (
+      '<div class="section-card" id="pwa-push-card">' +
+      '<div class="section-title">' + icon('bell') + ' Уведомления в браузере (PWA)</div>' +
+      '<div class="field-hint" id="pwa-push-hint">' + esc(hint) + '</div>' +
+      '<div class="checkbox-row"><input type="checkbox" id="pwa-push-toggle"' +
+      (enabled ? ' checked' : '') +
+      (disabled ? ' disabled' : '') +
+      '><label for="pwa-push-toggle">Web Push в этом браузере</label></div>' +
+      '<button type="button" class="btn btn-ghost" data-action="pwa-push-test"' +
+      (disabled || !enabled ? ' disabled' : '') +
+      '>' + icon('bell') + ' Проверить push</button>' +
+      '</div>'
+    );
+  }
+
   function haptic(kind) {
     const hf = tg && tg.HapticFeedback;
     if (!hf) return;
@@ -2208,6 +2455,7 @@ import {
       await saveStateCache(data);
       ensureCbrRates();
       queueTelegramNotifications();
+      queuePwaPushNotifications();
       if (APP_MODE === 'local') {
         syncLocalNotifications();
         await refreshSyncState();
@@ -4243,6 +4491,11 @@ import {
     if (state.deepLinkHandled || !state.data) return;
     state.deepLinkHandled = true;
     try {
+      const hash = String(window.location.hash || '').toLowerCase();
+      if (hash === '#timeline' || hash.indexOf('#timeline&') === 0) {
+        openTimelineFromPush();
+        return;
+      }
       const params = new URLSearchParams(window.location.search || '');
       let cardId = Number(params.get('card'));
       let mode = params.get('pay') === 'partial' ? 'partial' : 'full';
@@ -6861,6 +7114,7 @@ import {
       '<button type="button" class="btn btn-ghost" data-action="send-test">' + icon('bell') + ' Отправить тестовое уведомление</button>' +
       '</div>' +
       renderTelegramNotifyHtml() +
+      renderPwaPushHtml() +
       (vaultSupport()
         ? '<div class="section-card">' +
           '<div class="section-title">' + icon('lock') + ' Безопасность и доступ</div>' +
@@ -7623,6 +7877,7 @@ import {
       }
       await saveStateCache(data);
       queueTelegramNotifications();
+      queuePwaPushNotifications();
       closeModal();
       setAppModeUi();
       render();
@@ -12138,6 +12393,8 @@ import {
       sendTest(btn);
     } else if (action === 'tg-notify-test') {
       sendTelegramTest(btn);
+    } else if (action === 'pwa-push-test') {
+      sendPwaPushTest(btn);
     } else if (action === 'vault-create') {
       createVaultFromUi(btn);
     } else if (action === 'vault-new-device-restore') {
@@ -12781,6 +13038,19 @@ import {
       }
     });
     window.addEventListener('resize', syncPaymentsTopbarHeight);
+    window.addEventListener('hashchange', handleTimelineHash);
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.serviceWorker &&
+      typeof navigator.serviceWorker.addEventListener === 'function'
+    ) {
+      navigator.serviceWorker.addEventListener('message', function (event) {
+        if (event && event.data && event.data.type === 'OPEN_TIMELINE') {
+          openTimelineFromPush();
+        }
+      });
+    }
+    handleTimelineHash();
     if (window.visualViewport && window.visualViewport.addEventListener) {
       window.visualViewport.addEventListener('resize', syncPaymentsTopbarHeight);
     }
@@ -12810,6 +13080,9 @@ import {
     viewEl.addEventListener('change', function (e) {
       if (e.target && e.target.id === 'tg-notify-toggle') {
         setTelegramNotifyEnabled(Boolean(e.target.checked));
+      }
+      if (e.target && e.target.id === 'pwa-push-toggle') {
+        setPwaPushEnabled(Boolean(e.target.checked));
       }
       if (e.target && e.target.id === 'tg-auto-backup') {
         setTelegramAutoBackup(Boolean(e.target.checked));

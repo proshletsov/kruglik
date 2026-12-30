@@ -38,6 +38,8 @@ jobs:
         env:
           PWA_VERSION: ${{ github.sha }}-${{ github.run_number }}
           REMINDER_ENDPOINT_URL: ${{ vars.REMINDER_ENDPOINT_URL }}
+          WEBPUSH_ENDPOINT_URL: ${{ vars.WEBPUSH_ENDPOINT_URL }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
 
       - name: Configure Pages
         uses: actions/configure-pages@v6

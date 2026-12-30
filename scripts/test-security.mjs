@@ -96,6 +96,17 @@ try {
         'UNAUTHORIZED',
         `${name}: чужой manual-токен отклонён`,
       );
+    } else if (name === 'webpush') {
+      await rejectsCode(
+        () => mod.default({}, null),
+        'UNAUTHORIZED',
+        `${name}: без deviceToken доступ запрещён`,
+      );
+      await rejectsCode(
+        () => mod.default({ deviceToken: 'bad-token' }, null),
+        'BAD_DEVICE_TOKEN',
+        `${name}: некорректный deviceToken отклонён`,
+      );
     } else {
       for (const [label, ctx] of [
         ['без ctx', null],

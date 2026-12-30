@@ -92,6 +92,28 @@ function transformIndexHtml(html, assets) {
     );
   }
 
+  // Web Push: URL эндпоинта и публичный VAPID-ключ также передаются только при сборке (env).
+  if (!out.includes('CARDMINDER_WEBPUSH_URL')) {
+    const webpushUrl = String(process.env.WEBPUSH_ENDPOINT_URL || '').trim();
+    const vapidPublicKey = String(process.env.VAPID_PUBLIC_KEY || '').trim();
+    const safeWebpushUrl = JSON.stringify(webpushUrl).replace(/</g, '\\u003c');
+    const safeVapidKey = JSON.stringify(vapidPublicKey).replace(/</g, '\\u003c');
+    const pushScripts =
+      `\n    <script>window.CARDMINDER_WEBPUSH_URL = ${safeWebpushUrl};</script>` +
+      `\n    <script>window.CARDMINDER_VAPID_KEY = ${safeVapidKey};</script>`;
+    if (out.includes('CARDMINDER_REMINDER_URL')) {
+      out = out.replace(
+        /(<script>window\.CARDMINDER_REMINDER_URL = [^<]*<\/script>)/,
+        '$1' + pushScripts,
+      );
+    } else {
+      out = out.replace(
+        /(<script>window\.CARDMINDER_PWA = true;<\/script>)/,
+        '$1' + pushScripts,
+      );
+    }
+  }
+
   // Все локальные ссылки/скрипты — явно относительные ./ для подпапки Pages.
   // Имена ассетов хешированы, чтобы старый SW/HTTP-кэш не мог отдать прежнюю версию.
   out = out.replace(/href="style\.css"/g, `href="./${assets.style}"`);
@@ -171,7 +193,10 @@ const sourceIndex = fs.readFileSync(path.join(ROOT, 'webapp/index.html'), 'utf8'
 fs.writeFileSync(
   indexPath,
   finalizeHtmlCsp(transformIndexHtml(sourceIndex, assets), {
-    connectUrls: [process.env.REMINDER_ENDPOINT_URL || ''],
+    connectUrls: [
+      process.env.REMINDER_ENDPOINT_URL || '',
+      process.env.WEBPUSH_ENDPOINT_URL || '',
+    ],
   }),
 );
 

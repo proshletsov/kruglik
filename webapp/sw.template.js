@@ -208,3 +208,56 @@ self.addEventListener('fetch', function (event) {
 
   event.respondWith(handleAsset(req));
 });
+
+self.addEventListener('push', function (event) {
+  event.waitUntil(
+    self.registration.showNotification('Круглик', {
+      body: 'Круглик: приближается плановая дата платежа',
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      tag: 'kruglik-reminder',
+      renotify: false,
+      data: { url: './#timeline' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  event.waitUntil(
+    (async function () {
+      const scopeUrl = self.registration ? String(self.registration.scope || '') : '';
+      let clientList = [];
+      try {
+        clientList = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+      } catch (err) {
+        clientList = [];
+      }
+      for (let i = 0; i < clientList.length; i++) {
+        const client = clientList[i];
+        if (
+          client &&
+          scopeUrl &&
+          typeof client.url === 'string' &&
+          client.url.indexOf(scopeUrl) === 0
+        ) {
+          try {
+            if (typeof client.focus === 'function') await client.focus();
+          } catch (err) {
+            /* фокус мог быть недоступен */
+          }
+          if (typeof client.postMessage === 'function') {
+            client.postMessage({ type: 'OPEN_TIMELINE' });
+          }
+          return;
+        }
+      }
+      if (self.clients && typeof self.clients.openWindow === 'function') {
+        await self.clients.openWindow('./#timeline');
+      }
+    })(),
+  );
+});

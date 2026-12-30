@@ -116,8 +116,11 @@ android/                 # Android-оболочка (Java, ресурсы, ма�
 ```bash
 npm ci
 
-# Сборка с URL эндпоинта Telegram-уведомлений (без секретов в репозитории):
-REMINDER_ENDPOINT_URL="https://<ваш-эндпоинт>/api/reminders" npm run build:pwa
+# Сборка с URL эндпоинтов уведомлений и публичным VAPID-ключом (без секретов в репозитории):
+REMINDER_ENDPOINT_URL="https://<ваш-эндпоинт>/api/reminders" \
+WEBPUSH_ENDPOINT_URL="https://<ваш-эндпоинт>/api/webpush" \
+VAPID_PUBLIC_KEY="<публичный VAPID P-256 base64url>" \
+npm run build:pwa
 
 # Публичные проверки (используются в CI)
 npm run check:pwa
@@ -173,7 +176,7 @@ CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 - `/start` отвечает любому пользователю Telegram приветствием и кнопкой `web_app` на публичную PWA; данные владельца не раскрываются. Каждый пользователь создаёт свой локальный зашифрованный сейф (Zero-Knowledge).
 - Клиент отправляет в `/api/reminders` только `initData` и список `{ id, at }` (JSON в теле с `Content-Type: text/plain`, simple request без CORS-preflight). Названия банков, карт, суммы и остатки не передаются; сервер сам подставляет нейтральный текст.
 - Сервер проверяет подпись `initData` (HMAC-SHA256 по спецификации Telegram Web Apps, `auth_date` ≤ 24 ч), хранит напоминания по ключу пользователя (`replace-all`) и cron `*/15 * * * *` рассылает наступившие с кнопкой «Открыть Круглик».
-- Секреты Telegram (`BOT_TOKEN`, опциональный `NOTIFY_TOKEN`) задаются в env или приватном `tgcloud/lib/config.js` и не коммитятся. URL эндпоинта уведомлений для GitHub Pages передаётся при сборке через `REMINDER_ENDPOINT_URL` (в Actions — переменная репозитория `vars.REMINDER_ENDPOINT_URL`).
+- Секреты Telegram (`BOT_TOKEN`, опциональный `NOTIFY_TOKEN`) и VAPID (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_JWK`, `VAPID_SUBJECT`) задаются в env или приватном `tgcloud/lib/config.js` и не коммитятся. URL эндпоинта Telegram-уведомлений и Web Push для GitHub Pages передаются при сборке через `REMINDER_ENDPOINT_URL` и `WEBPUSH_ENDPOINT_URL` (публичный ключ — `VAPID_PUBLIC_KEY`), в Actions — переменные репозитория `vars.REMINDER_ENDPOINT_URL`, `vars.WEBPUSH_ENDPOINT_URL`, `vars.VAPID_PUBLIC_KEY`.
 - Если включён Telegram-контекст (`tgWebAppData`), `telegram-web-app.js` грузится асинхронно; в обычной PWA с экрана «Домой» и в APK офлайн-запрос к `telegram.org` не выполняется.
 
 ## Безопасность

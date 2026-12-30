@@ -36,7 +36,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "node scripts/verify.mjs && node scripts/test-logic.mjs && node scripts/test-failures.mjs && node scripts/test-offline.mjs && node scripts/test-subscriptions.mjs && node scripts/test-picker.mjs && node scripts/test-tariffs.mjs && node scripts/test-money.mjs && node scripts/test-receipts.mjs && node scripts/test-security.mjs && node scripts/test-telegram-env.mjs",
-    "check:pwa": "node scripts/build-app.mjs --check && node scripts/verify-pwa.mjs && node scripts/test-vault.mjs && node scripts/test-device-unlock.mjs && node scripts/test-owners.mjs && node scripts/test-sync.mjs && node scripts/test-ics.mjs && node scripts/test-offline.mjs && node scripts/test-format.mjs && node scripts/test-initdata.mjs && node scripts/test-reminders.mjs && node scripts/test-templates.mjs && node scripts/test-subscriptions.mjs && node scripts/test-picker.mjs && node scripts/test-tariffs.mjs && node scripts/test-money.mjs && node scripts/test-receipts.mjs && node scripts/test-security.mjs && node scripts/test-telegram-env.mjs && node scripts/test-pwa.mjs && npm run lint",
+    "check:pwa": "node scripts/build-app.mjs --check && node scripts/verify-pwa.mjs && node scripts/test-vault.mjs && node scripts/test-device-unlock.mjs && node scripts/test-owners.mjs && node scripts/test-sync.mjs && node scripts/test-ics.mjs && node scripts/test-offline.mjs && node scripts/test-format.mjs && node scripts/test-initdata.mjs && node scripts/test-reminders.mjs && node scripts/test-webpush.mjs && node scripts/test-templates.mjs && node scripts/test-subscriptions.mjs && node scripts/test-picker.mjs && node scripts/test-tariffs.mjs && node scripts/test-money.mjs && node scripts/test-receipts.mjs && node scripts/test-security.mjs && node scripts/test-telegram-env.mjs && node scripts/test-pwa.mjs && npm run lint",
     "release:shots": "node scripts/release-screenshots.mjs",
     "release:publish": "node scripts/publish-release.mjs",
     "smoke:cloud": "node scripts/smoke-cloud.mjs",
@@ -45,7 +45,8 @@
     "migrate": "npx tgcloud migrate",
     "run": "npx tgcloud run",
     "apk": "bash scripts/build-apk.sh",
-    "test:tariffs": "node scripts/test-tariffs.mjs"
+    "test:tariffs": "node scripts/test-tariffs.mjs",
+    "test:webpush": "node scripts/test-webpush.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
