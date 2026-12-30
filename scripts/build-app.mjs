@@ -89,6 +89,7 @@ function sameContent(a, b) {
 async function main() {
 if (checkOnly) {
   const tmpDir = '/tmp/opencode';
+  fs.mkdirSync(tmpDir, { recursive: true });
   const tmpJs = path.join(tmpDir, 'cardminder-app-check-' + process.pid + '.js');
   const tmpCss = path.join(tmpDir, 'cardminder-css-check-' + process.pid + '.css');
   const tmpQr = path.join(tmpDir, 'cardminder-qr-check-' + process.pid + '.js');
