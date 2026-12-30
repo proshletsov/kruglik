@@ -838,6 +838,8 @@ test('Подписки на Аналитике: единый блок, свод�
   );
   await expect(longCard.locator('.subscription-meta')).toContainText('Напомнить за 3 дн.');
   await expect(longCard).not.toContainText('Оплачено до');
+  // Для долгой подписки (> 365 дн.) шкала не рендерится вообще.
+  await expect(longCard.locator('.grace-ruler-wrap--sub')).toHaveCount(0);
 
   const itemNames = function () {
     return section.locator('.subscription-item .subscription-name').evaluateAll(function (els) {
@@ -862,6 +864,16 @@ test('Подписки на Аналитике: единый блок, свод�
 
   // Компактная карточка: видима только «Оплачено / Следующий период», остальное в «•••».
   const urgentCard = section.locator('.subscription-item', { hasText: 'Срочная подписка' });
+  // Шкала ≤ 365 дн.: слева 0 дн., справа остаток, маркер ближе к правому краю.
+  const urgentRuler = urgentCard.locator('.grace-ruler-wrap--sub');
+  await expect(urgentRuler.locator('.grace-ruler-edge').first()).toHaveText('0 дн.');
+  await expect(urgentRuler.locator('.grace-ruler-edge').last()).toHaveText('ост. 5 дн.');
+  const urgentRulerPos = await urgentRuler
+    .locator('.grace-ruler')
+    .evaluate(function (el) {
+      return parseFloat(el.style.getPropertyValue('--ruler-pos'));
+    });
+  expect(urgentRulerPos).toBeGreaterThan(80);
   await expect(urgentCard.locator('[data-action="advance-subscription"]')).toBeVisible();
   await expect(urgentCard.locator('.subscription-menu')).toHaveClass(/hidden/);
   await expect(urgentCard.locator('[data-action="edit-subscription"]')).toBeHidden();

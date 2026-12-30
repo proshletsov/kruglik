@@ -4979,6 +4979,16 @@ textarea,
 
 .grace-ruler-wrap--sub {
   margin: 2px 0;
+  gap: 6px;
+}
+
+.grace-ruler-wrap--sub .grace-ruler-edge {
+  min-width: 28px;
+  font-size: 10.5px;
+}
+
+.grace-ruler-wrap--sub .grace-ruler-edge:last-child {
+  min-width: 48px;
 }
 
 .grace-ruler-edge {

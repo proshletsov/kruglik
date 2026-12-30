@@ -4823,14 +4823,30 @@ import {
         : s.period === 'days'
           ? Math.max(1, Number(s.period_days) || 30)
           : 30;
-    const subLeft = s.paused
-      ? 0
-      : s.days_left != null
-        ? Math.max(0, Number(s.days_left) || 0)
-        : subSpan;
-    const subPct = s.paused
-      ? 0
-      : 100 - Math.min(100, Math.round((subLeft / Math.max(subSpan, subLeft, 1)) * 100));
+    const subDaysLeft =
+      s.days_left != null && Number.isFinite(Number(s.days_left))
+        ? Math.max(0, Math.round(Number(s.days_left)))
+        : null;
+    const hideSubRuler = subDaysLeft != null && subDaysLeft > 365;
+    const subLeft = s.paused ? 0 : subDaysLeft != null ? subDaysLeft : subSpan;
+    const subElapsed = Math.max(
+      0,
+      Math.min(subSpan, subSpan - Math.min(subLeft, subSpan)),
+    );
+    const subPct = s.paused ? 0 : Math.round((subElapsed / Math.max(subSpan, 1)) * 100);
+    const subRulerRight =
+      s.paused || subDaysLeft == null
+        ? nowrapHtml(esc(subSpan) + ' дн.')
+        : nowrapHtml('ост. ' + esc(subLeft) + ' дн.');
+    const subRuler = hideSubRuler
+      ? ''
+      : '<div class="grace-ruler-wrap grace-ruler-wrap--sub"><span class="grace-ruler-edge">' +
+        nowrapHtml('0 дн.') +
+        '</span>' +
+        graceRulerHtml(subPct, 'grace-ruler--sub') +
+        '<span class="grace-ruler-edge">' +
+        subRulerRight +
+        '</span></div>';
     return (
       '<article class="subscription-item' +
       (paused ? ' paused' : '') +
@@ -4850,11 +4866,7 @@ import {
       '" aria-label="Действия с подпиской" aria-expanded="false">•••</button>' +
       '</div>' +
       (badges ? '<div class="subscription-badges">' + badges + '</div>' : '') +
-      '<div class="grace-ruler-wrap grace-ruler-wrap--sub"><span class="grace-ruler-edge">0</span>' +
-      graceRulerHtml(subPct, 'grace-ruler--sub') +
-      '<span class="grace-ruler-edge">' +
-      nowrapHtml(esc(subSpan) + ' дн.') +
-      '</span></div>' +
+      subRuler +
       '<div class="subscription-next-charge">Следующее списание: ' +
       dateHtml(date) +
       ' ' +
