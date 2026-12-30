@@ -87,6 +87,12 @@ webapp/                  # PWA/Mini App: index.html, style.css, app.js
   src/theme.js           # тема оформления (Telegram/системная/ручная), createThemeController
   src/apk-update.js      # проверка и установка обновлений APK из GitHub Releases
   src/payment-preview.js # превью платежей, комиссий и тарифов
+  src/receipts-ui.js     # чеки: QR-сканер, позиции, фото, токен проверки
+  src/handlers.js        # делегированные обработчики событий UI
+  src/vault-ui.js        # криптосейф, разблокировка, смена фразы, автоблокировка
+  src/render-cards.js    # рендер карт, подписок, долга, календаря и таймлайна
+  src/render-operations.js # рендер счетов, операций и аналитики
+  src/render-settings.js # рендер настроек, уведомлений и Web Push-блока
   src/yandex-sync.js     # OAuth, Яндекс Диск, облачные бэкапы и синхронизация
   src/telegram.js        # Telegram WebApp: initData, BackButton, тема, haptic
   src/reminders.js       # локальные напоминания, Telegram и Web Push хелперы
