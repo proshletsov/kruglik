@@ -1324,7 +1324,7 @@ async function main() {
     'parseYandexOAuthHash',
     'pendingYandexManualToken',
     'Ваш OAuth-токен Яндекс Диска',
-    '📋 Скопировать токен',
+    'Скопировать токен',
     'copy-yandex-manual-token',
     'apply-yandex-manual-token',
     'yandex-manual-token',

@@ -770,7 +770,7 @@ try {
     appJs.includes('syncConflictChoiceClasses') &&
       appJs.includes('sync-choice-newer') &&
       appJs.includes('sync-choice-older') &&
-      css.includes('--orange: #f08a4b') &&
+      css.includes('--orange: #c78a5a') &&
       css.includes('.btn.sync-choice-newer') &&
       css.includes('.btn.sync-choice-older') &&
       css.includes('background: var(--green)') &&

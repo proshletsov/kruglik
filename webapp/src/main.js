@@ -93,6 +93,7 @@ import {
   sortSubscriptionsForDisplay,
 } from './subscriptions.js';
 
+import { icon } from './icons.js';
 import { debugLog } from './debug.js';
 import {
   getTg,
@@ -113,6 +114,70 @@ import {
 } from './reminders.js';
 
   let tg = getTg();
+
+  /* ---------------- Форматирование чисел и неразрывные токены ---------------- */
+
+  const NBSP = '\u00A0';
+  const NUMERIC_UNITS_RE =
+    /\d{2}\.\d{2}\.\d{4}|(?:≈\s*)?(?:\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(?:\s*(?:₽|\$|€)(?:\/(?:мес|год|день|дн\.|шт\.?))?|\s*(?:%|дн\.|шт\.?))?|(?:≈\s*)?(?:₽|\$|€)\d+(?:[.,]\d+)?(?:\/(?:мес|год|день|дн\.|шт\.?))?/g;
+
+  function nbspText(value) {
+    return String(value == null ? '' : value)
+      .replace(/[\u202F\u2009]/g, ' ')
+      .replace(/ /g, NBSP);
+  }
+
+  function nowrapHtml(value) {
+    return '<span class="nowrap">' + nbspText(value) + '</span>';
+  }
+
+  function moneyHtml(value) {
+    return nowrapHtml(fmtMoney(value));
+  }
+
+  function currencyHtml(value, currency) {
+    return nowrapHtml(formatCurrencyAmount(value, currency));
+  }
+
+  function percentText(value) {
+    const raw = String(value == null ? '' : value).trim().replace(',', '.');
+    const n = Number(raw);
+    if (!raw || !Number.isFinite(n)) {
+      return String(value == null ? '' : value).replace('.', ',') + '%';
+    }
+    const rounded = Math.round(n * 100) / 100;
+    return String(rounded).replace('.', ',') + '%';
+  }
+
+  function percentHtml(value) {
+    return nowrapHtml(percentText(value));
+  }
+
+  function moneyText(value) {
+    return nbspText(fmtMoney(value));
+  }
+
+  function dateHtml(value) {
+    return value ? nowrapHtml(value) : '';
+  }
+
+  /** Экранирует текст и оборачивает суммы, проценты, единицы и даты в .nowrap. */
+  function wrapNumericUnits(value) {
+    const safe = esc(String(value == null ? '' : value));
+    return safe.replace(NUMERIC_UNITS_RE, function (match) {
+      if (!/[₽$€%]|дн\.|шт\.|≈|\d{2}\.\d{2}\.\d{4}/.test(match)) return match;
+      return '<span class="nowrap">' + match.replace(/\s/g, NBSP) + '</span>';
+    });
+  }
+
+  function currencyTotalsHtml(groups) {
+    return formatCurrencyTotals(groups)
+      .split(' + ')
+      .map(function (part) {
+        return nowrapHtml(part);
+      })
+      .join(' + ');
+  }
   const ANDROID_BRIDGE = window.CardMinderAndroid || null;
   const IS_PWA = Boolean(window.CARDMINDER_PWA);
   // Режим определяется в init() после загрузки telegram-web-app.js:
@@ -194,7 +259,7 @@ import {
   function privateModeBannerHtml() {
     if (!isTelegramPrivateLocalMode()) return '';
     return (
-      '<div class="private-mode-banner" role="note">🔒 <b>Приватный режим:</b> ' +
+      '<div class="private-mode-banner" role="note">' + icon('lock') + ' <b>Приватный режим:</b> ' +
       'ваши данные шифруются и хранятся локально на вашем устройстве. ' +
       'Для переноса между устройствами подключите ваш Яндекс Диск или используйте локальный файл в настройках.</div>'
     );
@@ -450,7 +515,7 @@ import {
       const message = pendingError;
       pendingOAuthError = null;
       haptic('error');
-      toast('⚠️ Яндекс OAuth: ' + message, 'error');
+      toast('Яндекс OAuth: ' + message, 'error');
       return;
     }
     processPendingOAuth()
@@ -920,7 +985,7 @@ import {
     }
     root.dataset.theme = attr;
     const resolved = attr === 'auto' ? (systemPrefersLight() ? 'light' : 'dark') : attr;
-    const bg = resolved === 'light' ? '#eef4f5' : '#0d1322';
+    const bg = resolved === 'light' ? '#f3efe6' : '#141311';
     root.style.colorScheme = resolved;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', bg);
@@ -1138,13 +1203,13 @@ import {
       haptic('success');
       toast(
         nextValue
-          ? '⏱ Автоматический бэкап в чат Telegram включён'
-          : '⏱ Автоматический бэкап в чат Telegram отключён',
+          ? 'Автоматический бэкап в чат Telegram включён'
+          : 'Автоматический бэкап в чат Telegram отключён',
       );
       saved = true;
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
     }
@@ -1166,13 +1231,13 @@ import {
       haptic('success');
       toast(
         nextValue
-          ? '☁️ Автовыгрузка на Яндекс Диск включена'
-          : '☁️ Автовыгрузка на Яндекс Диск отключена',
+          ? 'Автовыгрузка на Яндекс Диск включена'
+          : 'Автовыгрузка на Яндекс Диск отключена',
       );
       saved = true;
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
     }
@@ -1186,7 +1251,7 @@ import {
     if (enabled) {
       const initData = getInitData(tg);
       if (!initData) {
-        toast('📨 Доступно внутри Telegram Mini App');
+        toast('Доступно внутри Telegram Mini App');
       } else {
         await sendTelegramReminders({
           enabled: true,
@@ -1197,11 +1262,11 @@ import {
         }).catch(function (err) {
           debugLog('telegramRemindersEnable', err);
         });
-        toast('📨 Уведомления в Telegram включены');
+        toast('Уведомления в Telegram включены');
       }
     } else {
       await clearTelegramReminders();
-      toast('🔕 Уведомления в Telegram выключены');
+      toast('Уведомления в Telegram выключены');
     }
     if (state.tab === 'backup' && !state.vaultGate) render();
   }
@@ -1210,7 +1275,7 @@ import {
     if (state.busy) return;
     const initData = getInitData(tg);
     if (!initData) {
-      toast('⚠️ Откройте Круглик внутри Telegram', 'error');
+      toast('Откройте Круглик внутри Telegram', 'error');
       return;
     }
     state.busy = true;
@@ -1218,12 +1283,12 @@ import {
     try {
       await sendTestReminder({ initData, endpoint: getReminderEndpoint() });
       haptic('success');
-      toast('🔔 Тестовое уведомление отправлено в Telegram');
+      toast('Тестовое уведомление отправлено в Telegram');
     } catch (err) {
       haptic('error');
       debugLog('sendTelegramTest', err);
       toast(
-        '⚠️ ' + (err && err.message ? err.message : 'Не удалось отправить уведомление'),
+        (err && err.message ? err.message : 'Не удалось отправить уведомление'),
         'error',
       );
     } finally {
@@ -1569,8 +1634,8 @@ import {
       state.pendingShareFile = file ? { filename: filename, mime: type, file: file } : null;
       state.pendingFileUrl = url;
       const html =
-        '<div class="modal-header"><div class="modal-title">📎 Сохранение файла</div>' +
-        '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+        '<div class="modal-header"><div class="modal-title">' + icon('info') + ' Сохранение файла</div>' +
+        '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
         '<div class="modal-info"><div><b>' +
         esc(filename) +
         '</b></div><div class="field-hint">' +
@@ -1580,14 +1645,14 @@ import {
         url +
         '" download="' +
         esc(filename) +
-        '" target="_blank" rel="noopener">📥 Скачать / открыть файл</a>' +
+        '" target="_blank" rel="noopener">' + icon('download') + ' Скачать / открыть файл</a>' +
         (canShare
-          ? '<button type="button" class="btn btn-primary" data-modal-action="share-pending-file">📤 Поделиться (Календарь / Файлы)</button>'
+          ? '<button type="button" class="btn btn-primary" data-modal-action="share-pending-file">' + icon('upload') + ' Поделиться (Календарь / Файлы)</button>'
           : '') +
         '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Закрыть</button></div>';
       openModal(html);
     } catch (err) {
-      toast('⚠️ Не удалось подготовить файл', 'error');
+      toast('Не удалось подготовить файл', 'error');
     }
   }
 
@@ -1674,11 +1739,11 @@ import {
       lines.push('Новый дедлайн: ' + formatDateRu(floatingGraceDueClient(spendDate, card)));
     }
     if (spendDate < today) {
-      lines.push('⚠️ Дата траты в прошлом — проверьте, что дедлайн посчитан от нужной даты.');
+      lines.push('Дата траты в прошлом — проверьте, что дедлайн посчитан от нужной даты.');
     }
     preview.innerHTML = lines
       .map(function (line) {
-        return '<div>' + esc(line) + '</div>';
+        return '<div>' + wrapNumericUnits(line) + '</div>';
       })
       .join('');
   }
@@ -1810,9 +1875,9 @@ import {
     if (hint) {
       hint.textContent =
         'Комиссия банка: ' +
-        fmtMoney(commission) +
+        moneyText(commission) +
         ' • Итого в долг пойдёт: ' +
-        fmtMoney(total);
+        moneyText(total);
     }
   }
 
@@ -1872,9 +1937,9 @@ import {
     if (hint) {
       hint.textContent =
         'Комиссия банка: ' +
-        fmtMoney(commission) +
+        moneyText(commission) +
         ' • Итого в долг пойдёт: ' +
-        fmtMoney(total);
+        moneyText(total);
     }
   }
 
@@ -1977,7 +2042,7 @@ import {
     }
     preview.innerHTML = lines
       .map(function (line) {
-        return '<div>' + esc(line) + '</div>';
+        return '<div>' + wrapNumericUnits(line) + '</div>';
       })
       .join('');
   }
@@ -2168,7 +2233,7 @@ import {
         state.offline = true;
       } else if (state.data) {
         state.offline = true;
-        toast('⚠️ ' + state.error, 'error');
+        toast('' + state.error, 'error');
       }
     } finally {
       state.loading = false;
@@ -2187,7 +2252,7 @@ import {
     const syncBtn = document.getElementById('sync-btn');
     if (syncBtn) syncBtn.style.display = showSetup ? 'none' : '';
     updateHeaderSyncButton();
-    // Меню ☰ доступно всегда: при загрузке, сетевой ошибке и до разблокировки сейфа.
+    // Меню доступно всегда: при загрузке, сетевой ошибке и до разблокировки сейфа.
     const menuBtn = document.getElementById('menu-btn');
     if (menuBtn) menuBtn.style.display = '';
   }
@@ -2313,14 +2378,14 @@ import {
     setAppModeUi();
     const title = isLegacy ? 'Защитите данные' : 'Создайте сейф';
     const isolatedHint = isTelegramWebViewWithoutInitData()
-      ? '<div class="field-hint">⚠️ Круглик открыт во встроенном браузере Telegram без привязки к аккаунту — локальный сейф здесь может не сохраняться между запусками. Для надёжного хранения установите Круглик на экран «Домой» (PWA) или откройте Mini App из меню бота.</div>'
+      ? '<div class="field-hint">' + icon('alert') + ' Круглик открыт во встроенном браузере Telegram без привязки к аккаунту — локальный сейф здесь может не сохраняться между запусками. Для надёжного хранения установите Круглик на экран «Домой» (PWA) или откройте Mini App из меню бота.</div>'
       : '';
     const subtitle = isLegacy
       ? 'Найдены локальные данные в старом формате. Задайте парольную фразу — они будут зашифрованы на этом устройстве.'
       : 'Данные на устройстве будут зашифрованы (AES-256-GCM, ключ из парольной фразы).';
     const html =
       '<div class="setup-screen">' +
-      '<div class="setup-hero"><div class="setup-logo">🔐</div><div class="setup-title">' +
+      '<div class="setup-hero"><div class="setup-logo">' + icon('lock') + '</div><div class="setup-title">' +
       title +
       '</div><div class="setup-subtitle">' +
       subtitle +
@@ -2330,20 +2395,20 @@ import {
       '<div class="section-card setup-option">' +
       '<div class="field"><label for="vault-pass">Парольная фраза</label><input id="vault-pass" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" minlength="8" placeholder="не короче 8 символов"></div>' +
       '<div class="field"><label for="vault-pass2">Повторите парольную фразу</label><input id="vault-pass2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="ещё раз"></div>' +
-      '<div class="error-box">⚠️ <b>Восстановить забытую парольную фразу невозможно.</b> Мы её не храним и не можем сбросить. Если забыть фразу, данные на устройстве и в облаке не расшифровать — останется только начать с нового сейфа или импортировать старый JSON-бэкап.</div>' +
-      '<div class="field-hint">💡 Сразу сохраните фразу в менеджере паролей (например, «Google Пароли» или «Пароли» на iPhone) или другом надёжном месте.</div>' +
+      '<div class="error-box">' + icon('alert') + ' <b>Восстановить забытую парольную фразу невозможно.</b> Мы её не храним и не можем сбросить. Если забыть фразу, данные на устройстве и в облаке не расшифровать — останется только начать с нового сейфа или импортировать старый JSON-бэкап.</div>' +
+      '<div class="field-hint">' + icon('info') + ' Сразу сохраните фразу в менеджере паролей (например, «Google Пароли» или «Пароли» на iPhone) или другом надёжном месте.</div>' +
       '<div class="field-hint" id="vault-strength">Надёжность фразы: — (минимум 8 символов)</div>' +
       '<div class="field-hint">После создания включится быстрый вход на этом устройстве (Face ID / Android Keystore / защищённый ключ браузера), если он поддерживается.</div>' +
       '<div class="setup-error" id="vault-error">' +
       esc(errorText || '') +
       '</div>' +
-      '<button type="button" class="btn btn-primary" data-action="vault-create">🔐 Создать зашифрованный сейф</button>' +
+      '<button type="button" class="btn btn-primary" data-action="vault-create">' + icon('lock') + ' Создать зашифрованный сейф</button>' +
       '</div>' +
       (!isLegacy
         ? '<div class="section-card setup-option">' +
-          '<div class="setup-option-title">☁️ Уже есть сейф в Яндекс Диске?</div>' +
+          '<div class="setup-option-title">' + icon('cloud') + ' Уже есть сейф в Яндекс Диске?</div>' +
           '<div class="field-hint">На новом устройстве восстановите зашифрованный сейф <b>app:/vault.enc</b> из облака — понадобится только парольная фраза. Создавать новый локальный сейф не нужно.</div>' +
-          '<button type="button" class="btn btn-ghost" data-action="vault-new-device-restore">☁️ Восстановить с Яндекс Диска</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="vault-new-device-restore">' + icon('cloud') + ' Восстановить с Яндекс Диска</button>' +
           '</div>'
         : '') +
       '</div>';
@@ -2359,17 +2424,17 @@ import {
 
   function openNewDeviceRestoreModal(errorText) {
     const html =
-      '<div class="modal-header"><div class="modal-title">☁️ Восстановление с Яндекс Диска</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('cloud') + ' Восстановление с Яндекс Диска</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field-hint">На новом устройстве скачайте зашифрованный сейф <b>app:/vault.enc</b> и расшифруйте его парольной фразой. Локальный сейф будет создан из облачного файла.</div>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="new-device-oauth">🔐 Войти через Яндекс</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="new-device-oauth">' + icon('lock') + ' Войти через Яндекс</button>' +
       '<div class="field-hint" style="text-align:center">или вставьте токен вручную</div>' +
       '<div class="field"><label for="new-device-token">OAuth-токен Яндекс Диска</label><textarea id="new-device-token" rows="3" autocomplete="off" spellcheck="false" placeholder="Вставьте токен, полученный для вашего приложения"></textarea></div>' +
       '<div class="setup-error" id="new-device-error">' +
       esc(errorText || '') +
       '</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="new-device-download">⬇️ Скачать сейф</button></div>';
+      '<button type="button" class="btn btn-primary" data-modal-action="new-device-download">' + icon('download') + ' Скачать сейф</button></div>';
     openModal(html);
   }
 
@@ -2380,8 +2445,8 @@ import {
     if (meta.size != null) parts.push(formatBackupSize(meta.size));
     const info = parts.filter(Boolean).join(' · ');
     const html =
-      '<div class="modal-header"><div class="modal-title">🔑 Фраза облачного сейфа</div>' +
-      '<button type="button" class="modal-close" data-modal-action="new-device-cancel" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('lock') + ' Фраза облачного сейфа</div>' +
+      '<button type="button" class="modal-close" data-modal-action="new-device-cancel" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="modal-info"><div>Файл: <b>app:/vault.enc</b>' +
       (info ? ' · ' + esc(info) : '') +
       '</div></div>' +
@@ -2389,7 +2454,7 @@ import {
       '<div class="field"><label for="new-device-pass">Парольная фраза</label><input id="new-device-pass" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></div>' +
       '<div class="setup-error" id="new-device-error"></div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="new-device-cancel">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="new-device-restore">🔓 Расшифровать и восстановить</button></div>';
+      '<button type="button" class="btn btn-primary" data-modal-action="new-device-restore">' + icon('lock') + ' Расшифровать и восстановить</button></div>';
     openModal(html);
   }
 
@@ -2399,7 +2464,7 @@ import {
     if (errEl) errEl.textContent = '';
     if (!value) {
       if (errEl) errEl.textContent = 'Введите OAuth-токен Яндекс Диска';
-      else toast('⚠️ Введите OAuth-токен Яндекс Диска', 'error');
+      else toast('Введите OAuth-токен Яндекс Диска', 'error');
       return;
     }
     if (state.busy) return;
@@ -2447,14 +2512,14 @@ import {
       haptic('success');
       await ensureDeviceUnlockEnabled();
       await onVaultUnlocked();
-      toast('☁️ Сейф восстановлен из Яндекс Диска');
+      toast('Сейф восстановлен из Яндекс Диска');
     } catch (err) {
       const msg =
         err && (err.message || err.description)
           ? err.message || err.description
           : 'Не удалось восстановить сейф';
       if (errEl) errEl.textContent = msg;
-      else toast('⚠️ ' + msg, 'error');
+      else toast('' + msg, 'error');
       if (passEl) passEl.value = '';
       haptic('error');
       if (btn) btn.disabled = false;
@@ -2499,13 +2564,13 @@ import {
     setAppModeUi();
     const hasDevice = Boolean(deviceInfo && deviceInfo.enabled);
     const deviceBlock = hasDevice
-      ? '<button type="button" class="btn btn-primary" data-action="vault-device-unlock">🔓 Быстрый вход (' +
+      ? '<button type="button" class="btn btn-primary" data-action="vault-device-unlock">' + icon('lock') + ' Быстрый вход (' +
         esc(deviceUnlockMethodLabel(deviceInfo.method)) +
         ')</button><div class="field-hint" style="text-align:center">или введите парольную фразу</div>'
       : '';
     const html =
       '<div class="setup-screen">' +
-      '<div class="setup-hero"><div class="setup-logo">🔒</div><div class="setup-title">Сейф заблокирован</div><div class="setup-subtitle">' +
+      '<div class="setup-hero"><div class="setup-logo">' + icon('lock') + '</div><div class="setup-title">Сейф заблокирован</div><div class="setup-subtitle">' +
       (hasDevice
         ? 'Разблокируйте быстрым входом или введите парольную фразу.'
         : 'Введите парольную фразу, чтобы расшифровать данные на этом устройстве.') +
@@ -2519,7 +2584,7 @@ import {
       '</div>' +
       '<button type="button" class="btn ' +
       (hasDevice ? 'btn-ghost' : 'btn-primary') +
-      '" data-action="vault-unlock">🔓 Разблокировать</button>' +
+      '" data-action="vault-unlock">' + icon('lock') + ' Разблокировать</button>' +
       '<button type="button" class="btn btn-ghost" data-action="vault-forgot">Забыли парольную фразу?</button>' +
       '</div>' +
       '</div>';
@@ -2534,7 +2599,7 @@ import {
     setAppModeUi();
     const html =
       '<div class="setup-screen">' +
-      '<div class="setup-hero"><div class="setup-logo">⚠️</div><div class="setup-title">Сейф повреждён</div><div class="setup-subtitle">Не удалось прочитать зашифрованное хранилище на этом устройстве.</div></div>' +
+      '<div class="setup-hero"><div class="setup-logo">' + icon('alert') + '</div><div class="setup-title">Сейф повреждён</div><div class="setup-subtitle">Не удалось прочитать зашифрованное хранилище на этом устройстве.</div></div>' +
       privateModeBannerHtml() +
       '<div class="section-card setup-option">' +
       '<div class="setup-error">' +
@@ -2556,24 +2621,24 @@ import {
     if (step === 'confirm') {
       html =
         '<div class="setup-screen">' +
-        '<div class="setup-hero"><div class="setup-logo">⚠️</div><div class="setup-title">Сбросить локальный сейф?</div></div>' +
+        '<div class="setup-hero"><div class="setup-logo">' + icon('alert') + '</div><div class="setup-title">Сбросить локальный сейф?</div></div>' +
         '<div class="section-card setup-option">' +
         '<div class="error-box">Это действие необратимо. На этом устройстве будут удалены зашифрованный сейф, сохранённый быстрый вход, локальный токен Яндекс Диска и кэш. Облачный файл <b>app:/vault.enc</b> не удаляется, но открыть его без старой парольной фразы нельзя.</div>' +
         '<div class="field-hint">После сброса вы сможете создать новую парольную фразу и при необходимости импортировать старый JSON-бэкап в «Настройки» → «Восстановить из JSON / .enc».</div>' +
         '<div class="setup-error" id="vault-error"></div>' +
         '<button type="button" class="btn btn-ghost" data-action="vault-forgot">← Отмена</button>' +
-        '<button type="button" class="btn btn-danger" data-action="vault-reset-do">🗑 Да, удалить локальные данные</button>' +
+        '<button type="button" class="btn btn-danger" data-action="vault-reset-do">' + icon('trash') + ' Да, удалить локальные данные</button>' +
         '</div>' +
         '</div>';
     } else {
       html =
         '<div class="setup-screen">' +
-        '<div class="setup-hero"><div class="setup-logo">🆘</div><div class="setup-title">Восстановление доступа</div><div class="setup-subtitle">Парольная фраза не хранится — восстановить её невозможно.</div></div>' +
+        '<div class="setup-hero"><div class="setup-logo">' + icon('alert') + '</div><div class="setup-title">Восстановление доступа</div><div class="setup-subtitle">Парольная фраза не хранится — восстановить её невозможно.</div></div>' +
         '<div class="section-card setup-option">' +
         '<div class="error-box">Без парольной фразы зашифрованные данные (локальные и облачные) расшифровать нельзя. Если доступен быстрый вход (Face ID / Android Keystore / ключ устройства), вернитесь и используйте его — затем новую фразу можно задать в «Настройки» → «Безопасность и доступ».</div>' +
         '<div class="field-hint">Если быстрый вход недоступен, единственный вариант на этом устройстве — сбросить локальный сейф и создать новый с новой фразой. Локальные карты и настройки будут удалены; старый JSON-бэкап можно импортировать после сброса.</div>' +
         '<button type="button" class="btn btn-primary" data-action="vault-back-unlock">← Вернуться к разблокировке</button>' +
-        '<button type="button" class="btn btn-ghost danger" data-action="vault-reset-confirm">🗑 Сбросить локальный сейф</button>' +
+        '<button type="button" class="btn btn-ghost danger" data-action="vault-reset-confirm">' + icon('trash') + ' Сбросить локальный сейф</button>' +
         '</div>' +
         '</div>';
     }
@@ -2606,14 +2671,14 @@ import {
       }
       haptic('success');
       await openVaultGate();
-      toast('🗑 Локальный сейф сброшен — создайте новую фразу');
+      toast('Локальный сейф сброшен — создайте новую фразу');
     } catch (err) {
       const el = document.getElementById('vault-error');
       if (el) el.textContent = err && err.message ? err.message : 'Не удалось сбросить сейф';
       haptic('error');
       if (btn) {
         btn.disabled = false;
-        btn.textContent = '🗑 Да, удалить локальные данные';
+        btn.textContent = 'Да, удалить локальные данные';
       }
     } finally {
       state.busy = false;
@@ -2714,7 +2779,7 @@ import {
       if (passEl) passEl.value = '';
       if (pass2El) pass2El.value = '';
       haptic('success');
-      toast(res && res.migrated ? '🔐 Данные зашифрованы' : '🔐 Сейф создан');
+      toast(res && res.migrated ? 'Данные зашифрованы' : 'Сейф создан');
       await ensureDeviceUnlockEnabled();
       await onVaultUnlocked();
     } catch (err) {
@@ -2808,10 +2873,10 @@ import {
       await window.CardMinderBackend.vault.enableDeviceUnlock();
       await refreshDeviceUnlockState();
       haptic('success');
-      toast('🔓 Быстрый вход включён');
+      toast('Быстрый вход включён');
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : 'Не удалось включить быстрый вход'), 'error');
+      toast('' + (err && err.message ? err.message : 'Не удалось включить быстрый вход'), 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -2827,10 +2892,10 @@ import {
       await window.CardMinderBackend.vault.disableDeviceUnlock();
       await refreshDeviceUnlockState();
       haptic('selection');
-      toast('🔓 Быстрый вход выключен');
+      toast('Быстрый вход выключен');
     } catch (err) {
       haptic('error');
-      toast('⚠️ Не удалось выключить быстрый вход', 'error');
+      toast('Не удалось выключить быстрый вход', 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -2840,12 +2905,12 @@ import {
 
   function openLogoutKruglikModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">🚪 Выйти из Круглика</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('logout') + ' Выйти из Круглика</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="error-box">Локальный сейф на этом устройстве, быстрый вход и локальный токен Яндекс Диска будут удалены. Облачный файл <b>app:/vault.enc</b> не удаляется, но открыть его можно только со старой парольной фразой.</div>' +
       '<div class="field-hint">После выхода откроется экран создания нового сейфа — можно задать фразу другого пользователя и подключить свой Яндекс Диск. Старый JSON-бэкап при необходимости импортируется в «Настройки» → «Восстановить из JSON / .enc». Отозвать доступ приложения к Яндекс Диску можно также в Яндекс ID → «Доступы к данным».</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-danger" data-modal-action="logout-cardminder-confirm">🚪 Выйти и сменить пользователя</button></div>';
+      '<button type="button" class="btn btn-danger" data-modal-action="logout-cardminder-confirm">' + icon('logout') + ' Выйти и сменить пользователя</button></div>';
     openModal(html);
   }
 
@@ -2880,13 +2945,13 @@ import {
       }
       haptic('success');
       await openVaultGate();
-      toast('🚪 Вы вышли из Круглика — создайте сейф для нового пользователя');
+      toast('Вы вышли из Круглика — создайте сейф для нового пользователя');
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : 'Не удалось выйти'), 'error');
+      toast('' + (err && err.message ? err.message : 'Не удалось выйти'), 'error');
       if (btn) {
         btn.disabled = false;
-        btn.textContent = '🚪 Выйти и сменить пользователя';
+        btn.textContent = 'Выйти и сменить пользователя';
       }
     } finally {
       state.busy = false;
@@ -2908,13 +2973,13 @@ import {
     state.busy = false;
     haptic('selection');
     await openVaultGate(false);
-    toast('🔒 Сейф заблокирован');
+    toast('Сейф заблокирован');
   }
 
   function openChangePassModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">🔑 Сменить парольную фразу</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('lock') + ' Сменить парольную фразу</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field"><label for="change-old">Текущая фраза</label><input id="change-old" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></div>' +
       '<div class="field"><label for="change-new">Новая фраза</label><input id="change-new" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="не короче 8 символов"></div>' +
       '<div class="field"><label for="change-new2">Повторите новую фразу</label><input id="change-new2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></div>' +
@@ -2922,21 +2987,21 @@ import {
       '<div class="field-hint">Если не помните текущую фразу, но сейф уже разблокирован быстрым входом, можно задать новую фразу без старой.</div>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="vault-change-no-old">Задать новую фразу без старой</button>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="vault-change-submit">🔑 Сменить</button></div>';
+      '<button type="button" class="btn btn-primary" data-modal-action="vault-change-submit">' + icon('lock') + ' Сменить</button></div>';
     openModal(html);
   }
 
   function openSetNewPassModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">🔑 Новая парольная фраза</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('lock') + ' Новая парольная фраза</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field-hint">Сейф уже разблокирован. Задайте новую парольную фразу — старая перестанет работать. Новая фраза не хранится и не восстанавливается: сразу сохраните её в менеджере паролей (Google Пароли / Пароли на iPhone).</div>' +
       '<div class="field"><label for="setnew-pass">Новая фраза</label><input id="setnew-pass" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="не короче 8 символов"></div>' +
       '<div class="field"><label for="setnew-pass2">Повторите новую фразу</label><input id="setnew-pass2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></div>' +
       '<div class="field-hint" id="setnew-strength">Надёжность фразы: — (минимум 8 символов)</div>' +
       '<div class="setup-error" id="setnew-error"></div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="vault-set-new-submit">🔑 Сохранить новую фразу</button></div>';
+      '<button type="button" class="btn btn-primary" data-modal-action="vault-set-new-submit">' + icon('lock') + ' Сохранить новую фразу</button></div>';
     openModal(html);
     const input = document.getElementById('setnew-pass');
     if (input) {
@@ -2966,7 +3031,7 @@ import {
       await window.CardMinderBackend.vault.changePassphraseWithCurrentKey(pass);
       closeModal();
       haptic('success');
-      toast('🔑 Парольная фраза изменена');
+      toast('Парольная фраза изменена');
       await refreshDeviceUnlockState();
       if (!state.vaultGate) render();
     } catch (err) {
@@ -3002,7 +3067,7 @@ import {
       await window.CardMinderBackend.vault.changePassphrase(oldPass, newPass);
       closeModal();
       haptic('success');
-      toast('🔑 Парольная фраза изменена');
+      toast('Парольная фраза изменена');
     } catch (err) {
       const msg = err && (err.message || err.description) ? err.message || err.description : 'Не удалось сменить фразу';
       if (errEl) errEl.textContent = msg;
@@ -3027,24 +3092,24 @@ import {
           '<input class="owner-row-input" type="text" maxlength="40" placeholder="Название категории" value="' +
           esc(o.label) +
           '" style="flex:1">' +
-          '<button type="button" class="icon-btn danger" data-modal-action="remove-owner-row" aria-label="Удалить владельца">✕</button>' +
+          '<button type="button" class="icon-btn danger" data-modal-action="remove-owner-row" aria-label="Удалить владельца">' + icon('x') + '</button>' +
           '</div>'
         );
       })
       .join('');
     const html =
-      '<div class="modal-header"><div class="modal-title">👥 Владельцы карт</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('users') + ' Владельцы карт</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field-hint">Переименуйте категории или добавьте свои (например «Муж», «Семья», «Бизнес»). Ключи карт не меняются при переименовании. При удалении владельца его карты можно перенести в другую категорию — карты не удаляются.</div>' +
       '<div id="owner-rows">' +
       rows +
       '</div>' +
-      '<button type="button" class="btn btn-ghost" data-modal-action="add-owner-row">➕ Добавить владельца</button>' +
+      '<button type="button" class="btn btn-ghost" data-modal-action="add-owner-row">' + icon('plus') + ' Добавить владельца</button>' +
       '<div class="setup-error" id="owners-error">' +
       esc(notice || '') +
       '</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="save-owners">💾 Сохранить</button></div>';
+      '<button type="button" class="btn btn-primary" data-modal-action="save-owners">' + icon('download') + ' Сохранить</button></div>';
     state.pendingOwnersSave = null;
     openModal(html);
   }
@@ -3072,7 +3137,7 @@ import {
     wrap.setAttribute('style', 'display:flex;gap:8px;align-items:center;margin-bottom:8px');
     wrap.innerHTML =
       '<input class="owner-row-input" type="text" maxlength="40" placeholder="Название категории" style="flex:1">' +
-      '<button type="button" class="icon-btn danger" data-modal-action="remove-owner-row" aria-label="Удалить владельца">✕</button>';
+      '<button type="button" class="icon-btn danger" data-modal-action="remove-owner-row" aria-label="Удалить владельца">' + icon('x') + '</button>';
     container.appendChild(wrap);
     const input = wrap.querySelector('input');
     if (input) input.focus();
@@ -3145,8 +3210,8 @@ import {
         })
         .join('');
       const html =
-        '<div class="modal-header"><div class="modal-title">⚠️ Удаление владельца</div>' +
-        '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+        '<div class="modal-header"><div class="modal-title">' + icon('alert') + ' Удаление владельца</div>' +
+        '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
         '<div class="error-box">У удаляемых владельцев есть карты (' +
         esc(names) +
         ' — всего ' +
@@ -3176,7 +3241,7 @@ import {
       closeModal();
       haptic('success');
       toast(
-        '👥 Владельцы сохранены' +
+        'Владельцы сохранены' +
           (successExtra ||
             (res && res.reassigned
               ? ' · перенесено карт: ' + res.reassigned
@@ -3188,7 +3253,7 @@ import {
       const msg = err && (err.message || err.description) ? err.message || err.description : String(err);
       const errEl = modalRoot.querySelector('#owners-error') || modalRoot.querySelector('#owner-reassign-error');
       if (errEl) errEl.textContent = msg;
-      else toast('⚠️ ' + msg, 'error');
+      else toast('' + msg, 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -3253,7 +3318,7 @@ import {
   function startYandexOAuth() {
     const clientId = yandexClientId();
     if (!clientId) {
-      toast('⚠️ Укажите Client ID приложения Яндекс OAuth', 'error');
+      toast('Укажите Client ID приложения Яндекс OAuth', 'error');
       return;
     }
     const state = randomOAuthState();
@@ -3318,17 +3383,17 @@ import {
     pendingOAuthToken = null;
     pendingOAuthError = null;
     if (errText) {
-      toast('⚠️ Яндекс OAuth: ' + errText, 'error');
+      toast('Яндекс OAuth: ' + errText, 'error');
       return;
     }
     if (!token || !hasSyncSupport()) return;
     try {
       await window.CardMinderBackend.sync.setToken({ token: token, validate: true });
       haptic('success');
-      toast('☁️ Яндекс Диск подключён');
+      toast('Яндекс Диск подключён');
     } catch (err) {
       toast(
-        '⚠️ Не удалось сохранить токен Яндекса: ' +
+        'Не удалось сохранить токен Яндекса: ' +
           (err && err.message ? err.message : String(err)),
         'error',
       );
@@ -3338,8 +3403,8 @@ import {
   function openYandexTokenModal() {
     const hasToken = Boolean(state.sync && state.sync.hasToken);
     const html =
-      '<div class="modal-header"><div class="modal-title">☁️ Яндекс Диск</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('cloud') + ' Яндекс Диск</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field-hint">Токен хранится только на этом устройстве в зашифрованном виде и не попадает в репозиторий. Синхронизация идёт с вашим файлом <b>app:/vault.enc</b>.</div>' +
       '<div class="field"><label for="yandex-client-id">Client ID приложения Яндекс OAuth</label><input id="yandex-client-id" type="text" autocomplete="off" spellcheck="false" value="' +
       esc(yandexClientId()) +
@@ -3351,7 +3416,7 @@ import {
         ? '<button type="button" class="btn btn-danger" data-modal-action="yandex-token-clear">Отключить</button>'
         : '') +
       '<button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="yandex-token-save">💾 Сохранить токен</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="yandex-token-save">' + icon('download') + ' Сохранить токен</button>' +
       '</div>';
     openModal(html);
   }
@@ -3372,7 +3437,7 @@ import {
       await window.CardMinderBackend.sync.setToken({ token: token, validate: true });
       closeModal();
       haptic('success');
-      toast('☁️ Яндекс Диск подключён');
+      toast('Яндекс Диск подключён');
       await refreshSyncState();
       render();
     } catch (err) {
@@ -3390,7 +3455,7 @@ import {
       await window.CardMinderBackend.sync.clearToken();
       closeModal();
       haptic('selection');
-      toast('☁️ Яндекс Диск отключён');
+      toast('Яндекс Диск отключён');
       await refreshSyncState();
       render();
     } catch (err) {
@@ -3413,7 +3478,7 @@ import {
       !vaultSupport() ||
       typeof window.CardMinderBackend.vault.importEncrypted !== 'function'
     ) {
-      toast('⚠️ Импорт зашифрованного сейфа недоступен', 'error');
+      toast('Импорт зашифрованного сейфа недоступен', 'error');
       return;
     }
     if (state.busy) return;
@@ -3430,7 +3495,7 @@ import {
       await syncLocalNotifications();
       markSyncDirty();
       haptic('success');
-      toast('🔐 Сейф восстановлен из файла: ' + filename);
+      toast('Сейф восстановлен из файла: ' + filename);
       await refresh();
     } catch (err) {
       if (err && err.code === 'PASSPHRASE_REQUIRED') {
@@ -3442,7 +3507,7 @@ import {
         return;
       }
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       await refreshSyncState();
@@ -3465,7 +3530,7 @@ import {
               return (
                 '<button type="button" class="btn btn-ghost" style="justify-content:flex-start;text-align:left" data-modal-action="sync-restore-backup" data-path="' +
                 esc(path) +
-                '">📦 <b>' +
+                '">' + icon('archive') + ' <b>' +
                 esc(name) +
                 '</b>' +
                 (when ? ' · ' + esc(when) : '') +
@@ -3476,8 +3541,8 @@ import {
             .join('')
         : '<div class="field-hint">На Яндекс Диске пока нет резервных копий в app:/backups/.</div>';
       const html =
-        '<div class="modal-header"><div class="modal-title">🗂 Восстановить из бэкапа</div>' +
-        '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+        '<div class="modal-header"><div class="modal-title">' + icon('archive') + ' Восстановить из бэкапа</div>' +
+        '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
         '<div class="error-box">Восстановление заменит локальные данные версией из выбранного бэкапа. Текущий облачный <b>app:/vault.enc</b> не изменится до следующей синхронизации (перед загрузкой будет создана ещё одна копия).</div>' +
         '<div class="field-hint">Если бэкап создан с другой парольной фразой, приложение запросит её.</div>' +
         rows +
@@ -3485,7 +3550,7 @@ import {
       openModal(html);
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : 'Не удалось получить список бэкапов'), 'error');
+      toast('' + (err && err.message ? err.message : 'Не удалось получить список бэкапов'), 'error');
     } finally {
       state.busy = false;
     }
@@ -3506,7 +3571,7 @@ import {
       await syncLocalNotifications();
       markSyncDirty();
       haptic('success');
-      toast('🗂 Сейф восстановлен из бэкапа — нажмите «Синхронизировать», чтобы обновить облако');
+      toast('Сейф восстановлен из бэкапа — нажмите «Синхронизировать», чтобы обновить облако');
       await refresh();
     } catch (err) {
       if (err && err.code === 'PASSPHRASE_REQUIRED') {
@@ -3515,7 +3580,7 @@ import {
         return;
       }
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       await refreshSyncState();
@@ -3538,12 +3603,12 @@ import {
       await window.CardMinderBackend.sync.clearToken();
       state.sync = null;
       haptic('success');
-      toast('🚪 Вы вышли из аккаунта Яндекса');
+      toast('Вы вышли из аккаунта Яндекса');
       await refreshSyncState();
       if (!state.vaultGate) render();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : 'Не удалось выйти из аккаунта'), 'error');
+      toast('' + (err && err.message ? err.message : 'Не удалось выйти из аккаунта'), 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -3580,8 +3645,8 @@ import {
     await openVaultGate();
     toast(
       reason === 'idle'
-        ? '🔒 Сейф заблокирован по неактивности'
-        : '🔒 Сейф заблокирован (приложение было в фоне)',
+        ? 'Сейф заблокирован по неактивности'
+        : 'Сейф заблокирован (приложение было в фоне)',
     );
   }
 
@@ -3646,8 +3711,8 @@ import {
       if (!isCloudSyncConfigured()) {
         openSyncSettingsWithHint(
           !hasSyncSupport()
-            ? '☁️ Разблокируйте локальный сейф, чтобы настроить синхронизацию'
-            : '☁️ Подключите Яндекс Диск в настройках: «Войти через Яндекс» или «Ввести токен вручную»',
+            ? icon('cloud') + 'Разблокируйте локальный сейф, чтобы настроить синхронизацию'
+            : icon('cloud') + 'Подключите Яндекс Диск в настройках: «Войти через Яндекс» или «Ввести токен вручную»',
         );
         return;
       }
@@ -3655,8 +3720,8 @@ import {
       const settings = (state.data && state.data.settings) || {};
       openSyncSettingsWithHint(
         !isYandexAutoUploadEnabled(settings)
-          ? '☁️ Включите «Автовыгрузка на Яндекс Диск» и укажите OAuth-токен в настройках'
-          : '☁️ Укажите OAuth-токен Яндекс Диска в настройках синхронизации',
+          ? icon('cloud') + 'Включите «Автовыгрузка на Яндекс Диск» и укажите OAuth-токен в настройках'
+          : icon('cloud') + 'Укажите OAuth-токен Яндекс Диска в настройках синхронизации',
       );
       return;
     }
@@ -3665,10 +3730,10 @@ import {
     try {
       if (APP_MODE === 'telegram') {
         const res = await syncYandexBackupNowAction(null, undefined, { silent: true });
-        if (res && res.ok) toast('☁️ Синхронизация завершена');
+        if (res && res.ok) toast('Синхронизация завершена');
       } else {
         const res = await runYandexSync({}, { silent: true });
-        if (res && res.ok) toast('☁️ Синхронизация завершена');
+        if (res && res.ok) toast('Синхронизация завершена');
       }
     } finally {
       state.cloudSyncBusy = false;
@@ -3731,9 +3796,9 @@ import {
     const remoteSize = remote.size != null ? formatBackupSize(remote.size) : '—';
     const html =
       '<div class="modal-header"><div class="modal-title">' +
-      (isBridge ? '⚠️ Конфликт синхронизации с Telegram' : '⚠️ Конфликт синхронизации') +
+      (isBridge ? icon('alert') + 'Конфликт синхронизации с Telegram' : icon('alert') + 'Конфликт синхронизации') +
       '</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="error-box">' +
       (isBridge
         ? 'Данные в облаке Telegram и в файле <b>app:/backups/kruglik-tg-sync.json</b> на Яндекс Диске отличаются. Выберите, какую версию оставить.'
@@ -3761,15 +3826,15 @@ import {
       choiceClasses.remote +
       '" data-modal-action="sync-conflict-download">' +
       (isBridge
-        ? '⬇️ Скачать версию из Telegram-бэкапа (заменить локальные)'
-        : '⬇️ Скачать из облака (заменить локальные)') +
+        ? icon('download') + 'Скачать версию из Telegram-бэкапа (заменить локальные)'
+        : icon('download') + 'Скачать из облака (заменить локальные)') +
       '</button>' +
       '<button type="button" class="' +
       choiceClasses.local +
       '" data-modal-action="sync-conflict-upload">' +
       (isBridge
-        ? '⬆️ Загрузить локальные данные в Telegram-бэкап'
-        : '⬆️ Загрузить мои данные (с бэкапом облака)') +
+        ? icon('upload') + 'Загрузить локальные данные в Telegram-бэкап'
+        : icon('upload') + 'Загрузить мои данные (с бэкапом облака)') +
       '</button>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
       '</div>';
@@ -3778,13 +3843,13 @@ import {
 
   function openSyncPassphraseModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">🔑 Парольная фраза облачного сейфа</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('lock') + ' Парольная фраза облачного сейфа</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field-hint">Облачный сейф создан на другом устройстве с другой солью. Введите парольную фразу этого сейфа, чтобы расшифровать его и принять данные.</div>' +
       '<div class="field"><label for="sync-passphrase">Парольная фраза</label><input id="sync-passphrase" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></div>' +
       '<div class="setup-error" id="sync-passphrase-error"></div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="sync-passphrase-submit">🔓 Расшифровать и синхронизировать</button></div>';
+      '<button type="button" class="btn btn-primary" data-modal-action="sync-passphrase-submit">' + icon('lock') + ' Расшифровать и синхронизировать</button></div>';
     openModal(html);
   }
 
@@ -3891,8 +3956,8 @@ import {
         if (!silent) {
           toast(
             bridgeLocalChanged && !vaultLocalChanged
-              ? '☁️ Данные обновлены из синхронизации с Telegram'
-              : '☁️ Сейф обновлён из облака',
+              ? 'Данные обновлены из синхронизации с Telegram'
+              : 'Сейф обновлён из облака',
           );
         }
         await refresh();
@@ -3901,8 +3966,8 @@ import {
         if (!silent) {
           toast(
             res.backup
-              ? '☁️ Загружено в Яндекс Диск · бэкап облака создан'
-              : '☁️ Загружено в Яндекс Диск',
+              ? 'Загружено в Яндекс Диск · бэкап облака создан'
+              : 'Загружено в Яндекс Диск',
           );
         }
       } else if (
@@ -3911,9 +3976,9 @@ import {
         (bridgeAfter &&
           (bridgeAfter.status === 'uploaded' || bridgeAfter.status === 'conflict_resolved_upload'))
       ) {
-        if (!silent) toast('☁️ Данные выгружены на Яндекс Диск');
+        if (!silent) toast('Данные выгружены на Яндекс Диск');
       } else {
-        if (!silent) toast('☁️ Синхронизировано: изменений нет');
+        if (!silent) toast('Синхронизировано: изменений нет');
       }
       return { ok: true, status: res && res.status ? res.status : 'up_to_date' };
     } catch (err) {
@@ -3924,7 +3989,7 @@ import {
       }
       if (err && err.code === 'AUTH') {
         haptic('error');
-        toast('⚠️ Токен Яндекс Диска недействителен — переподключите аккаунт', 'error');
+        toast('Токен Яндекс Диска недействителен — переподключите аккаунт', 'error');
         if (!modalRoot || !modalRoot.innerHTML.trim()) openYandexTokenModal();
         return { ok: false, auth: true };
       }
@@ -3938,7 +4003,7 @@ import {
         return { ok: false, error: err };
       }
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       return { ok: false, error: err };
     } finally {
       state.busy = false;
@@ -3951,28 +4016,28 @@ import {
 
   function syncBadgeInfo(info, busy) {
     if (busy) {
-      return { state: 'busy', label: '⏳ Синхронизация…', detail: 'идёт обмен с Яндекс Диском' };
+      return { state: 'busy', label: 'Синхронизация…', detail: 'идёт обмен с Яндекс Диском' };
     }
     if (!info || !info.hasToken) {
-      return { state: 'idle', label: '☁️ Не подключено', detail: 'войдите через Яндекс или введите токен' };
+      return { state: 'idle', label: 'Не подключено', detail: 'войдите через Яндекс или введите токен' };
     }
     const meta = info.meta || {};
     const when = meta.last_synced_at
       ? formatDateTimeMsk(meta.last_synced_at) + ' МСК'
       : '';
     if (!info.synced_once && !meta.last_synced_at) {
-      return { state: 'pending', label: '○ Ожидает первой синхронизации', detail: 'нажмите «Синхронизировать»' };
+      return { state: 'pending', label: 'Ожидает первой синхронизации', detail: 'нажмите «Синхронизировать»' };
     }
     if (info.local_changed) {
       return {
         state: 'dirty',
-        label: '● Есть локальные изменения',
+        label: 'Есть локальные изменения',
         detail: 'не отправлены в облако' + (when ? ' · последняя синхронизация ' + when : ''),
       };
     }
     return {
       state: 'ok',
-      label: '✓ Синхронизировано',
+      label: 'Синхронизировано',
       detail: when ? 'последняя синхронизация ' + when : 'изменений нет',
     };
   }
@@ -4089,7 +4154,7 @@ import {
     const disabled = state.busy ? ' disabled' : '';
     return (
       '<div class="section-card" id="telegram-sync-settings">' +
-      '<div class="section-title">☁️ Синхронизация и бэкапы</div>' +
+      '<div class="section-title">' + icon('cloud') + ' Синхронизация и бэкапы</div>' +
       '<div class="field-hint">Данные хранятся в облаке Telegram Mini App и доступны на всех ваших устройствах внутри Telegram. Каналы резервного копирования ниже работают независимо: можно включить оба, один или ни одного.</div>' +
       '<div class="checkbox-row"><input type="checkbox" id="tg-auto-backup"' +
       (autoBackupEnabled ? ' checked' : '') +
@@ -4112,7 +4177,7 @@ import {
           '<div class="yandex-backup-actions">' +
           '<button type="button" class="btn btn-primary" data-action="save-yandex-backup-token"' +
           disabled +
-          '>💾 Сохранить токен</button>' +
+          '>' + icon('download') + ' Сохранить токен</button>' +
           (hasToken
             ? '<button type="button" class="btn btn-ghost danger" data-action="clear-yandex-backup-token"' +
               disabled +
@@ -4120,7 +4185,7 @@ import {
             : '') +
           '<button type="button" class="btn btn-primary" data-action="sync-yandex-backup-now"' +
           (state.busy || !hasToken ? ' disabled' : '') +
-          '>🔄 Синхронизировать</button>' +
+          '>' + icon('refresh') + ' Синхронизировать</button>' +
           '</div>' +
           '<div class="field-hint yandex-backup-status">Последняя синхронизация: <b>' +
           esc(lastSyncText) +
@@ -4144,7 +4209,7 @@ import {
     const badge = syncBadgeInfo(info, state.syncBusy);
     return (
       '<div class="section-card" id="yandex-sync-settings">' +
-      '<div class="section-title">☁️ Яндекс Диск</div>' +
+      '<div class="section-title">' + icon('cloud') + ' Яндекс Диск</div>' +
       '<div class="field-hint">Синхронизация напрямую с вашим Яндекс Диском: <b>app:/vault.enc</b>, резервные копии — <b>app:/backups/</b>. Токен хранится только на устройстве в зашифрованном виде.</div>' +
       '<div class="sync-status sync-' +
       esc(badge.state) +
@@ -4160,16 +4225,16 @@ import {
           '<button type="button" class="btn btn-primary" data-action="yandex-sync-now"' +
           (state.syncBusy ? ' disabled' : '') +
           '>' +
-          (state.syncBusy ? '⏳ Синхронизация…' : '🔄 Синхронизировать') +
+          (state.syncBusy ? icon('clock') + 'Синхронизация…' : icon('refresh') + 'Синхронизировать') +
           '</button>' +
           '<button type="button" class="btn btn-ghost" data-action="yandex-backups"' +
           (state.syncBusy ? ' disabled' : '') +
-          '>🗂 Восстановить из бэкапа</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="yandex-token-modal">⚙️ Токен / настройки</button>' +
-          '<button type="button" class="btn btn-ghost danger" data-action="yandex-logout">🚪 Выйти из аккаунта Яндекса</button>'
+          '>' + icon('archive') + ' Восстановить из бэкапа</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="yandex-token-modal">' + icon('settings') + ' Токен / настройки</button>' +
+          '<button type="button" class="btn btn-ghost danger" data-action="yandex-logout">' + icon('logout') + ' Выйти из аккаунта Яндекса</button>'
         : '<div class="field-hint">Статус: <b>не подключено</b></div>' +
-          '<button type="button" class="btn btn-primary" data-action="yandex-oauth">🔐 Войти через Яндекс</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="yandex-token-modal">✏️ Ввести токен вручную</button>') +
+          '<button type="button" class="btn btn-primary" data-action="yandex-oauth">' + icon('lock') + ' Войти через Яндекс</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="yandex-token-modal">' + icon('edit') + ' Ввести токен вручную</button>') +
       '</div>'
     );
   }
@@ -4257,7 +4322,7 @@ import {
         ? ' от ' + formatDateTimeMsk(new Date(state.cachedAt).toISOString())
         : '';
       html =
-        '<div class="offline-banner">📴 Офлайн-режим: показаны последние сохранённые данные' +
+        '<div class="offline-banner">' + icon('alert') + ' Офлайн-режим: показаны последние сохранённые данные' +
         esc(when) +
         '. Изменения не сохранятся, пока нет связи.</div>' +
         html;
@@ -4325,7 +4390,7 @@ import {
           '</b><span class="subscription-template-category">' +
           esc(tpl.category || '') +
           '</span></span><span class="subscription-template-price">' +
-          esc(subscriptionTemplatePriceLabel(tpl)) +
+          wrapNumericUnits(subscriptionTemplatePriceLabel(tpl)) +
           '</span></button>'
         );
       })
@@ -4357,17 +4422,17 @@ import {
   function openSubscriptionPickerModal() {
     state.subscriptionQuery = '';
     const html =
-      '<div class="modal-header"><div class="modal-title">🔁 Добавить подписку</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('repeat') + ' Добавить подписку</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field-hint">Выберите сервис из каталога или создайте «Свою подписку». Поиск работает по названию сервиса и категории.</div>' +
       '<div class="template-search-wrap">' +
-      '<input id="subscription-search" class="template-search-input subscription-search-input" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Поиск по названию или категории..." aria-label="Поиск подписки" value="">' +
+      '<input id="subscription-search" class="template-search-input subscription-search-input" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Поиск по названию или категории…" aria-label="Поиск подписки" value="">' +
       '<button type="button" class="template-search-clear" data-modal-action="clear-subscription-search" aria-label="Очистить поиск" hidden>×</button>' +
       '</div>' +
       '<div class="subscription-template-list" id="subscription-template-list">' +
       subscriptionTemplateItemsHtml(SUBSCRIPTION_TEMPLATES) +
       '</div>' +
-      '<div class="modal-actions single"><button type="button" class="btn btn-primary" data-modal-action="pick-subscription-template" data-key="custom">✏️ Своя подписка</button></div>';
+      '<div class="modal-actions single"><button type="button" class="btn btn-primary" data-modal-action="pick-subscription-template" data-key="custom">' + icon('edit') + ' Своя подписка</button></div>';
     openModal(html, { modalClass: 'modal-picker' });
   }
 
@@ -4491,11 +4556,11 @@ import {
         })
         .join('');
     const title = existing ? 'Редактировать подписку' : 'Новая подписка';
-    const submitLabel = existing ? '💾 Сохранить' : '➕ Добавить';
+    const submitLabel = existing ? icon('download') + 'Сохранить' : icon('plus') + 'Добавить';
     const html =
       '<div class="modal-header"><div class="modal-title">' +
       title +
-      '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<form id="subscription-form" class="modal-form" data-id="' +
       (existing ? existing.id : '') +
       '" data-remind-touched="' +
@@ -4656,11 +4721,11 @@ import {
       await callEndpoint('saveSubscription', payload);
       closeModal();
       haptic('success');
-      toast(form.dataset.id ? '💾 Подписка обновлена' : '✅ Подписка добавлена');
+      toast(form.dataset.id ? 'Подписка обновлена' : 'Подписка добавлена');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -4676,13 +4741,13 @@ import {
       const sub = res && res.subscription ? res.subscription : null;
       haptic('success');
       toast(
-        '🔁 Следующее списание: ' +
+        'Следующее списание: ' +
           (sub && sub.next_date ? formatDateRu(sub.next_date) : '—'),
       );
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -4697,11 +4762,11 @@ import {
     try {
       await callEndpoint('saveSubscription', { id: Number(id), paused: !sub.paused });
       haptic('success');
-      toast(sub.paused ? '▶️ Подписка возобновлена' : '⏸ Подписка на паузе');
+      toast(sub.paused ? 'Подписка возобновлена' : 'Подписка на паузе');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -4716,11 +4781,11 @@ import {
     try {
       await callEndpoint('deleteSubscription', { id: Number(id) });
       haptic('success');
-      toast('🗑 Подписка удалена');
+      toast('Подписка удалена');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
     }
@@ -4735,23 +4800,37 @@ import {
     const monthlyNote = subscriptionMonthlyNote(s);
     let badge = '';
     if (trial) {
-      badge = '<span class="subscription-badge subscription-badge-trial">🎁 Триал</span>';
+      badge = '<span class="subscription-badge subscription-badge-trial">Триал</span>';
     } else if (longTerm) {
       badge = '<span class="subscription-badge subscription-badge-long">Оплачено надолго</span>';
     }
     const pausedBadge = paused
-      ? '<span class="subscription-badge subscription-badge-paused">⏸ На паузе</span>'
+      ? '<span class="subscription-badge subscription-badge-paused">На паузе</span>'
       : '';
     const cardBadge =
       s.card_id && s.card_name
-        ? '<span class="subscription-badge subscription-badge-card">💳 ' +
+        ? '<span class="subscription-badge subscription-badge-card">' +
           esc(s.card_name) +
           '</span>'
         : '';
     const badges = [badge, pausedBadge, cardBadge].filter(Boolean).join('');
     const advanceLabel = trial
-      ? '🎁 Триал завершён / Перевести в платную'
-      : '✅ Оплачено / Следующий период';
+      ? 'Триал завершён / Перевести в платную'
+      : 'Оплачено / Следующий период';
+    const subSpan =
+      s.period === 'yearly'
+        ? 365
+        : s.period === 'days'
+          ? Math.max(1, Number(s.period_days) || 30)
+          : 30;
+    const subLeft = s.paused
+      ? 0
+      : s.days_left != null
+        ? Math.max(0, Number(s.days_left) || 0)
+        : subSpan;
+    const subPct = s.paused
+      ? 0
+      : 100 - Math.min(100, Math.round((subLeft / Math.max(subSpan, subLeft, 1)) * 100));
     return (
       '<article class="subscription-item' +
       (paused ? ' paused' : '') +
@@ -4771,34 +4850,39 @@ import {
       '" aria-label="Действия с подпиской" aria-expanded="false">•••</button>' +
       '</div>' +
       (badges ? '<div class="subscription-badges">' + badges + '</div>' : '') +
+      '<div class="grace-ruler-wrap grace-ruler-wrap--sub"><span class="grace-ruler-edge">0</span>' +
+      graceRulerHtml(subPct, 'grace-ruler--sub') +
+      '<span class="grace-ruler-edge">' +
+      nowrapHtml(esc(subSpan) + ' дн.') +
+      '</span></div>' +
       '<div class="subscription-next-charge">Следующее списание: ' +
-      esc(date) +
-      ' • ' +
-      esc(priceLabel) +
+      dateHtml(date) +
+      ' ' +
+      nowrapHtml(esc('• ' + priceLabel)) +
       '</div>' +
       (monthlyNote
         ? '<div class="subscription-monthly">' +
           (trial ? 'После триала ' : '') +
-          esc(monthlyNote) +
+          wrapNumericUnits(monthlyNote) +
           '</div>'
         : '') +
       '<div class="subscription-meta">Напомнить за ' +
-      esc(s.remind_days) +
-      ' дн.</div>' +
+      nowrapHtml(esc(s.remind_days) + ' дн.') +
+      '</div>' +
       '<div class="subscription-menu hidden" data-subscription-menu="' +
       esc(s.id) +
       '">' +
       '<button type="button" class="subscription-menu-item" data-action="toggle-subscription-paused" data-id="' +
       esc(s.id) +
       '">' +
-      (paused ? '▶️ Возобновить' : '⏸ На паузу') +
+      (paused ? icon('play') + 'Возобновить' : icon('clock') + 'На паузу') +
       '</button>' +
       '<button type="button" class="subscription-menu-item" data-action="edit-subscription" data-id="' +
       esc(s.id) +
-      '">✏️ Изменить</button>' +
+      '">' + icon('edit') + ' Изменить</button>' +
       '<button type="button" class="subscription-menu-item danger" data-action="delete-subscription" data-id="' +
       esc(s.id) +
-      '">🗑 Удалить</button>' +
+      '">' + icon('trash') + ' Удалить</button>' +
       '</div>' +
       '<div class="subscription-actions">' +
       '<button type="button" class="btn btn-ghost subscription-advance-btn" data-action="advance-subscription" data-id="' +
@@ -4937,20 +5021,20 @@ import {
         '<div class="subscription-empty">Подписок пока нет — нажмите «+ Подписка» сверху и выберите сервис из каталога.</div>';
     }
     const sortLabel = sortMode === 'amount' ? 'По сумме' : 'По дате';
-    const sortIcon = sortMode === 'amount' ? '💰 ' : '📅 ';
+    const sortIcon = sortMode === 'amount' ? icon('wallet') : icon('calendar');
     const showAdd = Boolean(opts.showAdd);
     return (
       '<section class="subscriptions-section" id="subscriptions-section" aria-label="Подписки и регулярные платежи">' +
       '<div class="subscriptions-head">' +
       '<div class="subscriptions-title-row">' +
-      '<div class="section-title">🔁 Подписки</div>' +
+      '<div class="section-title">' + icon('repeat') + ' Подписки</div>' +
       '<div class="subscriptions-head-actions">' +
       '<button type="button" class="subscriptions-sort-btn" data-action="toggle-subscriptions-sort" aria-label="Сортировка подписок: ' +
       esc(sortLabel) +
       '" title="Сортировка: ' +
       esc(sortLabel) +
       '">' +
-      esc(sortIcon + sortLabel) +
+      sortIcon + ' ' + esc(sortLabel) +
       '</button>' +
       (showAdd
         ? '<button type="button" class="subscriptions-add-btn" data-action="add-subscription">+ Подписка</button>'
@@ -4959,13 +5043,13 @@ import {
       '</div>' +
       '<div class="subscription-metrics" id="subscriptions-summary">' +
       '<div class="subscription-metric"><span>В год</span><b>' +
-      esc(metrics.annualText) +
+      wrapNumericUnits(metrics.annualText) +
       '</b></div>' +
       '<div class="subscription-metric"><span>В среднем в месяц</span><b>' +
-      esc(metrics.monthlyText) +
+      wrapNumericUnits(metrics.monthlyText) +
       '</b></div>' +
       '<div class="subscription-metric"><span>Ближайшее списание</span><b>' +
-      esc(metrics.nearestText) +
+      wrapNumericUnits(metrics.nearestText) +
       '</b></div>' +
       '</div>' +
       '</div>' +
@@ -5016,7 +5100,7 @@ import {
         ? '<button type="button" class="payments-quick-btn" data-action="add-subscription" aria-label="Добавить подписку">+ Подписка</button>'
         : '') +
       '</div>' +
-      '<button type="button" class="payments-picker-btn" data-action="open-payment-picker">💳 Какой картой платить сегодня?</button>' +
+      '<button type="button" class="payments-picker-btn" data-action="open-payment-picker">' + icon('card') + ' Какой картой платить сегодня?</button>' +
       '</div>'
     );
   }
@@ -5047,16 +5131,6 @@ import {
         return hay.indexOf(query) >= 0;
       });
     }
-    const filterSum = round2(
-      filtered.reduce(function (sum, c) {
-        const debt = Number(c.debt) || 0;
-        return sum + (debt > 0 ? debt : 0);
-      }, 0),
-    );
-    const activeCount = filtered.filter(function (c) {
-      return c.active;
-    }).length;
-
     const chips = [{ key: 'all', label: 'Все' }]
       .concat(ownersList())
       .map(function (o) {
@@ -5072,7 +5146,7 @@ import {
           '"><span>' +
           esc(o.label) +
           '</span><span class="chip-sum">' +
-          fmtMoney(sum) +
+          moneyHtml(sum) +
           '</span></button>'
         );
       })
@@ -5109,23 +5183,18 @@ import {
     if (showCards) {
       cardsPart =
         '<div class="payments-tools">' +
-        '<input id="card-search" class="search-input" type="search" autocomplete="off" aria-label="Поиск карты, банка, владельца" placeholder="Поиск карты, банка, владельца…" value="' +
+        '<input id="card-search" class="search-input" type="search" autocomplete="off" aria-label="Поиск карты, банка, владельца" placeholder="Поиск" value="' +
         esc(state.searchQuery) +
         '">' +
         '<button type="button" class="urgent-toggle' +
         (state.urgentOnly ? ' active' : '') +
         '" data-action="toggle-urgent" aria-pressed="' +
         (state.urgentOnly ? 'true' : 'false') +
-        '">🔥 ≤2 дн.</button>' +
+        '">' + icon('info') + ' ≤2 дн.</button>' +
         '</div>' +
         '<div class="owner-filter">' +
         chips +
         '</div>' +
-        '<div class="filter-summary"><span>Сумма по фильтру · ' +
-        activeCount +
-        ' активн.</span><b>' +
-        fmtMoney(filterSum) +
-        '</b></div>' +
         '<div class="cards-grid">' +
         cardsHtml +
         '</div>';
@@ -5146,9 +5215,9 @@ import {
       .map(function (item) {
         return (
           '<li><span>' +
-          formatDateRu(item.date) +
+          dateHtml(formatDateRu(item.date)) +
           '</span><b>' +
-          fmtMoney(item.amount) +
+          moneyHtml(item.amount) +
           '</b></li>'
         );
       })
@@ -5164,19 +5233,40 @@ import {
     );
   }
 
+  function graceRulerHtml(progress, modifier, marks) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(progress) || 0)));
+    const pins = Array.isArray(marks)
+      ? marks
+          .map(function (m) {
+            const p = Math.max(0, Math.min(100, Math.round(Number(m) || 0)));
+            return '<span class="grace-ruler-pin" style="left:' + p + '%"></span>';
+          })
+          .join('')
+      : '';
+    return (
+      '<span class="grace-ruler' +
+      (modifier ? ' ' + modifier : '') +
+      '" aria-hidden="true" style="--ruler-pos:' +
+      pct +
+      '%"><span class="grace-ruler-fill"></span><span class="grace-ruler-mark"></span>' +
+      pins +
+      '</span>'
+    );
+  }
+
   function renderCardHtml(c) {
     const dueText = c.due_date_effective
       ? formatDateRu(c.due_date_effective)
       : 'Нет даты';
     const actualLine = c.actual_due_date
       ? '<div class="actual-due">Факт. срок банка: ' +
-        esc(c.actual_due_date_label || formatDateRu(c.actual_due_date)) +
+        wrapNumericUnits(c.actual_due_date_label || formatDateRu(c.actual_due_date)) +
         '</div>'
       : '';
     const gracePenaltyLine =
       c.active && Number(c.grace_penalty) > 0
-        ? '<div class="card-note grace-penalty-note">Проценты без грейса (при мин. платеже): ~' +
-          fmtMoney(c.grace_penalty) +
+        ? '<div class="card-note grace-penalty-note">Проценты без грейса (при мин. платеже): ' +
+          nowrapHtml('≈' + fmtMoney(c.grace_penalty)) +
           '</div>'
         : '';
     const penaltyWarningLine =
@@ -5186,15 +5276,14 @@ import {
       Number(c.daily_penalty) > 0
         ? '<div class="card-note penalty-warning' +
           (c.is_overdue ? ' overdue' : '') +
-          '">⚠️ Просрочка мин. платежа: неустойка 20% годовых (~' +
-          fmtMoney(c.daily_penalty) +
-          '/день) + передача в БКИ' +
+          '">' + icon('alert') + ' Просрочка мин. платежа: неустойка 20% годовых (' +
+          nowrapHtml('≈' + fmtMoney(c.daily_penalty) + '/день') +
+          ') + передача в БКИ' +
           (c.is_overdue && Number(c.overdue_days) > 0
-            ? ' · накоплено ~' +
-              fmtMoney(Number(c.overdue_penalty) || 0) +
-              ' ₽ за ' +
-              esc(c.overdue_days) +
-              ' дн.'
+            ? ' · накоплено ' +
+              nowrapHtml('≈' + fmtMoney(Number(c.overdue_penalty) || 0)) +
+              ' за ' +
+              nowrapHtml(esc(c.overdue_days) + ' дн.')
             : '') +
           '</div>'
         : '';
@@ -5206,17 +5295,29 @@ import {
     const extensionDue = graceExtensionDueDate(c, c.due_date_effective || c.due_date);
     const graceExtensionLine =
       extensionDays > 0
-        ? '<div class="card-note grace-extension-note">⏳ +' +
-          extensionDays +
-          ' дн. при платном продлении' +
-          (extensionDue ? ' (до ' + formatDateRu(extensionDue) + ')' : '') +
-          (extensionCost ? ' · ' + fmtMoney(extensionCost) : '') +
+        ? '<div class="card-note grace-extension-note">' + icon('clock') + ' ' +
+          nowrapHtml('+' + extensionDays + ' дн.') +
+          ' при платном продлении' +
+          (extensionDue ? ' (до ' + dateHtml(formatDateRu(extensionDue)) + ')' : '') +
+          (extensionCost ? ' · ' + moneyHtml(extensionCost) : '') +
           '</div>'
         : '';
     const debtSub =
       c.amount_due !== c.debt
-        ? '<small>остаток ' + fmtMoney(c.debt) + '</small>'
+        ? '<small>остаток ' + moneyHtml(c.debt) + '</small>'
         : '';
+    const rulerSpan = Number(c.grace_days) > 0 ? Number(c.grace_days) : 30;
+    const rulerLeft =
+      c.active && c.days_left != null ? Math.max(0, Number(c.days_left) || 0) : 0;
+    const rulerPct = c.active
+      ? 100 - Math.min(100, Math.round((rulerLeft / Math.max(rulerSpan, rulerLeft, 1)) * 100))
+      : 0;
+    const cardRuler =
+      '<div class="grace-ruler-wrap"><span class="grace-ruler-edge">0</span>' +
+      graceRulerHtml(rulerPct, 'grace-ruler--card') +
+      '<span class="grace-ruler-edge">' +
+      nowrapHtml(esc(rulerSpan) + ' дн.') +
+      '</span></div>';
     const noteLine = c.note
       ? '<div class="card-note">' + esc(c.note) + '</div>'
       : '';
@@ -5225,13 +5326,13 @@ import {
       c.schedule_total != null &&
       Math.abs(Number(c.off_schedule) || 0) >= 0.01
         ? '<div class="card-note">По графику: ' +
-          fmtMoney(c.schedule_total) +
+          moneyHtml(c.schedule_total) +
           ' · вне графика' +
           (c.off_schedule_explained && c.off_schedule_note
             ? ' (' + esc(c.off_schedule_note) + ')'
             : '') +
           ': ' +
-          fmtMoney(c.off_schedule) +
+          moneyHtml(c.off_schedule) +
           '</div>'
         : '';
     const splitActions =
@@ -5240,36 +5341,36 @@ import {
         ? '<div class="card-inline-actions">' +
           '<button type="button" class="inline-edit" data-action="split-distribute" data-id="' +
           c.id +
-          '">🔀 Распределить по графику</button>' +
+          '">' + icon('swap') + ' Распределить по графику</button>' +
           (c.off_schedule_explained
             ? ''
             : '<button type="button" class="inline-edit" data-action="split-separate" data-id="' +
               c.id +
-              '">💼 Вне графика</button>') +
+              '">' + icon('bank') + ' Вне графика</button>') +
           '</div>'
         : '';
     const fixedSplitLine =
       c.type === 'fixed_cycle' && c.statement_amount != null
         ? '<div class="card-note">Выписка: ' +
-          fmtMoney(c.statement_amount) +
+          moneyHtml(c.statement_amount) +
           ' · текущий долг вне выписки: ' +
-          fmtMoney(c.current_amount || 0) +
+          moneyHtml(c.current_amount || 0) +
           '</div>'
         : '';
     const minPayLine =
       c.min_payment_amount != null
-        ? '<div class="card-note">Мин. платёж ~ ' +
-          fmtMoney(c.min_payment_amount) +
+        ? '<div class="card-note">Мин. платёж ' +
+          nowrapHtml('≈ ' + fmtMoney(c.min_payment_amount)) +
           ' (' +
-          esc(c.min_payment_percent) +
-          '% от долга)</div>'
+          percentHtml(c.min_payment_percent) +
+          ' от долга)</div>'
         : '';
     const limitLine =
       Number(c.credit_limit) > 0
         ? '<div class="card-note">Лимит: ' +
-          fmtMoney(c.credit_limit) +
+          moneyHtml(c.credit_limit) +
           (c.credit_utilization != null
-            ? ' · использовано ' + esc(c.credit_utilization) + '%'
+            ? ' · использовано ' + percentHtml(c.credit_utilization)
             : '') +
           '</div>'
         : '';
@@ -5300,12 +5401,12 @@ import {
       cashLine =
         '<div class="card-note cash-allowance-note' +
         (c.cash_allowance_exceeded ? ' danger' : '') +
-        '">💸 Вывод в грейс (' +
+        '">' + icon('wallet') + ' Вывод в грейс (' +
         channelsText +
         '): осталось ' +
-        fmtMoney(cashRemain) +
+        moneyHtml(cashRemain) +
         ' из ' +
-        fmtMoney(cashLimit) +
+        moneyHtml(cashLimit) +
         ' · ' +
         resetText +
         (c.cash_allowance_is_first_month && Number(cashCfg.first_month_limit) > 0
@@ -5318,8 +5419,8 @@ import {
     if (isKub && !c.active) {
       kubHint =
         '<div class="card-note">Нажмите «Взять на ' +
-        (Number(c.default_days) || 6) +
-        ' дн.» или «Изменить / Взять» и выберите дату возврата.</div>';
+        nowrapHtml((Number(c.default_days) || 6) + ' дн.') +
+        '» или «Изменить» и выберите дату возврата.</div>';
     }
 
     const buttons = [];
@@ -5327,32 +5428,32 @@ import {
       buttons.push(
         '<button type="button" class="btn btn-success" data-action="pay" data-id="' +
           c.id +
-          '">✅ Погашено</button>',
+          '">' + icon('check') + ' Погашено</button>',
       );
     } else if (isKub) {
       buttons.push(
         '<button type="button" class="btn btn-primary" data-action="kubyshka-quick" data-id="' +
           c.id +
-          '">⚡ Взять на ' +
-          (Number(c.default_days) || 6) +
-          ' дн.</button>',
+          '">' + icon('zap') + ' Взять на ' +
+          nowrapHtml((Number(c.default_days) || 6) + ' дн.') +
+          '</button>',
       );
     }
     buttons.push(
       '<button type="button" class="btn btn-ghost" data-action="edit-card" data-id="' +
         c.id +
-        '">✏️ Изменить / Взять</button>',
+        '">' + icon('edit') + ' Изменить</button>',
     );
 
     let typeLine = esc(c.type_label);
     if (c.type === 'floating_grace') {
       typeLine +=
         ' · <span class="grace-pill">' +
-        (Number(c.grace_days) || 0) +
-        ' дн.</span>' +
+        nowrapHtml((Number(c.grace_days) || 0) + ' дн.') +
+        '</span>' +
         '<button type="button" class="inline-edit" data-action="edit-grace" data-id="' +
         c.id +
-        '">✎ изменить</button>';
+        '">' + icon('edit') + ' изменить</button>';
     }
 
     return (
@@ -5369,13 +5470,13 @@ import {
       '</div>' +
       '</div>' +
       '<div class="card-amount">' +
-      fmtMoney(c.amount_due) +
+      moneyHtml(c.amount_due) +
       debtSub +
       '</div>' +
       '</div>' +
       '<div class="card-meta">' +
-      '<div class="card-meta-row"><span>📅 <span class="due-date">' +
-      esc(dueText) +
+      '<div class="card-meta-row"><span>' + icon('calendar') + ' <span class="due-date">' +
+      dateHtml(dueText) +
       '</span></span><span class="status-badge status-' +
       esc(c.urgency) +
       '">' +
@@ -5386,6 +5487,7 @@ import {
       penaltyWarningLine +
       graceExtensionLine +
       '</div>' +
+      cardRuler +
       noteLine +
       limitLine +
       cashLine +
@@ -5396,10 +5498,10 @@ import {
       '<div class="card-inline-actions">' +
       '<button type="button" class="inline-edit" data-action="add-spend" data-id="' +
       c.id +
-      '">➕ Трата / увеличить долг</button>' +
+      '">' + icon('plus') + ' Трата / увеличить долг</button>' +
       '<button type="button" class="inline-edit" data-action="quick-edit" data-id="' +
       c.id +
-      '">⚡ Долг / дата</button>' +
+      '">' + icon('zap') + ' Долг / дата</button>' +
       '</div>' +
       kubHint +
       renderItemsDetails(c) +
@@ -5423,7 +5525,7 @@ import {
           '<div class="breakdown-item"><span class="breakdown-owner">' +
           esc(owner.label) +
           '</span><span class="breakdown-sum">' +
-          fmtMoney(totals.by_owner[key] || 0) +
+          moneyHtml(totals.by_owner[key] || 0) +
           '</span><span class="breakdown-count">' +
           (totals.active_counts[key] || 0) +
           ' карт</span></div>'
@@ -5442,17 +5544,17 @@ import {
             const undoBtn = h.before
               ? '<button type="button" class="h-undo" data-action="undo-payment" data-history-id="' +
                 esc(h.id) +
-                '">↩ Отменить</button>'
+                '">' + icon('undo') + ' Отменить</button>'
               : '';
             return (
               '<div class="history-item"><div><div class="h-name">' +
               esc(h.card_name) +
               '</div><div class="h-meta">' +
-              esc(formatDateTimeMsk(h.created_at || '')) +
+              nowrapHtml(formatDateTimeMsk(h.created_at || '')) +
               ' · ' +
               modeLabel +
               '</div></div><div class="h-right"><div class="h-amount">' +
-              fmtMoney(h.amount) +
+              moneyHtml(h.amount) +
               '</div>' +
               undoBtn +
               '</div></div>'
@@ -5463,21 +5565,24 @@ import {
       : '<div class="field-hint">Платежей пока нет — история появится после первого погашения.</div>';
 
     const calendar = Array.isArray(d.payment_calendar) ? d.payment_calendar : [];
+    let calendarFocusUsed = false;
     const calendarHtml = calendar.length
       ? '<div class="calendar-grid">' +
         calendar
           .map(function (m) {
+            const isCalendarFocus = !calendarFocusUsed && m.items.length > 0;
+            if (isCalendarFocus) calendarFocusUsed = true;
             const itemsHtml = m.items.length
               ? m.items
                   .slice(0, 8)
                   .map(function (it) {
                     return (
                       '<div class="calendar-item"><span>' +
-                      formatDateRu(it.date) +
+                      dateHtml(formatDateRu(it.date)) +
                       ' · ' +
                       esc(it.card_name) +
                       '</span><b>' +
-                      fmtMoney(it.amount) +
+                      moneyHtml(it.amount) +
                       '</b></div>'
                     );
                   })
@@ -5486,12 +5591,24 @@ import {
                   ? '<div class="field-hint">и ещё ' + (m.items.length - 8) + '…</div>'
                   : '')
               : '<div class="field-hint">Платежей нет</div>';
+            const dayMarks = m.items
+              .map(function (it) {
+                const day = Number(String(it.date || '').slice(8, 10));
+                return day ? Math.min(100, Math.round((day / 31) * 100)) : 0;
+              })
+              .slice(0, 12);
+            const firstDay = dayMarks.length ? dayMarks[0] : 0;
             return (
-              '<div class="calendar-month"><div class="calendar-head"><span class="calendar-title">' +
+              '<div class="calendar-month' +
+              (isCalendarFocus ? ' calendar-month--focus' : '') +
+              '"><div class="calendar-head"><span class="calendar-title">' +
               esc(formatMonthRu(m.month)) +
               '</span><b>' +
-              fmtMoney(m.total) +
+              moneyHtml(m.total) +
               '</b></div>' +
+              '<div class="grace-ruler-wrap grace-ruler-wrap--calendar"><span class="grace-ruler-edge">1</span>' +
+              graceRulerHtml(firstDay, 'grace-ruler--calendar', dayMarks) +
+              '<span class="grace-ruler-edge">31</span></div>' +
               itemsHtml +
               '</div>'
             );
@@ -5510,18 +5627,17 @@ import {
               '<div class="history-item"><div><div class="h-name">' +
               esc(formatMonthRu(h.month)) +
               '</div><div class="h-meta">Сумма ' +
-              fmtMoney(h.amount) +
+              moneyHtml(h.amount) +
               ' · ' +
-              esc(h.rate) +
-              '%' +
+              percentHtml(h.rate) +
               (h.final ? ' · ставка зафиксирована' : ' · текущий месяц') +
               ' · прогноз ' +
-              fmtMoney(h.monthly) +
+              moneyHtml(h.monthly) +
               (h.updated_at
-                ? ' · обновлено ' + esc(formatDateTimeMsk(h.updated_at))
+                ? ' · обновлено ' + nowrapHtml(formatDateTimeMsk(h.updated_at))
                 : '') +
               '</div></div><div class="h-amount">' +
-              fmtMoney(h.accumulated) +
+              moneyHtml(h.accumulated) +
               '</div></div>'
             );
           })
@@ -5548,7 +5664,7 @@ import {
       ? '<div class="chart-card"><div class="savings-row"><span>Итого за ' +
         esc(year) +
         ' год</span><b>' +
-        fmtMoney(ytdTotal) +
+        moneyHtml(ytdTotal) +
         '</b></div><div class="savings-chart">' +
         chartEntries
           .map(function (h) {
@@ -5558,7 +5674,7 @@ import {
               '<div class="chart-col" title="' +
               esc(formatMonthRu(h.month)) +
               ': ' +
-              fmtMoney(val) +
+              moneyText(val) +
               '"><div class="chart-bar" style="height:' +
               pct +
               '%"></div><div class="chart-label">' +
@@ -5613,43 +5729,43 @@ import {
         '<div class="section-card">' +
         '<div class="section-title">Прогноз кассового разрыва (7 дней)</div>' +
         '<div class="section-subtitle">С ' +
-        formatDateRu(gap.from) +
+        dateHtml(formatDateRu(gap.from)) +
         ' по ' +
-        formatDateRu(gap.to) +
+        dateHtml(formatDateRu(gap.to)) +
         '</div>' +
         '<div class="savings-results">' +
         '<div class="savings-row"><span>Платежи за 7 дней</span><b>' +
-        fmtMoney(gapNeed) +
+        moneyHtml(gapNeed) +
         '</b></div>' +
         '<div class="savings-row"><span>Баланс НС (источник: ' +
         gapSource +
         ')</span><b>' +
-        fmtMoney(gapSavings) +
+        moneyHtml(gapSavings) +
         '</b></div>' +
         '<div class="savings-row"><span>Проценты за 7 дн.</span><b>' +
-        fmtMoney(gapInterest) +
+        moneyHtml(gapInterest) +
         '</b></div>' +
         '<div class="savings-row main"><span>Итог</span><b class="' +
         (gapCovered ? 'gap-positive' : 'gap-negative') +
         '">' +
         (gapCovered
-          ? 'Запас: +' + fmtMoney(gapAbs)
-          : 'Дефицит: −' + fmtMoney(gapAbs)) +
+          ? nowrapHtml('Запас: +' + fmtMoney(gapAbs))
+          : nowrapHtml('Дефицит: −' + fmtMoney(gapAbs))) +
         '</b></div>' +
         '</div>' +
         (gap.has_explicit_savings === false
           ? '<div class="field-hint" id="gap-no-savings-hint">Баланс НС не указан — укажите основной счёт или сумму в Настройках для точного расчёта.</div>'
           : '') +
         (unconverted.length
-          ? '<div class="field-hint" id="gap-unconverted-subs">⚠️ Валютные подписки не включены в ₽-прогноз: ' +
+          ? '<div class="field-hint" id="gap-unconverted-subs">' + icon('alert') + ' Валютные подписки не включены в ₽-прогноз: ' +
             unconverted
               .map(function (sub) {
                 return (
                   esc(sub.subscription_name || 'Подписка') +
                   ' (' +
-                  esc(formatCurrencyAmount(sub.amount, sub.currency)) +
+                  currencyHtml(sub.amount, sub.currency) +
                   ', ' +
-                  formatDateRu(sub.date) +
+                  dateHtml(formatDateRu(sub.date)) +
                   ')'
                 );
               })
@@ -5667,11 +5783,11 @@ import {
                   : it.card_name || 'Платёж';
                 return (
                   '<div class="calendar-item"><span>' +
-                  formatDateRu(it.date) +
+                  dateHtml(formatDateRu(it.date)) +
                   ' · ' +
                   esc(gapName) +
                   '</span><b>' +
-                  fmtMoney(it.amount) +
+                  moneyHtml(it.amount) +
                   '</b></div>'
                 );
               })
@@ -5709,7 +5825,7 @@ import {
       : 'Подписок пока нет — добавьте их во вкладке «Платежи».';
     const debtSubsStatsHtml =
       '<div class="section-card" id="debt-subscriptions-stats">' +
-      '<div class="section-title">🔁 Статистика подписок</div>' +
+      '<div class="section-title">' + icon('repeat') + ' Статистика подписок</div>' +
       '<div class="section-subtitle">Регулярные платежи: активные подписки, триалы, пауза и долгосрочные оплаты.</div>' +
       '<div class="subs-stats-grid">' +
       '<div class="mini-stat"><b>' +
@@ -5727,20 +5843,20 @@ import {
       '</div>' +
       '<div class="savings-results">' +
       '<div class="savings-row main"><span>Расход в месяц</span><b>' +
-      formatCurrencyTotals(subStats.monthlyLoadByCurrency) +
+      currencyTotalsHtml(subStats.monthlyLoadByCurrency) +
       '</b></div>' +
       '<div class="savings-row"><span>Оплачено надолго · ' +
       subStats.longTermCount +
       '</span><b>' +
-      formatCurrencyTotals(subStats.longTermByCurrency) +
+      currencyTotalsHtml(subStats.longTermByCurrency) +
       '</b></div>' +
       (subStats.longTermCount > 0
-        ? '<div class="savings-row"><span>Долгосрочные в пересчёте</span><b>≈ ' +
-          esc(formatMonthlyCurrencyTotals(subStats.longTermMonthlyByCurrency)) +
+        ? '<div class="savings-row"><span>Долгосрочные в пересчёте</span><b>' +
+          wrapNumericUnits('≈ ' + formatMonthlyCurrencyTotals(subStats.longTermMonthlyByCurrency)) +
           '</b></div>'
         : '') +
       '<div class="savings-row"><span>Ближайшее списание</span><b>' +
-      esc(upcomingSubValue) +
+      wrapNumericUnits(upcomingSubValue) +
       '</b></div>' +
       '</div>' +
       '<div class="field-hint">Расход в месяц — без триалов, паузы и долгосрочных оплат. ' +
@@ -5769,20 +5885,19 @@ import {
           (sub.is_trial ? ' · триал' : '') + (sub.long_term ? ' · надолго' : '');
         return (
           '<div class="calendar-item"><span>' +
-          formatDateRu(sub.next_date) +
+          dateHtml(formatDateRu(sub.next_date)) +
           ' · ' +
           esc(sub.name || 'Подписка') +
           esc(tags) +
           '</span><b>' +
-          formatCurrencyAmount(sub.amount, sub.currency) +
-          esc(suffix) +
+          nowrapHtml(formatCurrencyAmount(sub.amount, sub.currency) + suffix) +
           '</b></div>'
         );
       })
       .join('');
     const debtSubsUpcomingHtml =
       '<div class="section-card" id="debt-subscriptions-upcoming">' +
-      '<div class="section-title">📅 Ближайшие списания подписок</div>' +
+      '<div class="section-title">' + icon('calendar') + ' Ближайшие списания подписок</div>' +
       '<div class="section-subtitle">Активные подписки и триалы по дате следующего платежа.</div>' +
       (upcomingSubs.length
         ? '<div class="calendar-month">' +
@@ -5801,14 +5916,14 @@ import {
       '<div class="hero-card">' +
       '<div class="hero-label">Общий долг по кредиткам</div>' +
       '<div class="hero-value">' +
-      fmtMoney(totals.total) +
+      moneyHtml(totals.total) +
       '</div>' +
       '<div class="hero-sub">Активных карт: ' +
       (totals.active_counts.me +
         totals.active_counts.wife +
         totals.active_counts.father) +
       ' · ' +
-      formatDateRu(d.today) +
+      dateHtml(formatDateRu(d.today)) +
       '</div>' +
       '</div>' +
       '<div class="breakdown-grid">' +
@@ -5866,10 +5981,10 @@ import {
       const el = document.getElementById(id);
       if (el) el.textContent = text;
     };
-    set('sv-amount', fmtMoney(amount));
-    set('sv-daily', fmtMoney(daily));
-    set('sv-monthly', fmtMoney(monthly));
-    set('sv-accumulated', fmtMoney(accumulated));
+    set('sv-amount', moneyText(amount));
+    set('sv-daily', moneyText(daily));
+    set('sv-monthly', moneyText(monthly));
+    set('sv-accumulated', moneyText(accumulated));
     const profit = calculateCarouselProfit(
       d.cards || [],
       { balance: amount, rate: safeRate, today: todayStr() },
@@ -5881,14 +5996,16 @@ import {
       const visible = safeRate > 0 && totalDebt > 0;
       profitCard.hidden = !visible;
       if (visible) {
-        set('cp-rate', 'ставка НС ' + safeRate + '%');
-        set('cp-monthly', '~' + fmtMoney(profit.monthly_profit) + '/мес');
+        set('cp-rate', nbspText('ставка НС ' + percentText(safeRate)));
+        set('cp-monthly', nbspText('≈' + fmtMoney(profit.monthly_profit) + '/мес'));
         set(
           'cp-detail',
-          'В грейсе: ' +
-            fmtMoney(totalDebt) +
-            ' · До погашения: ~' +
-            fmtMoney(Math.round(Number(profit.until_due_profit) || 0)),
+          nbspText(
+            'В грейсе: ' +
+              fmtMoney(totalDebt) +
+              ' · До погашения: ≈' +
+              fmtMoney(Math.round(Number(profit.until_due_profit) || 0)),
+          ),
         );
         const sourceInfo = savingsSourceInfo(d);
         const sourceEl = document.getElementById('cp-source');
@@ -5901,8 +6018,7 @@ import {
           const limited = amount > 0 && totalDebt > amount;
           note.hidden = !limited;
           if (limited) {
-            note.textContent =
-              'На НС ' + fmtMoney(amount) + ' — меньше долга в грейсе';
+            note.textContent = nbspText('На НС ' + fmtMoney(amount) + ' — меньше долга в грейсе');
           }
         }
       }
@@ -5930,30 +6046,31 @@ import {
     };
     return (
       '<div class="section-card ics-export-card" id="ics-export-card">' +
-      '<div class="section-title">📅 Сохранить в календарь (.ics)</div>' +
+      '<div class="section-title">' + icon('calendar') + ' Сохранить в календарь (.ics)</div>' +
       '<div class="field-hint">Выберите, что сохранить на ' +
       horizon +
-      ' дн.: только карты, только подписки или всё вместе.</div>' +
+      nowrapHtml(horizon + ' дн.') +
+      ': только карты, только подписки или всё вместе.</div>' +
       '<div class="ics-export-actions">' +
       '<button type="button" class="btn ' +
       variant('cards') +
       '" data-action="export-ics" data-scope="cards"' +
       disabled(counts.cards) +
-      '>💳 Только карты · ' +
+      '>' + icon('card') + ' Только карты · ' +
       counts.cards +
       '</button>' +
       '<button type="button" class="btn ' +
       variant('subscriptions') +
       '" data-action="export-ics" data-scope="subscriptions"' +
       disabled(counts.subscriptions) +
-      '>🔁 Только подписки · ' +
+      '>' + icon('repeat') + ' Только подписки · ' +
       counts.subscriptions +
       '</button>' +
       '<button type="button" class="btn ' +
       variant('all') +
       '" data-action="export-ics" data-scope="all"' +
       disabled(counts.all) +
-      '>📅 Все вместе · ' +
+      '>' + icon('calendar') + ' Все вместе · ' +
       counts.all +
       '</button>' +
       '</div>' +
@@ -6001,8 +6118,8 @@ import {
           '" aria-pressed="' +
           (horizon === days ? 'true' : 'false') +
           '">' +
-          days +
-          ' дн.</button>'
+          nowrapHtml(days + ' дн.') +
+          '</button>'
         );
       })
       .join('');
@@ -6030,11 +6147,11 @@ import {
       }
     });
     const icons = {
-      payment: '💰',
-      subscription: '🔁',
-      limit: '💳',
-      min_payment: '🧮',
-      report: '📊',
+      payment: icon('wallet'),
+      subscription: icon('repeat'),
+      limit: icon('card'),
+      min_payment: icon('info'),
+      report: icon('chart'),
     };
     const logHtml = log.length
       ? '<div class="section-card"><div class="section-title">Журнал отправок</div>' +
@@ -6058,11 +6175,11 @@ import {
                 : '') +
               '</div><div class="h-meta">' +
               esc(metaParts.join(' · ')) +
-              '</div></div><span class="log-status ' +
+              '</div><span class="log-status ' +
               (isSent ? 'sent' : 'error') +
-              '">' +
-              (isSent ? '✓' : '⚠') +
-              '</span></div>'
+              '" aria-label="' +
+              (isSent ? 'Отправлено' : 'Ошибка') +
+              '"></span></div>'
             );
           })
           .join('') +
@@ -6121,7 +6238,7 @@ import {
         const isToday = rel === 'Сегодня';
         const itemsHtml = g.items
           .map(function (ev) {
-            const icon = icons[ev.kind] || '🔔';
+            const eventIcon = icons[ev.kind] || icon('bell');
             const eventName = ev.card_name || ev.subscription_name || '';
             const parts = [];
             if (eventName) {
@@ -6129,7 +6246,7 @@ import {
               if (ev.owner_label) parts.push(esc(ev.owner_label));
             }
             if (ev.amount != null) {
-              parts.push(formatCurrencyAmount(ev.amount, ev.currency));
+              parts.push(currencyHtml(ev.amount, ev.currency));
             }
             const sub = parts.join(' · ');
             const logEntry = ev.tag ? logByKey[ev.date + '|' + ev.tag] : null;
@@ -6137,7 +6254,7 @@ import {
               ? '<div class="timeline-sent ' +
                 (logEntry.status === 'sent' ? 'sent' : 'error') +
                 '">' +
-                (logEntry.status === 'sent' ? '✓ отправлено' : '⚠ ошибка') +
+                (logEntry.status === 'sent' ? 'Отправлено' : 'Ошибка') +
                 (logEntry.message_id != null ? ' · msg ' + esc(logEntry.message_id) : '') +
                 '</div>'
               : '';
@@ -6145,7 +6262,7 @@ import {
               '<div class="timeline-item kind-' +
               esc(ev.kind) +
               '"><div class="timeline-ico">' +
-              icon +
+              eventIcon +
               '</div><div class="timeline-body"><div class="timeline-title">' +
               esc(ev.title) +
               '</div>' +
@@ -6159,11 +6276,11 @@ import {
           .join('');
         return (
           '<div class="timeline-group"><div class="timeline-day"><span class="timeline-date">' +
-          formatDateRu(g.date) +
+          dateHtml(formatDateRu(g.date)) +
           '</span><span class="timeline-rel' +
           (isToday ? ' today' : '') +
           '">' +
-          esc(rel) +
+          wrapNumericUnits(rel) +
           '</span></div><div class="timeline-items">' +
           itemsHtml +
           '</div></div>'
@@ -6176,14 +6293,14 @@ import {
       '<div class="timeline-summary"><span><b>' +
       events.length +
       '</b> уведомлений на ' +
-      horizon +
-      ' дн.</span><span>' +
+      nowrapHtml(horizon + ' дн.') +
+      '</span><span>' +
       summaryRight +
       '</span></div>' +
       renderIcsExportCard(allEvents, horizon, view) +
       '<div class="field-hint">Время отправки — ' +
       notifyHour +
-      ':00 МСК (настраивается в «Настройки»). Ежедневный дайджест в выбранное время МСК: платежи по дате каждой карты (за 3/2/1/0 дн.), Сплит (2/1/0 дн.), Кубышка (1/0 дн.), минимальные платежи, контроль лимитов по расчётному периоду (в т. ч. Т-Банка) и просрочки ежедневно. За 2 дня до конца месяца — сводный отчёт по доходности.</div>' +
+      ':00 МСК (настраивается в «Настройки»). Ежедневный дайджест в выбранное время МСК: платежи по дате каждой карты (за ' + nowrapHtml('3/2/1/0 дн.') + '), Сплит (' + nowrapHtml('2/1/0 дн.') + '), Кубышка (' + nowrapHtml('1/0 дн.') + '), минимальные платежи, контроль лимитов по расчётному периоду (в т. ч. Т-Банка) и просрочки ежедневно. За 2 дня до конца месяца — сводный отчёт по доходности.</div>' +
       groupsHtml +
       logHtml
     );
@@ -6194,14 +6311,14 @@ import {
     const inTelegram = Boolean(getInitData(tg));
     return (
       '<div class="section-card">' +
-      '<div class="section-title">📨 Уведомления в Telegram</div>' +
+      '<div class="section-title">' + icon('bell') + ' Уведомления в Telegram</div>' +
       '<div class="field-hint">Обезличенные напоминания в чат с ботом: только «Круглик: приближается плановая дата платежа». Названия банков, карт, суммы и остатки не передаются.</div>' +
       '<div class="checkbox-row"><input type="checkbox" id="tg-notify-toggle"' +
       (enabled ? ' checked' : '') +
       '><label for="tg-notify-toggle">Уведомления в Telegram</label></div>' +
       '<button type="button" class="btn btn-ghost" data-action="tg-notify-test"' +
       (inTelegram ? '' : ' disabled') +
-      '>🔔 Проверить уведомление</button>' +
+      '>' + icon('bell') + ' Проверить уведомление</button>' +
       '<div class="field-hint" id="tg-notify-hint">' +
       (inTelegram
         ? 'При сохранении изменений ближайшие даты напоминаний отправляются в бот автоматически. Токены и Chat ID вводить не нужно.'
@@ -6215,7 +6332,7 @@ import {
     const hasToken = hasReceiptApiToken();
     return (
       '<div class="section-card">' +
-      '<div class="section-title">🧾 Проверка чеков</div>' +
+      '<div class="section-title">' + icon('receipt') + ' Проверка чеков</div>' +
       '<div class="field-hint">Необязательный токен API proverkacheka.com: по QR чека подтягивает магазин и список товаров. Без токена операция сохраняется с суммой, датой и реквизитами ФНС. Токен не попадает в JSON-бэкап и не логируется.</div>' +
       '<div class="field"><label for="receipt-api-token">Токен API проверки чеков</label><input id="receipt-api-token" type="password" autocomplete="off" spellcheck="false" placeholder="' +
       (hasToken ? '•••••••• (токен сохранён)' : 'Вставьте токен proverkacheka.com') +
@@ -6223,7 +6340,7 @@ import {
       '<div class="field-hint">Статус: <b>' +
       (hasToken ? 'токен задан' : 'токен не задан') +
       '</b>. Токен хранится в сейфе/KV и не включается в резервную копию.</div>' +
-      '<button type="button" class="btn btn-ghost" data-action="save-receipt-token">💾 Сохранить токен</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="save-receipt-token">' + icon('download') + ' Сохранить токен</button>' +
       (hasToken
         ? '<button type="button" class="btn btn-ghost danger" data-action="clear-receipt-token">Очистить токен</button>'
         : '') +
@@ -6401,7 +6518,7 @@ import {
     const version = update.version || '';
     const installLabel = 'Установить обновление' + (version ? ' (' + version + ')' : '');
     let html =
-      '<div class="section-title">🔄 Обновление приложения</div>' +
+      '<div class="section-title">' + icon('refresh') + ' Обновление приложения</div>' +
       '<div class="field-hint">Текущая версия: <b>' +
       esc(current) +
       '</b></div>';
@@ -6439,10 +6556,10 @@ import {
           : 100;
       const label =
         stage === 'downloading'
-          ? 'Скачивание: ' + percent + '%...'
+          ? 'Скачивание: ' + percent + '%…'
           : stage === 'verifying'
-            ? 'Проверка подписи SHA-256...'
-            : 'Открытие установщика...';
+            ? 'Проверка подписи SHA-256…'
+            : 'Открытие установщика…';
       html +=
         '<button type="button" class="btn btn-primary update-loading-btn" disabled role="status">' +
         esc(label) +
@@ -6658,7 +6775,7 @@ import {
     return (
       privateModeBannerHtml() +
       '<div class="section-card">' +
-      '<div class="section-title">📊 Данные и подписки</div>' +
+      '<div class="section-title">' + icon('chart') + ' Данные и подписки</div>' +
       '<div class="field-hint">Краткая сводка по сейфу: карты, подписки и история платежей.</div>' +
       '<div class="backup-counts">' +
       '<div class="mini-stat"><b>' +
@@ -6679,7 +6796,7 @@ import {
       '</div>' +
       renderSavingsSettingsCard() +
       '<div class="section-card">' +
-      '<div class="section-title">🎨 Оформление</div>' +
+      '<div class="section-title">' + icon('settings') + ' Оформление</div>' +
       '<div class="field-hint">«Системная» следует теме устройства, а внутри Telegram — теме Telegram. Выбор сохраняется на этом устройстве.</div>' +
       '<div class="theme-switch" role="group" aria-label="Тема оформления">' +
       themeOptionHtml('auto', 'Системная') +
@@ -6688,7 +6805,7 @@ import {
       '</div>' +
       '</div>' +
       '<div class="section-card">' +
-      '<div class="section-title">👥 Владельцы карт</div>' +
+      '<div class="section-title">' + icon('users') + ' Владельцы карт</div>' +
       '<div class="field-hint">Владельцы: ' +
       esc(
         ownersList()
@@ -6698,13 +6815,13 @@ import {
           .join(', '),
       ) +
       '. Здесь можно переименовать владельцев и переназначить карты.</div>' +
-      '<button type="button" class="btn btn-ghost" data-action="open-owners-editor">✏️ Редактировать владельцев</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="open-owners-editor">' + icon('edit') + ' Редактировать владельцев</button>' +
       '</div>' +
       renderTelegramSyncHtml() +
       renderYandexSyncHtml() +
       renderReceiptIntegrationHtml() +
       '<div class="section-card">' +
-      '<div class="section-title">📦 Резервная копия и перенос</div>' +
+      '<div class="section-title">' + icon('archive') + ' Резервная копия и перенос</div>' +
       '<div class="field-hint">Полный бэкап: карты, подписки, настройки и история. ' +
       (APP_MODE === 'local'
         ? 'Файл JSON или зашифрованный .enc сохранится в «Загрузки».'
@@ -6715,26 +6832,26 @@ import {
       (s.last_backup_error ? ' · ошибка: ' + esc(s.last_backup_error) : '') +
       '</div>' +
       '<button type="button" class="btn btn-primary" data-action="download-backup">' +
-      (APP_MODE === 'local' ? '💾 Скачать бэкап' : '📤 Отправить бэкап в чат') +
+      (APP_MODE === 'local' ? icon('download') + 'Скачать бэкап' : icon('upload') + 'Отправить бэкап в чат') +
       '</button>' +
-      '<button type="button" class="btn btn-ghost" data-action="pick-import">📥 Восстановить из JSON / .enc</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="pick-import">' + icon('download') + ' Восстановить из JSON / .enc</button>' +
       '</div>' +
       '<div class="section-card">' +
-      '<div class="section-title">⏰ Расписание уведомлений</div>' +
-      '<div class="field-hint">Ежедневный дайджест в выбранное время МСК: платежи по дате каждой карты (за 3/2/1/0 дн.), Сплит (2/1/0 дн.), Кубышка (1/0 дн.), минимальные платежи, контроль лимитов по расчётному периоду (в т. ч. Т-Банка) и просрочки ежедневно. За 2 дня до конца месяца — сводный отчёт по доходности.</div>' +
+      '<div class="section-title">' + icon('clock') + ' Расписание уведомлений</div>' +
+      '<div class="field-hint">Ежедневный дайджест в выбранное время МСК: платежи по дате каждой карты (за ' + nowrapHtml('3/2/1/0 дн.') + '), Сплит (' + nowrapHtml('2/1/0 дн.') + '), Кубышка (' + nowrapHtml('1/0 дн.') + '), минимальные платежи, контроль лимитов по расчётному периоду (в т. ч. Т-Банка) и просрочки ежедневно. За 2 дня до конца месяца — сводный отчёт по доходности.</div>' +
       '<div class="field"><label for="notify-hour">Время уведомлений (МСК)</label><select id="notify-hour">' +
       hourOptions +
       '</select></div>' +
       '<div class="checkbox-row"><input type="checkbox" id="notify-report"' +
       (reportEnabled ? ' checked' : '') +
       '><label for="notify-report">Ежемесячный отчёт по доходности</label></div>' +
-      '<button type="button" class="btn btn-ghost" data-action="save-notify-settings">💾 Сохранить расписание</button>' +
-      '<button type="button" class="btn btn-ghost" data-action="send-test">🔔 Отправить тестовое уведомление</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="save-notify-settings">' + icon('download') + ' Сохранить расписание</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="send-test">' + icon('bell') + ' Отправить тестовое уведомление</button>' +
       '</div>' +
       renderTelegramNotifyHtml() +
       (vaultSupport()
         ? '<div class="section-card">' +
-          '<div class="section-title">🔐 Безопасность и доступ</div>' +
+          '<div class="section-title">' + icon('lock') + ' Безопасность и доступ</div>' +
           '<div class="field-hint">Локальные данные зашифрованы: cardminder-vault-v1 (AES-256-GCM + PBKDF2-SHA256, 310 000 итераций). Парольная фраза на устройстве не хранится.</div>' +
           '<div class="field-hint">Быстрый вход: <b>' +
           (state.deviceUnlock && state.deviceUnlock.enabled
@@ -6742,15 +6859,15 @@ import {
             : 'выключен') +
           '</b></div>' +
           (state.deviceUnlock && state.deviceUnlock.enabled
-            ? '<button type="button" class="btn btn-ghost" data-action="disable-device-unlock">🔓 Выключить быстрый вход</button>'
-            : '<button type="button" class="btn btn-ghost" data-action="enable-device-unlock">🔓 Включить быстрый вход</button>') +
-          '<button type="button" class="btn btn-ghost" data-action="change-passphrase">🔑 Сменить парольную фразу</button>' +
-          '<button type="button" class="btn btn-ghost" data-action="lock-vault">🔒 Заблокировать сейчас</button>' +
-          '<button type="button" class="btn btn-ghost danger" data-action="logout-cardminder">🚪 Выйти из Круглика (сменить пользователя)</button>' +
+            ? '<button type="button" class="btn btn-ghost" data-action="disable-device-unlock">' + icon('lock') + ' Выключить быстрый вход</button>'
+            : '<button type="button" class="btn btn-ghost" data-action="enable-device-unlock">' + icon('lock') + ' Включить быстрый вход</button>') +
+          '<button type="button" class="btn btn-ghost" data-action="change-passphrase">' + icon('lock') + ' Сменить парольную фразу</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="lock-vault">' + icon('lock') + ' Заблокировать сейчас</button>' +
+          '<button type="button" class="btn btn-ghost danger" data-action="logout-cardminder">' + icon('logout') + ' Выйти из Круглика</button>' +
           '</div>'
         : '') +
       '<div class="section-card" id="owner-cloud-access-card">' +
-      '<div class="section-title">☁️ Облако владельца</div>' +
+      '<div class="section-title">' + icon('cloud') + ' Облако владельца</div>' +
       '<div class="field-hint">' +
       (APP_MODE === 'local'
         ? 'Сейчас включён приватный локальный режим. Если вы владелец бота и хотите вернуться в облако tgcloud, проверьте доступ — локальный флаг для вашего Telegram-аккаунта будет сброшен. Для остальных пользователей облако недоступно, и приложение останется в приватном локальном режиме.'
@@ -6758,27 +6875,27 @@ import {
       '</div>' +
       '<button type="button" class="btn btn-ghost" data-action="check-owner-cloud-access"' +
       (state.busy ? ' disabled' : '') +
-      '>☁️ Проверить облачный доступ владельца</button>' +
+      '>' + icon('cloud') + ' Проверить облачный доступ владельца</button>' +
       '</div>' +
       '<div class="section-card">' +
       '<div class="section-title">' +
-      (APP_MODE === 'local' ? 'ℹ️ О приложении' : 'ℹ️ О боте') +
+      (APP_MODE === 'local' ? icon('info') + 'О приложении' : icon('info') + 'О боте') +
       '</div>' +
       // Версия приложения: 2.5.7 (отображается из APP_VERSION).
       '<div class="field-hint">Круглик ' + esc(APP_VERSION) + ' — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (APP_MODE === 'local'
-        ? ' 📱 Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'
-        : ' ☁️ Telegram Mini App: бот @kruglikapp, владелец ' +
+        ? ' Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'
+        : ' Telegram Mini App: бот @kruglikapp, владелец ' +
           esc(d.owner_id) +
           '. Данные шифруются локально (AES-256-GCM), в облако передаются только зашифрованные файлы.') +
       '<br>Часовой пояс: Europe/Moscow (UTC+3)<br>Последний запуск cron: ' +
       esc(lastRunText) +
       '<br>Cron: уведомления — 09/10/12 МСК; автобэкап — понедельник 11:00 МСК.</div>' +
-      '<button type="button" class="btn btn-ghost" data-action="show-onboarding">❓ Как это работает</button>' +
+      '<button type="button" class="btn btn-ghost" data-action="show-onboarding">' + icon('info') + ' Как это работает</button>' +
       renderAndroidUpdateHtml() +
       '</div>' +
       '<div class="section-card donate-card" id="donate-card">' +
-      '<div class="section-title">💛 Поддержать развитие Круглика</div>' +
+      '<div class="section-title">' + icon('wallet') + ' Поддержать развитие Круглика</div>' +
       '<div class="field-hint">Приложение полностью бесплатное. Добровольный донат помогает развивать проект.</div>' +
       '<button type="button" class="btn btn-ghost donate-btn" data-action="open-donate">Поддержать</button>' +
       '</div>'
@@ -6892,7 +7009,7 @@ import {
       .catch(function (err) {
         if (state.txLoadingMonth === m) state.txLoadingMonth = '';
         haptic('error');
-        toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+        toast('' + (err && err.message ? err.message : String(err)), 'error');
         if (state.tab === 'operations' || state.tab === 'analytics') render();
         return null;
       });
@@ -6918,11 +7035,17 @@ import {
       '<button type="button" class="icon-btn month-nav-btn" data-action="shift-money-month" data-target="' +
       esc(target) +
       '" data-delta="-1" aria-label="Предыдущий месяц">‹</button>' +
+      '<label class="month-picker">' +
+      '<span class="month-display" aria-hidden="true">' +
+      icon('calendar') +
+      esc(formatMonthRu(month)) +
+      '</span>' +
       '<input class="month-input" type="month" data-month-target="' +
       esc(target) +
       '" value="' +
       esc(month) +
       '" aria-label="Выбрать месяц">' +
+      '</label>' +
       '<button type="button" class="icon-btn month-nav-btn" data-action="shift-money-month" data-target="' +
       esc(target) +
       '" data-delta="1" aria-label="Следующий месяц">›</button>' +
@@ -6940,39 +7063,39 @@ import {
   }
 
   function accountIcon(type) {
-    if (type === 'cash') return '💵';
-    if (type === 'savings') return '🏦';
-    return '💳';
+    if (type === 'cash') return icon('wallet');
+    if (type === 'savings') return icon('bank');
+    return icon('card');
   }
 
   function categoryIcon(category, type) {
     const map = {
-      Продукты: '🛒',
-      'Кафе и рестораны': '☕',
-      Транспорт: '🚌',
-      'АЗС и авто': '⛽',
-      'Дом и ЖКХ': '🏠',
-      Здоровье: '💊',
-      Маркетплейсы: '📦',
-      Подписки: '🔁',
-      Развлечения: '🎬',
-      Прочее: '🧾',
-      Зарплата: '💼',
-      'Кэшбэк и проценты': '💸',
-      Переводы: '↔️',
+      Продукты: icon('cart'),
+      'Кафе и рестораны': icon('cart'),
+      Транспорт: icon('transport'),
+      'АЗС и авто': icon('transport'),
+      'Дом и ЖКХ': icon('home'),
+      Здоровье: icon('plus'),
+      Маркетплейсы: icon('archive'),
+      Подписки: icon('repeat'),
+      Развлечения: icon('play'),
+      Прочее: icon('receipt'),
+      Зарплата: icon('bank'),
+      'Кэшбэк и проценты': icon('wallet'),
+      Переводы: icon('swap'),
     };
-    return map[category] || (type === 'income' ? '💰' : '🧾');
+    return map[category] || (type === 'income' ? icon('wallet') : icon('receipt'));
   }
 
   function txSourceLabel(tx) {
     if (tx.type === 'expense' && tx.card_id != null) {
       const card = getCard(tx.card_id);
-      return card ? '💳 ' + card.name : '💳 Карта удалена';
+      return card ? card.name : 'Карта удалена';
     }
     if (tx.type === 'income') {
       if (tx.card_id != null) {
         const card = getCard(tx.card_id);
-        return card ? '💳 ' + card.name : 'Карта удалена';
+        return card ? card.name : 'Карта удалена';
       }
       const acc = tx.account_id != null ? findAccount(tx.account_id) : null;
       return acc ? '→ ' + acc.name : 'Счёт удалён';
@@ -6982,16 +7105,8 @@ import {
       const fromAcc = tx.account_id != null ? findAccount(tx.account_id) : null;
       const toCard = tx.to_card_id != null ? getCard(tx.to_card_id) : null;
       const toAcc = tx.to_account_id != null ? findAccount(tx.to_account_id) : null;
-      const fromName = fromCard
-        ? '💳 ' + fromCard.name
-        : fromAcc
-          ? fromAcc.name
-          : 'Счёт удалён';
-      const toName = toCard
-        ? (tx.from_card_id != null ? '💳 ' : '') + toCard.name
-        : toAcc
-          ? (tx.from_card_id != null ? '🏦 ' : '') + toAcc.name
-          : 'Счёт удалён';
+      const fromName = fromCard ? fromCard.name : fromAcc ? fromAcc.name : 'Счёт удалён';
+      const toName = toCard ? toCard.name : toAcc ? toAcc.name : 'Счёт удалён';
       return fromName + ' → ' + toName;
     }
     const acc = tx.account_id != null ? findAccount(tx.account_id) : null;
@@ -7008,9 +7123,9 @@ import {
         const fromCard = getCard(tx.from_card_id);
         const toCard = tx.to_card_id != null ? getCard(tx.to_card_id) : null;
         const toAcc = tx.to_account_id != null ? findAccount(tx.to_account_id) : null;
-        const fromLabel = fromCard ? '💳 ' + fromCard.name : '💳 карта удалена';
-        if (toAcc) return fromLabel + ' → 🏦 ' + toAcc.name;
-        if (toCard) return fromLabel + ' → 💳 ' + toCard.name;
+        const fromLabel = fromCard ? fromCard.name : 'карта удалена';
+        if (toAcc) return fromLabel + ' → ' + toAcc.name;
+        if (toCard) return fromLabel + ' → ' + toCard.name;
         return fromLabel + ' → получатель удалён';
       }
       return txSourceLabel(tx);
@@ -7029,7 +7144,11 @@ import {
     if (!isTransfer) metaParts.push(txSourceLabel(tx));
     if (tx.note) metaParts.push(tx.note);
     return (
-      '<div class="tx-item">' +
+      '<div class="tx-item" role="button" tabindex="0" data-action="edit-transaction" data-id="' +
+      esc(String(tx.id)) +
+      '" data-month="' +
+      esc(String(tx.date || '').slice(0, 7)) +
+      '">' +
       '<div class="tx-ico">' +
       categoryIcon(tx.category, tx.type) +
       '</div>' +
@@ -7044,26 +7163,16 @@ import {
       '<div class="tx-right"><div class="tx-amount ' +
       amountClass +
       '">' +
-      sign +
-      fmtMoney(Number(tx.amount) || 0) +
+      nowrapHtml(sign + fmtMoney(Number(tx.amount) || 0)) +
       '</div>' +
       (tx.receipt_json
         ? '<button type="button" class="icon-btn tx-receipt-btn" data-action="open-receipt" data-id="' +
           esc(String(tx.id)) +
           '" data-month="' +
           esc(String(tx.date || '').slice(0, 7)) +
-          '" aria-label="Открыть чек">🧾</button>'
+          '" aria-label="Открыть чек">' + icon('receipt') + '</button>'
         : '') +
-      '<button type="button" class="icon-btn tx-edit" data-action="edit-transaction" data-id="' +
-      esc(String(tx.id)) +
-      '" data-month="' +
-      esc(String(tx.date || '').slice(0, 7)) +
-      '" aria-label="Редактировать операцию">✏️</button>' +
-      '<button type="button" class="icon-btn danger tx-del" data-action="delete-transaction" data-id="' +
-      esc(String(tx.id)) +
-      '" data-month="' +
-      esc(String(tx.date || '').slice(0, 7)) +
-      '" aria-label="Удалить операцию">🗑</button></div>' +
+      '</div>' +
       '</div>'
     );
   }
@@ -7073,7 +7182,7 @@ import {
       '<div class="quick-actions" role="group" aria-label="Быстрое добавление операции">' +
       '<button type="button" class="quick-action-btn quick-action-expense" data-action="add-transaction" data-type="expense" aria-label="Добавить расход">− Расход</button>' +
       '<button type="button" class="quick-action-btn quick-action-income" data-action="add-transaction" data-type="income" aria-label="Добавить доход">+ Доход</button>' +
-      '<button type="button" class="quick-action-btn quick-action-transfer" data-action="add-transaction" data-type="transfer" aria-label="Добавить перевод">⇄ Перевод</button>' +
+      '<button type="button" class="quick-action-btn quick-action-transfer" data-action="add-transaction" data-type="transfer" aria-label="Добавить перевод">' + icon('swap') + ' Перевод</button>' +
       '</div>'
     );
   }
@@ -7081,7 +7190,7 @@ import {
   function renderTransactionsListHtml(list) {
     if (!list.length) {
       return (
-        '<div class="section-card"><div class="section-subtitle" style="margin:0">За этот месяц операций пока нет. Нажмите «− Расход», «+ Доход» или «⇄ Перевод», чтобы добавить операцию.</div></div>'
+        '<div class="section-card"><div class="section-subtitle" style="margin:0">За этот месяц операций пока нет. Нажмите «− Расход», «+ Доход» или «Перевод», чтобы добавить операцию.</div></div>'
       );
     }
     const groups = new Map();
@@ -7097,7 +7206,7 @@ import {
       .map(function (entry) {
         return (
           '<div class="tx-day"><div class="tx-day-title">' +
-          esc(formatDateRu(entry[0])) +
+          dateHtml(formatDateRu(entry[0])) +
           '</div><div class="tx-list">' +
           entry[1].map(renderTransactionItem).join('') +
           '</div></div>'
@@ -7122,16 +7231,15 @@ import {
       '</div>' +
       '<div class="money-summary-grid">' +
       '<div class="money-stat income"><span>Доходы</span><b>' +
-      fmtMoney(summary.income) +
+      moneyHtml(summary.income) +
       '</b></div>' +
       '<div class="money-stat expense"><span>Расходы</span><b>' +
-      fmtMoney(summary.expense) +
+      moneyHtml(summary.expense) +
       '</b></div>' +
       '<div class="money-stat ' +
       (summary.net >= 0 ? 'income' : 'expense') +
       '"><span>Итого за месяц</span><b>' +
-      (summary.net >= 0 ? '+' : '−') +
-      fmtMoney(Math.abs(summary.net)) +
+      nowrapHtml((summary.net >= 0 ? '+' : '−') + fmtMoney(Math.abs(summary.net))) +
       '</b></div>' +
       '</div>' +
       '<div class="money-hint">' +
@@ -7168,29 +7276,29 @@ import {
           '</div><div class="account-type">' +
           esc(a.type_label || a.type) +
           ' · RUB</div></div></div>' +
-          '<div class="account-right"><div class="account-balance' +
+          '<div class="account-footer"><div class="account-balance' +
           (Number(a.balance) < 0 ? ' negative' : '') +
           '">' +
-          fmtMoney(Number(a.balance) || 0) +
+          moneyHtml(Number(a.balance) || 0) +
           '</div><div class="account-actions">' +
           '<button type="button" class="btn btn-ghost account-btn" data-action="edit-account" data-id="' +
           esc(a.id) +
-          '">✏️</button>' +
+          '" aria-label="Редактировать счёт">' + icon('edit') + '</button>' +
           '<button type="button" class="btn btn-ghost danger account-btn" data-action="delete-account" data-id="' +
           esc(a.id) +
-          '">🗑</button>' +
+          '" aria-label="Удалить счёт">' + icon('trash') + '</button>' +
           '</div></div></div>'
         );
       })
       .join('');
     return (
       '<div class="money-topbar">' +
-      '<div class="money-topbar-title">🏦 Счета</div>' +
+      '<div class="money-topbar-title">' + icon('bank') + ' Счета</div>' +
       '<button type="button" class="payments-quick-btn" data-action="add-account">+ Счёт</button>' +
       '</div>' +
       '<div class="money-summary-grid">' +
       '<div class="money-stat"><span>Всего на счетах</span><b>' +
-      fmtMoney(total) +
+      moneyHtml(total) +
       '</b></div>' +
       '<div class="money-stat"><span>Счетов</span><b>' +
       accounts.length +
@@ -7230,10 +7338,10 @@ import {
             ' ' +
             esc(c.category) +
             '</span><span class="cat-amount">' +
-            fmtMoney(amount) +
+            moneyHtml(amount) +
             ' · ' +
-            pct +
-            '%</span></div>' +
+            percentHtml(pct) +
+            '</span></div>' +
             '<div class="cat-bar"><span class="cat-fill ' +
             (kind === 'income' ? 'income' : 'expense') +
             '" style="width:' +
@@ -7258,16 +7366,15 @@ import {
       analysisBody =
         '<div class="money-summary-grid">' +
         '<div class="money-stat income"><span>Доходы</span><b>' +
-        fmtMoney(summary.income) +
+        moneyHtml(summary.income) +
         '</b></div>' +
         '<div class="money-stat expense"><span>Расходы</span><b>' +
-        fmtMoney(summary.expense) +
+        moneyHtml(summary.expense) +
         '</b></div>' +
         '<div class="money-stat ' +
         (summary.net >= 0 ? 'income' : 'expense') +
         '"><span>Баланс месяца</span><b>' +
-        (summary.net >= 0 ? '+' : '−') +
-        fmtMoney(Math.abs(summary.net)) +
+        nowrapHtml((summary.net >= 0 ? '+' : '−') + fmtMoney(Math.abs(summary.net))) +
         '</b></div>' +
         '</div>' +
         (hasData
@@ -7305,24 +7412,24 @@ import {
     const locked = isAppLockedOrEmpty();
     const unlockedItems = locked
       ? ''
-      : '<button type="button" class="secondary-menu-item" data-modal-action="open-secondary" data-tab="debt"><b>📊 Сводка</b><span>Накопления, профит карусели, платежи и календарь</span></button>' +
-        '<button type="button" class="secondary-menu-item" data-modal-action="open-secondary" data-tab="timeline"><b>🔔 Уведомления</b><span>Лента напоминаний и экспорт .ics</span></button>';
+      : '<button type="button" class="secondary-menu-item" data-modal-action="open-secondary" data-tab="debt"><b>' + icon('chart') + ' Сводка</b><span>Накопления, профит карусели, платежи и календарь</span></button>' +
+        '<button type="button" class="secondary-menu-item" data-modal-action="open-secondary" data-tab="timeline"><b>' + icon('bell') + ' Уведомления</b><span>Лента напоминаний и экспорт .ics</span></button>';
     const settingsHint = locked
       ? 'Доступ к облаку владельца, справка, сброс локальных данных'
       : 'Резервная копия и перенос, сейф, синхронизация, владельцы';
     openModal(
       '<div class="modal-header"><div class="modal-title">Разделы Круглика</div>' +
-        '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+        '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
         (locked
           ? '<div class="field-hint">Сейф пока не разблокирован. Настройки, справка и сброс локальных данных доступны сразу.</div>'
           : '') +
         '<div class="secondary-menu">' +
         unlockedItems +
-        '<button type="button" class="secondary-menu-item" data-modal-action="open-secondary" data-tab="backup"><b>⚙️ Настройки</b><span>' +
+        '<button type="button" class="secondary-menu-item" data-modal-action="open-secondary" data-tab="backup"><b>' + icon('settings') + ' Настройки</b><span>' +
         settingsHint +
         '</span></button>' +
-        '<button type="button" class="secondary-menu-item" data-modal-action="menu-help"><b>❓ Справка</b><span>Приватный режим, шифрование, перенос между устройствами</span></button>' +
-        '<button type="button" class="secondary-menu-item" data-modal-action="local-reset-open"><b>🗑 Сброс локальных данных</b><span>Удалить локальный сейф и настройки на этом устройстве</span></button>' +
+        '<button type="button" class="secondary-menu-item" data-modal-action="menu-help"><b>' + icon('info') + ' Справка</b><span>Приватный режим, шифрование, перенос между устройствами</span></button>' +
+        '<button type="button" class="secondary-menu-item" data-modal-action="local-reset-open"><b>' + icon('trash') + ' Сброс локальных данных</b><span>Удалить локальный сейф и настройки на этом устройстве</span></button>' +
         '</div>' +
         '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Закрыть</button></div>',
     );
@@ -7330,23 +7437,23 @@ import {
 
   function openSafeSettingsModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">⚙️ Настройки</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('settings') + ' Настройки</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       privateModeBannerHtml() +
       '<div class="field-hint">Сейф пока не разблокирован — полные настройки синхронизации и резервных копий откроются после входа. В локальном режиме для переноса между устройствами подключите свой Яндекс Диск или используйте локальный файл в настройках после разблокировки.</div>' +
       '<div class="section-card">' +
-      '<div class="section-title">☁️ Облако владельца</div>' +
+      '<div class="section-title">' + icon('cloud') + ' Облако владельца</div>' +
       '<div class="field-hint">Облачный профиль tgcloud доступен только владельцу бота. Кнопка ниже сбрасывает локальный режим для вашего Telegram-аккаунта и проверяет доступ к облаку.</div>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="check-owner-cloud-access"' +
       (state.busy ? ' disabled' : '') +
-      '>☁️ Проверить облачный доступ владельца</button>' +
+      '>' + icon('cloud') + ' Проверить облачный доступ владельца</button>' +
       '</div>' +
       '<div class="section-card">' +
-      '<div class="section-title">🗑 Локальные данные</div>' +
+      '<div class="section-title">' + icon('trash') + ' Локальные данные</div>' +
       '<div class="field-hint">Удаляет только зашифрованный локальный сейф, быстрый вход и локальные токены на этом устройстве. Облачные данные владельца не затрагиваются.</div>' +
       '<button type="button" class="btn btn-ghost danger" data-modal-action="local-reset-open"' +
       (state.busy ? ' disabled' : '') +
-      '>🗑 Сброс локальных данных</button>' +
+      '>' + icon('trash') + ' Сброс локальных данных</button>' +
       '</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-primary" data-modal-action="close">Закрыть</button></div>';
     openModal(html);
@@ -7354,11 +7461,11 @@ import {
 
   function openHelpModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">❓ Справка Круглика</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('info') + ' Справка Круглика</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       (APP_MODE === 'local' ? privateModeBannerHtml() : '') +
       '<div class="field-hint"><b>Приватный локальный режим.</b> Данные шифруются на устройстве (AES-256-GCM, ключ из вашей парольной фразы) и не отправляются на сервер. Он включается автоматически для участников сообщества, у которых нет доступа к облаку владельца.</div>' +
-      '<div class="field-hint"><b>Перенос между устройствами.</b> В локальном режиме подключите свой Яндекс Диск или используйте локальный файл: «☰» → «Настройки» → «Яндекс Диск» / «Резервная копия и перенос» (после разблокировки сейфа). Файл сейфа шифруется до загрузки.</div>' +
+      '<div class="field-hint"><b>Перенос между устройствами.</b> В локальном режиме подключите свой Яндекс Диск или используйте локальный файл: «' + icon('info') + '» → «Настройки» → «Яндекс Диск» / «Резервная копия и перенос» (после разблокировки сейфа). Файл сейфа шифруется до загрузки.</div>' +
       '<div class="field-hint"><b>Облако Telegram.</b> Облачный профиль tgcloud доступен только владельцу бота. Если вы владелец и случайно включили локальный режим, нажмите «Проверить облачный доступ владельца» в настройках — локальный флаг сбросится, приложение попробует загрузить облако.</div>' +
       '<div class="field-hint"><b>Сброс локальных данных.</b> Удаляет локальный сейф и сохранённые локальные токены на этом устройстве. Облачные файлы на Яндекс Диске и данные владельца в tgcloud не удаляются.</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-primary" data-modal-action="close">Понятно</button></div>';
@@ -7367,12 +7474,12 @@ import {
 
   function openLocalResetConfirmModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">🗑 Сброс локальных данных</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('trash') + ' Сброс локальных данных</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="error-box">Это действие необратимо. На этом устройстве будут удалены зашифрованный локальный сейф, сохранённый быстрый вход, локальный токен Яндекс Диска и кэш. Облачные данные владельца в tgcloud и файлы на вашем Яндекс Диске не затрагиваются.</div>' +
       '<div class="field-hint">После сброса откроется экран создания новой парольной фразы. Старый JSON-бэкап при необходимости импортируется в «Настройки» → «Восстановить из JSON / .enc».</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-danger" data-modal-action="local-reset-do">🗑 Да, удалить локальные данные</button></div>';
+      '<button type="button" class="btn btn-danger" data-modal-action="local-reset-do">' + icon('trash') + ' Да, удалить локальные данные</button></div>';
     openModal(html);
   }
 
@@ -7417,20 +7524,20 @@ import {
       haptic('success');
       if (APP_MODE === 'local' && vaultSupport()) {
         await openVaultGate();
-        toast('🗑 Локальные данные сброшены — создайте новую парольную фразу');
+        toast('Локальные данные сброшены — создайте новую парольную фразу');
       } else {
-        toast('🗑 Локальные данные на устройстве сброшены');
+        toast('Локальные данные на устройстве сброшены');
         if (!state.vaultGate) render();
       }
     } catch (err) {
       haptic('error');
       toast(
-        '⚠️ ' + (err && err.message ? err.message : String(err)),
+        (err && err.message ? err.message : String(err)),
         'error',
       );
       if (btn) {
         btn.disabled = false;
-        btn.textContent = oldLabel || '🗑 Да, удалить локальные данные';
+        btn.textContent = oldLabel || 'Да, удалить локальные данные';
       }
     } finally {
       state.busy = false;
@@ -7440,7 +7547,7 @@ import {
   async function checkOwnerCloudAccess(btn) {
     if (state.busy) return;
     if (!tg || !tg.Serverless || typeof tg.Serverless.call !== 'function') {
-      toast('☁️ Проверка облачного доступа доступна в Telegram Mini App', 'error');
+      toast('Проверка облачного доступа доступна в Telegram Mini App', 'error');
       return;
     }
     state.busy = true;
@@ -7466,7 +7573,7 @@ import {
         if (isTelegramMiniApp(tg) && isOwnerAccessDeniedError(err)) {
           await enterTelegramLocalMode({ remember: true });
           haptic('selection');
-          toast('🔒 Облако доступно только владельцу — включён приватный локальный режим');
+          toast('Облако доступно только владельцу — включён приватный локальный режим');
           return;
         }
         APP_MODE = prevMode;
@@ -7479,7 +7586,7 @@ import {
         if (prevMode === 'local') setTelegramLocalModeFlag(true);
         setAppModeUi();
         toast(
-          '⚠️ Не удалось проверить облачный доступ: ' +
+          'Не удалось проверить облачный доступ: ' +
             (err && err.message ? err.message : String(err)),
           'error',
         );
@@ -7508,14 +7615,14 @@ import {
       setAppModeUi();
       render();
       haptic('success');
-      toast('☁️ Облако владельца доступно — включён облачный режим Telegram');
+      toast('Облако владельца доступно — включён облачный режим Telegram');
     } catch (err) {
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       if (btn && document.body.contains(btn)) {
         btn.disabled = false;
-        btn.textContent = oldLabel || '☁️ Проверить облачный доступ владельца';
+        btn.textContent = oldLabel || 'Проверить облачный доступ владельца';
       }
     }
   }
@@ -7534,9 +7641,9 @@ import {
         esc(value) +
         '"' +
         active +
-        '>💳 ' +
+        '>' + icon('card') + ' ' +
         esc(c.name) +
-        (Number(c.debt) > 0 ? ' · долг ' + fmtMoney(Number(c.debt)) : '') +
+        (Number(c.debt) > 0 ? ' · долг ' + moneyText(Number(c.debt)) : '') +
         '</option>';
     });
     return html + '</optgroup>';
@@ -7562,7 +7669,7 @@ import {
         ' ' +
         esc(a.name) +
         ' · ' +
-        fmtMoney(Number(a.balance) || 0) +
+        moneyText(Number(a.balance) || 0) +
         '</option>';
     });
     return html + '</optgroup>';
@@ -7818,10 +7925,10 @@ import {
     }
     box.classList.remove('hidden');
     let statusText = '';
-    if (state.receiptDetailsLoading) statusText = '⏳ Загружаем товары чека…';
-    else if (state.receiptDetailsError) statusText = '⚠️ ' + state.receiptDetailsError;
+    if (state.receiptDetailsLoading) statusText = 'Загружаем товары чека…';
+    else if (state.receiptDetailsError) statusText = '' + state.receiptDetailsError;
     else if (Array.isArray(r.items) && r.items.length) {
-      statusText = '✓ Товаров в чеке: ' + r.items.length;
+      statusText = 'Товаров в чеке: ' + r.items.length;
     } else if (!hasReceiptApiToken()) {
       statusText = 'Токен проверки чеков не задан — сохранены сумма, дата и реквизиты.';
     } else {
@@ -7832,12 +7939,12 @@ import {
     if (r.fd) req.push('ФД ' + r.fd);
     if (r.fp) req.push('ФП ' + r.fp);
     box.innerHTML =
-      '<div class="receipt-preview-head"><b>🧾 Чек распознан</b>' +
+      '<div class="receipt-preview-head"><b>' + icon('receipt') + ' Чек распознан</b>' +
       '<button type="button" class="inline-edit" data-modal-action="receipt-clear">Убрать чек</button></div>' +
       '<div class="receipt-preview-meta">' +
-      (r.amount != null ? fmtMoney(Number(r.amount) || 0) : '—') +
-      (r.date ? ' · ' + esc(formatDateRu(r.date)) : '') +
-      (r.time ? ' ' + esc(r.time) : '') +
+      (r.amount != null ? moneyHtml(Number(r.amount) || 0) : '—') +
+      (r.date ? ' · ' + dateHtml(formatDateRu(r.date)) : '') +
+      (r.time ? ' ' + nowrapHtml(esc(r.time)) : '') +
       '</div>' +
       (req.length ? '<div class="receipt-preview-req">' + esc(req.join(' · ')) + '</div>' : '') +
       (r.merchant ? '<div class="receipt-preview-merchant">' + esc(r.merchant) + '</div>' : '') +
@@ -7912,10 +8019,12 @@ import {
     renderPendingReceiptPreview();
     haptic('success');
     toast(
-      '🧾 Чек распознан: ' +
-        fmtMoney(Number(parsed.amount) || 0) +
-        ' · ' +
-        formatDateRu(parsed.date),
+      nbspText(
+        'Чек распознан: ' +
+          fmtMoney(Number(parsed.amount) || 0) +
+          ' · ' +
+          formatDateRu(parsed.date),
+      ),
     );
     fetchPendingReceiptDetails(parsed.qr_raw);
   }
@@ -7924,7 +8033,7 @@ import {
     const parsed = parseReceiptQr(raw);
     if (!parsed.valid) {
       if (fromCamera) return false;
-      toast('⚠️ Строка не похожа на QR чека ФНС', 'error');
+      toast('Строка не похожа на QR чека ФНС', 'error');
       return false;
     }
     stopReceiptScanner();
@@ -8101,7 +8210,7 @@ import {
       if (!rawText) {
         const loaded = await loadQrDecoderScript();
         if (loaded) {
-          toast('⏳ Распознаём QR-код…');
+          toast('Распознаём QR-код…');
           await new Promise(function (resolve) {
             setTimeout(resolve, 20);
           });
@@ -8119,7 +8228,7 @@ import {
       handleScannedQrText(rawText, false);
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : 'Не удалось распознать QR'), 'error');
+      toast('' + (err && err.message ? err.message : 'Не удалось распознать QR'), 'error');
     } finally {
       try {
         URL.revokeObjectURL(url);
@@ -8217,7 +8326,7 @@ import {
         '<div class="receipt-info-row"><span>' +
         esc(label) +
         '</span><b>' +
-        esc(value || '—') +
+        wrapNumericUnits(value || '—') +
         '</b></div>'
       );
     };
@@ -8236,9 +8345,9 @@ import {
               '<div class="receipt-item"><div class="receipt-item-main"><div class="receipt-item-name">' +
               esc(name) +
               '</div>' +
-              (meta.length ? '<div class="receipt-item-meta">' + esc(meta.join(' · ')) + '</div>' : '') +
+              (meta.length ? '<div class="receipt-item-meta">' + wrapNumericUnits(meta.join(' · ')) + '</div>' : '') +
               '</div><div class="receipt-item-sum">' +
-              (sum != null && Number.isFinite(sum) ? fmtMoney(sum) : '') +
+              (sum != null && Number.isFinite(sum) ? moneyHtml(sum) : '') +
               '</div></div>'
             );
           })
@@ -8252,7 +8361,7 @@ import {
           esc(String(tx.id)) +
           '" data-month="' +
           esc(month) +
-          '">🔄 Загрузить товары по чеку</button>'
+          '">' + icon('refresh') + ' Загрузить товары по чеку</button>'
         : '';
     const canAttach = canAttachReceiptPhoto();
     const uploadDisabled = canAttach ? '' : ' disabled';
@@ -8267,7 +8376,7 @@ import {
         (receipt.yadisk_path || 'app:/receipts/' + month + '/' + tx.id + '.jpg');
     }
     const photoHtml =
-      '<div class="section-title receipt-photo-title">☁️ Фото чека</div>' +
+      '<div class="section-title receipt-photo-title">' + icon('cloud') + ' Фото чека</div>' +
       '<div class="field-hint">' +
       esc(photoHint) +
       '</div>' +
@@ -8277,18 +8386,18 @@ import {
       esc(month) +
       '"' +
       uploadDisabled +
-      '>☁️ Прикрепить фото чека (Яндекс Диск)</button>' +
+      '>' + icon('cloud') + ' Прикрепить фото чека (Яндекс Диск)</button>' +
       (receipt.yadisk_path
         ? '<button type="button" class="btn btn-ghost" data-modal-action="receipt-show-photo" data-path="' +
           esc(receipt.yadisk_path) +
-          '">👁 Просмотреть фото</button>'
+          '">' + icon('info') + ' Просмотреть фото</button>'
         : '') +
       '<div id="receipt-photo-box" class="receipt-photo-box"></div>';
     const title = tx.merchant || receipt.merchant || tx.category || 'Чек';
     openModal(
-      '<div class="modal-header"><div class="modal-title">🧾 Чек · ' +
+      '<div class="modal-header"><div class="modal-title">' + icon('receipt') + ' Чек · ' +
         esc(title) +
-        '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+        '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
         '<div class="receipt-info">' +
         row('Магазин', tx.merchant || receipt.merchant || '') +
         row('Сумма', fmtMoney(Number(tx.amount) || 0)) +
@@ -8309,7 +8418,7 @@ import {
             esc(receipt.qr_raw) +
             '</code></details>'
           : '') +
-        '<div class="section-title receipt-items-title">🛒 Позиции</div>' +
+        '<div class="section-title receipt-items-title">' + icon('cart') + ' Позиции</div>' +
         itemsHtml +
         loadDetailsBtn +
         '<div class="receipt-photo-section">' +
@@ -8332,7 +8441,7 @@ import {
     }
     state.receiptDetailsBusy = true;
     const statusEl = modalRoot.querySelector('#receipt-details-status');
-    if (statusEl) statusEl.textContent = '⏳ Загружаем товары чека…';
+    if (statusEl) statusEl.textContent = 'Загружаем товары чека…';
     const btn = modalRoot.querySelector('[data-modal-action="receipt-load-details"]');
     if (btn) btn.disabled = true;
     const m = month || String(tx.date || '').slice(0, 7);
@@ -8352,14 +8461,14 @@ import {
       const updatedTx = upd && upd.transaction ? upd.transaction : { ...tx, receipt_json: receipt };
       updateTransactionInCache(updatedTx, m);
       haptic('success');
-      toast('🧾 Товары чека загружены');
+      toast('Товары чека загружены');
       await refresh();
       openReceiptModal(findTransactionById(id, m) || updatedTx);
     } catch (err) {
       haptic('error');
       const msg = err && err.message ? err.message : String(err);
-      if (statusEl) statusEl.textContent = '⚠️ ' + msg;
-      toast('⚠️ ' + msg, 'error');
+      if (statusEl) statusEl.textContent = '' + msg;
+      toast('' + msg, 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.receiptDetailsBusy = false;
@@ -8425,7 +8534,7 @@ import {
 
   function pickReceiptPhotoFile(id, month) {
     if (!canAttachReceiptPhoto()) {
-      toast('☁️ Подключите Яндекс Диск в Настройках', 'error');
+      toast('Подключите Яндекс Диск в Настройках', 'error');
       return;
     }
     const input = document.createElement('input');
@@ -8444,7 +8553,7 @@ import {
   async function uploadReceiptPhotoAction(file, id, month) {
     if (state.receiptPhotoBusy) return;
     if (!canAttachReceiptPhoto()) {
-      toast('☁️ Подключите Яндекс Диск в Настройках', 'error');
+      toast('Подключите Яндекс Диск в Настройках', 'error');
       return;
     }
     const tx = findTransactionById(id, month);
@@ -8454,7 +8563,7 @@ import {
     }
     state.receiptPhotoBusy = true;
     const box = modalRoot.querySelector('#receipt-photo-box');
-    if (box) box.innerHTML = '<div class="field-hint">⏳ Сжимаем и загружаем фото…</div>';
+    if (box) box.innerHTML = '<div class="field-hint">' + icon('clock') + ' Сжимаем и загружаем фото…</div>';
     const m = month || String(tx.date || '').slice(0, 7);
     try {
       const compressed = await compressReceiptPhoto(file);
@@ -8476,14 +8585,14 @@ import {
       const updatedTx = upd && upd.transaction ? upd.transaction : { ...tx, receipt_json: receipt };
       updateTransactionInCache(updatedTx, m);
       haptic('success');
-      toast('☁️ Фото чека загружено на Яндекс Диск');
+      toast('Фото чека загружено на Яндекс Диск');
       await refresh();
       openReceiptModal(findTransactionById(id, m) || updatedTx);
     } catch (err) {
       haptic('error');
       const msg = err && err.message ? err.message : String(err);
-      if (box) box.innerHTML = '<div class="field-hint">⚠️ ' + esc(msg) + '</div>';
-      toast('⚠️ ' + msg, 'error');
+      if (box) box.innerHTML = '<div class="field-hint">' + icon('alert') + ' ' + esc(msg) + '</div>';
+      toast('' + msg, 'error');
     } finally {
       state.receiptPhotoBusy = false;
     }
@@ -8498,7 +8607,7 @@ import {
       return;
     }
     const box = modalRoot.querySelector('#receipt-photo-box');
-    if (box) box.innerHTML = '<div class="field-hint">⏳ Загружаем фото с Яндекс Диска…</div>';
+    if (box) box.innerHTML = '<div class="field-hint">' + icon('clock') + ' Загружаем фото с Яндекс Диска…</div>';
     try {
       const res = await window.CardMinderBackend.sync.downloadReceiptPhoto({
         yadisk_path: path,
@@ -8516,8 +8625,8 @@ import {
     } catch (err) {
       haptic('error');
       const msg = err && err.message ? err.message : String(err);
-      if (box) box.innerHTML = '<div class="field-hint">⚠️ ' + esc(msg) + '</div>';
-      toast('⚠️ ' + msg, 'error');
+      if (box) box.innerHTML = '<div class="field-hint">' + icon('alert') + ' ' + esc(msg) + '</div>';
+      toast('' + msg, 'error');
     }
   }
 
@@ -8534,11 +8643,11 @@ import {
     try {
       await callEndpoint('saveSettings', { receipt_api_token: value });
       haptic('success');
-      toast('🧾 Токен проверки чеков сохранён');
+      toast('Токен проверки чеков сохранён');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -8553,11 +8662,11 @@ import {
     try {
       await callEndpoint('saveSettings', { receipt_api_token: '' });
       haptic('success');
-      toast('🧾 Токен проверки чеков очищен');
+      toast('Токен проверки чеков очищен');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -8567,7 +8676,7 @@ import {
   function openYandexTokenLink() {
     const clientId = yandexClientId();
     if (!clientId) {
-      toast('⚠️ Не указан Client ID приложения Яндекс OAuth', 'error');
+      toast('Не указан Client ID приложения Яндекс OAuth', 'error');
       return;
     }
     const url = buildYandexTokenAuthUrl(clientId);
@@ -8584,8 +8693,8 @@ import {
         ? ' В автономном режиме токен также можно сразу применить в локальном сейфе на этом устройстве.'
         : '');
     const html =
-      '<div class="modal-header"><div class="modal-title">☁️ Ваш OAuth-токен Яндекс Диска</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('cloud') + ' Ваш OAuth-токен Яндекс Диска</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field-hint">' +
       hint +
       '</div>' +
@@ -8594,9 +8703,9 @@ import {
       '</textarea></div>' +
       '<div class="modal-actions">' +
       (standalone
-        ? '<button type="button" class="btn btn-ghost" data-modal-action="apply-yandex-manual-token">💾 Применить токен локально</button>'
+        ? '<button type="button" class="btn btn-ghost" data-modal-action="apply-yandex-manual-token">' + icon('download') + ' Применить токен локально</button>'
         : '') +
-      '<button type="button" class="btn btn-primary" data-modal-action="copy-yandex-manual-token">📋 Скопировать токен</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="copy-yandex-manual-token">' + icon('copy') + ' Скопировать токен</button>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="close">Закрыть</button></div>';
     openModal(html);
   }
@@ -8632,15 +8741,15 @@ import {
     }
     if (copied) {
       haptic('success');
-      if (btn) btn.textContent = '✓ Токен скопирован';
-      toast('📋 Токен скопирован — вставьте его в Telegram Mini App');
+      if (btn) btn.textContent = 'Токен скопирован';
+      toast('Токен скопирован — вставьте его в Telegram Mini App');
     } else {
       if (area) {
         area.focus();
         area.select();
       }
       haptic('error');
-      toast('⚠️ Не удалось скопировать — выделите токен и скопируйте вручную', 'error');
+      toast('Не удалось скопировать — выделите токен и скопируйте вручную', 'error');
     }
   }
 
@@ -8653,7 +8762,7 @@ import {
       await ensureLocalBackend();
       const backend = window.CardMinderBackend;
       if (!backend || !backend.sync || typeof backend.sync.setToken !== 'function') {
-        toast('⚠️ Локальный сейф недоступен', 'error');
+        toast('Локальный сейф недоступен', 'error');
         if (btn) btn.disabled = false;
         return;
       }
@@ -8670,21 +8779,21 @@ import {
         haptic('selection');
         toast(
           status === 'empty'
-            ? '🔐 Создайте сейф — токен применится автоматически'
-            : '🔓 Разблокируйте сейф — токен применится автоматически',
+            ? 'Создайте сейф — токен применится автоматически'
+            : 'Разблокируйте сейф — токен применится автоматически',
         );
         closeModal();
         return;
       }
       await backend.sync.setToken({ token: token, validate: true });
       haptic('success');
-      toast('☁️ Яндекс Диск подключён на этом устройстве');
+      toast('Яндекс Диск подключён на этом устройстве');
       closeModal();
       await refreshSyncState();
     } catch (err) {
       haptic('error');
       toast(
-        '⚠️ Не удалось применить токен: ' +
+        'Не удалось применить токен: ' +
           (err && err.message ? err.message : String(err)),
         'error',
       );
@@ -8709,11 +8818,11 @@ import {
       await callEndpoint('saveSettings', { yandex_backup_token: value });
       if (input) input.value = '';
       haptic('success');
-      toast('☁️ Токен Яндекс Диска сохранён');
+      toast('Токен Яндекс Диска сохранён');
       saved = true;
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -8730,11 +8839,11 @@ import {
     try {
       await callEndpoint('saveSettings', { yandex_backup_token: '' });
       haptic('success');
-      toast('☁️ Токен Яндекс Диска очищен');
+      toast('Токен Яндекс Диска очищен');
       cleared = true;
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -8755,8 +8864,8 @@ import {
     const choiceClasses = syncConflictChoiceClasses(localIso, remoteIso);
     const remoteSize = remote.size != null ? formatBackupSize(remote.size) : '—';
     const html =
-      '<div class="modal-header"><div class="modal-title">⚠️ Конфликт синхронизации с Яндекс Диском</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('alert') + ' Конфликт синхронизации с Яндекс Диском</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="error-box">Данные в облаке Telegram и в файле <b>app:/backups/kruglik-tg-sync.json</b> на Яндекс Диске отличаются. Выберите, какую версию оставить.</div>' +
       '<div class="modal-info">' +
       '<div><b>Облако Telegram:</b> карт ' +
@@ -8775,10 +8884,10 @@ import {
       '<div class="modal-actions" style="flex-direction:column;align-items:stretch">' +
       '<button type="button" class="' +
       choiceClasses.remote +
-      '" data-modal-action="sync-yandex-backup-download">⬇️ Скачать из Яндекс Диска (заменить облако Telegram)</button>' +
+      '" data-modal-action="sync-yandex-backup-download">' + icon('download') + ' Скачать из Яндекс Диска (заменить облако Telegram)</button>' +
       '<button type="button" class="' +
       choiceClasses.local +
-      '" data-modal-action="sync-yandex-backup-upload">⬆️ Загрузить облако Telegram на Яндекс Диск</button>' +
+      '" data-modal-action="sync-yandex-backup-upload">' + icon('upload') + ' Загрузить облако Telegram на Яндекс Диск</button>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
       '</div>';
     openModal(html);
@@ -8806,7 +8915,7 @@ import {
       if (res && res.action === 'downloaded') {
         if (!silent) {
           toast(
-            '☁️ Данные обновлены из Яндекс Диска' +
+            'Данные обновлены из Яндекс Диска' +
               (res.cards != null ? ' · карт: ' + res.cards : ''),
           );
         }
@@ -8819,14 +8928,14 @@ import {
       if (!silent) {
         if (res && res.action === 'uploaded') {
           toast(
-            '☁️ Данные выгружены на Яндекс Диск' +
+            'Данные выгружены на Яндекс Диск' +
               (res.cards != null ? ' · карт: ' + res.cards : ''),
           );
         } else if (res && res.action === 'up_to_date') {
-          toast('☁️ Синхронизировано: изменений нет');
+          toast('Синхронизировано: изменений нет');
         } else {
           toast(
-            '☁️ Синхронизация завершена' +
+            'Синхронизация завершена' +
               (res && res.cards != null ? ' · карт: ' + res.cards : ''),
           );
         }
@@ -8834,7 +8943,7 @@ import {
       result = { ok: true, action: res && res.action ? res.action : '' };
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       result = { ok: false, error: err };
     } finally {
       state.busy = false;
@@ -8934,12 +9043,12 @@ import {
       : '';
     const receiptPreserveHint =
       editing && existing.receipt_json
-        ? '<div class="field-hint">🧾 Привязанный чек сохранится автоматически; новый QR заменит его.</div>'
+        ? '<div class="field-hint">' + icon('receipt') + ' Привязанный чек сохранится автоматически; новый QR заменит его.</div>'
         : '';
     openModal(
       '<div class="modal-header"><div class="modal-title">' +
-        (editing ? '✏️ Редактировать операцию' : '🧾 Новая операция') +
-        '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+        (editing ? icon('edit') + 'Редактировать операцию' : icon('receipt') + 'Новая операция') +
+        '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
         '<form id="transaction-form" class="modal-form"' +
         editAttrs +
         '>' +
@@ -8992,26 +9101,26 @@ import {
         '"' +
         (initialCashLike ? '' : ' disabled') +
         '><div class="field-hint commission-hint" id="tx-commission-hint"></div>' +
-        '<button type="button" class="inline-edit" data-modal-action="recalc-commission" data-form="transaction-form">↺ Пересчитать по тарифу</button></div>' +
+        '<button type="button" class="inline-edit" data-modal-action="recalc-commission" data-form="transaction-form">' + icon('info') + ' Пересчитать по тарифу</button></div>' +
         (noSources
           ? '<div class="field-hint">Сначала добавьте счёт во вкладке «Счета» или карту во вкладке «Карты».</div>'
           : '<div class="field-hint" id="tx-source-hint">' +
             esc(transactionSourceHint(initialType)) +
             '</div>') +
         '<div class="receipt-scan-card">' +
-        '<div class="receipt-scan-head"><b>🧾 Чек</b><span class="field-hint">QR чека ФНС подставит сумму и дату</span></div>' +
+        '<div class="receipt-scan-head"><b>' + icon('receipt') + ' Чек</b><span class="field-hint">QR чека ФНС подставит сумму и дату</span></div>' +
         receiptPreserveHint +
         '<div class="receipt-scan-actions">' +
-        '<button type="button" class="btn btn-ghost" data-modal-action="receipt-scan-camera">📷 Сканировать QR чека</button>' +
-        '<button type="button" class="btn btn-ghost" data-modal-action="receipt-pick-file">🖼 Фото с QR</button>' +
-        '<button type="button" class="btn btn-ghost" data-modal-action="receipt-paste-clipboard">📋 Вставить из буфера</button>' +
+        '<button type="button" class="btn btn-ghost" data-modal-action="receipt-scan-camera">' + icon('receipt') + ' Сканировать QR чека</button>' +
+        '<button type="button" class="btn btn-ghost" data-modal-action="receipt-pick-file">' + icon('info') + ' Фото с QR</button>' +
+        '<button type="button" class="btn btn-ghost" data-modal-action="receipt-paste-clipboard">' + icon('copy') + ' Вставить из буфера</button>' +
         '</div>' +
-        '<div class="receipt-paste-row"><input id="receipt-qr-text" type="text" autocomplete="off" spellcheck="false" placeholder="Вставить строку QR: t=...&amp;s=..."><button type="button" class="btn btn-ghost receipt-paste-btn" data-modal-action="receipt-parse-paste">Распознать</button></div>' +
+        '<div class="receipt-paste-row"><input id="receipt-qr-text" type="text" autocomplete="off" spellcheck="false" placeholder="Вставить строку QR: t=…&amp;s=…"><button type="button" class="btn btn-ghost receipt-paste-btn" data-modal-action="receipt-parse-paste">Распознать</button></div>' +
         '<div id="receipt-scanner-panel" class="receipt-scanner hidden">' +
         '<video id="receipt-scanner-video" playsinline muted></video>' +
         '<canvas id="receipt-scanner-canvas" class="hidden"></canvas>' +
         '<div id="receipt-scanner-status" class="receipt-scanner-status"></div>' +
-        '<button type="button" class="btn btn-ghost" data-modal-action="receipt-scan-stop">⏹ Остановить камеру</button>' +
+        '<button type="button" class="btn btn-ghost" data-modal-action="receipt-scan-stop">' + icon('x') + ' Остановить камеру</button>' +
         '</div>' +
         '<div id="receipt-pending-preview" class="receipt-preview hidden"></div>' +
         '</div>' +
@@ -9021,11 +9130,18 @@ import {
         '<div class="field"><label for="tx-note">Заметка</label><input id="tx-note" name="note" type="text" maxlength="500" placeholder="Необязательно" value="' +
         esc(noteValue) +
         '"></div>' +
+        (editing
+          ? '<button type="button" class="btn btn-danger" data-modal-action="delete-transaction" data-id="' +
+            esc(String(existing.id)) +
+            '" data-month="' +
+            esc(String(existing.date || '').slice(0, 7)) +
+            '">' + icon('trash') + ' Удалить операцию</button>'
+          : '') +
         '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
         '<button type="submit" class="btn btn-primary"' +
         (noSources ? ' disabled' : '') +
         '>' +
-        (editing ? '💾 Сохранить изменения' : '💾 Сохранить') +
+        (editing ? icon('download') + 'Сохранить изменения' : icon('download') + 'Сохранить') +
         '</button></div>' +
         '</form>',
     );
@@ -9057,16 +9173,14 @@ import {
         '"' +
         (t.value === type ? ' selected' : '') +
         '>' +
-        t.icon +
-        ' ' +
         esc(t.label) +
         '</option>'
       );
     }).join('');
     openModal(
       '<div class="modal-header"><div class="modal-title">' +
-        (editing ? '✏️ Счёт' : '🏦 Новый счёт') +
-        '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+        (editing ? icon('edit') + 'Счёт' : icon('bank') + 'Новый счёт') +
+        '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
         '<form id="account-form" class="modal-form"' +
         (editing ? ' data-id="' + esc(acc.id) + '"' : '') +
         '>' +
@@ -9086,7 +9200,7 @@ import {
         '><label for="account-primary">Основной накопительный счёт (учитывать в кассовом разрыве)</label></div>' +
         '<div class="field-hint">Баланс можно редактировать вручную; операции меняют его автоматически.</div>' +
         '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-        '<button type="submit" class="btn btn-primary">💾 Сохранить</button></div>' +
+        '<button type="submit" class="btn btn-primary">' + icon('download') + ' Сохранить</button></div>' +
         '</form>',
     );
   }
@@ -9202,7 +9316,7 @@ import {
       if (editMonth) clearMoneyMonthCache(editMonth);
       clearMoneyMonthCache(date.slice(0, 7));
       closeModal();
-      let toastMessage = editId ? '✅ Операция обновлена' : '✅ Операция добавлена';
+      let toastMessage = editId ? 'Операция обновлена' : 'Операция добавлена';
       let toastKind = '';
       const savedCard = res && res.card ? res.card : null;
       if (type === 'expense' && source.indexOf('card:') === 0 && savedCard) {
@@ -9211,10 +9325,9 @@ import {
           Number(savedCard.cash_allowance_limit) > 0;
         if (savedCard.cash_allowance_exceeded) {
           toastMessage =
-            '⚠️ ' +
             (editId ? 'Операция обновлена' : 'Операция добавлена') +
             ' · бесплатный лимит вывода в грейс превышен (осталось ' +
-            fmtMoney(savedCard.cash_allowance_remaining || 0) +
+            moneyText(savedCard.cash_allowance_remaining || 0) +
             ')';
           toastKind = 'error';
           haptic('warning');
@@ -9222,7 +9335,7 @@ import {
           if (cashEnabled) {
             toastMessage +=
               ' · остаток лимита вывода в грейс: ' +
-              fmtMoney(savedCard.cash_allowance_remaining || 0);
+              moneyText(savedCard.cash_allowance_remaining || 0);
           }
           haptic('success');
         }
@@ -9232,14 +9345,14 @@ import {
       const limitWarning = res && res.meta && res.meta.warning;
       if (limitWarning && limitWarning.code === 'KV_NEAR_LIMIT') {
         toastMessage +=
-          ' · ⚠️ ' +
+          ' · ' +
           (limitWarning.message || 'Месяц почти заполнен — скоро потребуется экспорт бэкапа');
       }
       toast(toastMessage, toastKind);
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -9276,11 +9389,11 @@ import {
       await callEndpoint('saveAccount', payload);
       closeModal();
       haptic('success');
-      toast('✅ Счёт сохранён');
+      toast('Счёт сохранён');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -9294,12 +9407,13 @@ import {
     try {
       await callEndpoint('deleteTransaction', { id: String(id), month: month || '' });
       clearMoneyMonthCache(month || todayMonthKey());
+      closeModal();
       haptic('success');
-      toast('🗑 Операция удалена, баланс пересчитан');
+      toast('Операция удалена, баланс пересчитан');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
     }
@@ -9314,11 +9428,11 @@ import {
     try {
       await callEndpoint('deleteAccount', { id: Number(id) });
       haptic('success');
-      toast('🗑 Счёт удалён');
+      toast('Счёт удалён');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
     }
@@ -9404,11 +9518,11 @@ import {
               '<div class="carousel-profit-breakdown-row"><span>' +
               esc(item.name || 'Карта') +
               ' · база ' +
-              fmtMoney(Number(item.base_debt != null ? item.base_debt : item.debt) || 0) +
+              moneyHtml(Number(item.base_debt != null ? item.base_debt : item.debt) || 0) +
               ' · ' +
-              safeDays +
-              ' дн.</span><b>+' +
-              fmtMoney(Math.round(Number(item.until_due_profit) || 0)) +
+              nowrapHtml(safeDays + ' дн.') +
+              '</span><b>' +
+              nowrapHtml('+' + fmtMoney(Math.round(Number(item.until_due_profit) || 0))) +
               '</b></div>'
             );
           })
@@ -9464,34 +9578,34 @@ import {
       '<div class="carousel-profit-card" id="carousel-profit-card"' +
       (carouselVisible ? '' : ' hidden') +
       ' role="button" tabindex="0" data-action="open-savings-rate-modal" title="Изменить ставку НС"' +
-      ' aria-label="Профит от карусели: ~' +
-      fmtMoney(Number(carouselProfit.monthly_profit) || 0) +
+      ' aria-label="Профит от карусели: ≈' +
+      moneyText(Number(carouselProfit.monthly_profit) || 0) +
       ' в месяц, ставка НС ' +
-      esc(carouselRate) +
-      '%. Нажмите для расчёта по картам и изменения ставки">' +
+      percentText(carouselRate) +
+      '. Нажмите, чтобы изменить ставку">' +
       '<div class="carousel-profit-head">' +
       '<span class="carousel-profit-label">Профит от карусели</span>' +
       '<span class="carousel-profit-rate" id="cp-rate">ставка НС ' +
-      esc(carouselRate) +
-      '% <span class="carousel-profit-edit" aria-hidden="true">✎</span></span>' +
+      percentHtml(carouselRate) +
+      ' <span class="carousel-profit-edit" aria-hidden="true">' + icon('edit') + '</span></span>' +
       '</div>' +
-      '<div class="carousel-profit-value" id="cp-monthly">~' +
-      fmtMoney(Number(carouselProfit.monthly_profit) || 0) +
-      '/мес</div>' +
+      '<div class="carousel-profit-value" id="cp-monthly">' +
+      nowrapHtml('≈' + fmtMoney(Number(carouselProfit.monthly_profit) || 0) + '/мес') +
+      '</div>' +
       '<div class="carousel-profit-sub" id="cp-detail">В грейсе: ' +
-      fmtMoney(carouselTotalDebt) +
-      ' · До погашения: ~' +
-      fmtMoney(Math.round(Number(carouselProfit.until_due_profit) || 0)) +
+      moneyHtml(carouselTotalDebt) +
+      ' · До погашения: ' +
+      nowrapHtml('≈' + fmtMoney(Math.round(Number(carouselProfit.until_due_profit) || 0))) +
       '</div>' +
       '<div class="carousel-profit-note" id="cp-note"' +
       (carouselLimited ? '' : ' hidden') +
       '>На НС ' +
-      fmtMoney(carouselBalance) +
+      moneyHtml(carouselBalance) +
       ' — меньше долга в грейсе</div>' +
       '<div class="carousel-profit-source" id="cp-source"' +
       (sourceInfo.hasExplicit ? ' hidden' : '') +
       '>Баланс НС не указан — расчёт по сумме долга</div>' +
-      '<div class="carousel-profit-hint">Нажмите для расчёта по картам и изменения ставки</div>' +
+      '<div class="carousel-profit-hint">Нажмите, чтобы изменить ставку</div>' +
       '</div>'
     );
   }
@@ -9543,31 +9657,31 @@ import {
     const source = savingsSourceInfo(state.data, calc.amount);
     box.innerHTML =
       '<div class="savings-row main"><span>Профит от карусели</span><b id="savings-modal-monthly">' +
-      (zero ? fmtMoney(0) : '~' + fmtMoney(monthly)) +
-      '/мес <span class="carousel-profit-caption">(при сохранении текущей суммы на НС весь месяц)</span></b></div>' +
+      nowrapHtml((zero ? '' : '≈') + fmtMoney(monthly) + '/мес') +
+      ' <span class="carousel-profit-caption">(при сохранении текущей суммы на НС весь месяц)</span></b></div>' +
       '<div class="field-hint" id="savings-modal-balance-source">' +
       esc(source.label) +
-      (source.hasExplicit ? ' · ' + fmtMoney(calc.amount) : '') +
+      (source.hasExplicit ? ' · ' + moneyHtml(calc.amount) : '') +
       '</div>' +
       '<div class="savings-row"><span>В грейсе</span><b>' +
-      fmtMoney(totalDebt) +
+      moneyHtml(totalDebt) +
       '</b></div>' +
-      '<div class="savings-row"><span>До дат погашения набежит</span><b>~' +
-      fmtMoney(untilDue) +
+      '<div class="savings-row"><span>До дат погашения набежит</span><b>' +
+      nowrapHtml('≈' + fmtMoney(untilDue)) +
       '</b></div>' +
       '<div class="savings-formula">Как считается: до дедлайна = база в грейсе × (ставка НС / 100 / 365) × дни; в месяц = сумма НС × (ставка НС / 100 / 12).</div>' +
       carouselBreakdownHtml(profit) +
       (limited
         ? '<div class="carousel-profit-note">На НС ' +
-          fmtMoney(calc.amount) +
+          moneyHtml(calc.amount) +
           ' — меньше долга в грейсе, профит считается только с доступной суммы.</div>'
         : '') +
       (zero
         ? '<div class="field-hint">При ставке 0% доход по НС и профит от карусели не начисляются.</div>'
         : '<div class="field-hint">Ставка ' +
-          esc(rate) +
-          '% годовых · сумма НС ' +
-          fmtMoney(calc.amount) +
+          percentHtml(rate) +
+          ' годовых · сумма НС ' +
+          moneyHtml(calc.amount) +
           '.</div>');
   }
 
@@ -9581,8 +9695,8 @@ import {
     const currentMonthly = Number(currentProfit.monthly_profit) || 0;
     const currentDebt = Number(currentProfit.total_grace_debt) || 0;
     const html =
-      '<div class="modal-header"><div class="modal-title">📈 Ставка НС</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('info') + ' Ставка НС</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="savings-modal-head">' +
       '<div class="field-hint">Ставка влияет на доход по НС и «Профит от карусели». Дробные значения можно вводить через точку или запятую.</div>' +
       '<div class="field"><label for="savings-modal-rate">Ставка НС, % годовых</label>' +
@@ -9590,18 +9704,17 @@ import {
       esc(currentRate) +
       '"></div>' +
       '<div class="field-hint" id="savings-modal-current">Сейчас: ставка НС ' +
-      esc(currentRate) +
-      '% → ~' +
-      fmtMoney(currentMonthly) +
-      '/мес' +
-      (currentDebt > 0 ? ' (в грейсе ' + fmtMoney(currentDebt) + ')' : '') +
+      percentHtml(currentRate) +
+      ' → ' +
+      nowrapHtml('≈' + fmtMoney(currentMonthly) + '/мес') +
+      (currentDebt > 0 ? ' (в грейсе ' + moneyHtml(currentDebt) + ')' : '') +
       '</div>' +
       '</div>' +
       '<div class="savings-results savings-modal-body" id="savings-modal-preview" aria-live="polite"></div>' +
       '<div class="setup-error" id="savings-modal-error"></div>' +
       '<div class="modal-actions savings-modal-actions">' +
       '<button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="save-savings-rate-modal">💾 Сохранить</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="save-savings-rate-modal">' + icon('download') + ' Сохранить</button>' +
       '</div>';
     openModal(html, { modalClass: 'modal-savings' });
     updateSavingsRateModalPreview();
@@ -9636,7 +9749,7 @@ import {
       closeModal();
       haptic('success');
       await refresh();
-      toast('💾 Ставка НС сохранена');
+      toast('Ставка НС сохранена');
     } catch (err) {
       haptic('error');
       const msg =
@@ -9648,7 +9761,7 @@ import {
         if (el) el.textContent = msg;
         if (btn) btn.disabled = false;
       } else {
-        toast('⚠️ ' + msg, 'error');
+        toast('' + msg, 'error');
       }
     } finally {
       state.busy = false;
@@ -9692,7 +9805,7 @@ import {
       source.label + (source.hasExplicit ? ' · ' + fmtMoney(source.amount) : '');
     return (
       '<div class="section-card" id="savings-settings-card">' +
-      '<div class="section-title">💰 Накопительный счёт (НС)</div>' +
+      '<div class="section-title">' + icon('wallet') + ' Накопительный счёт (НС)</div>' +
       '<div class="section-subtitle">Ставка и сумма для расчёта дохода по НС, «Профита от карусели» и кассового разрыва. Дробные значения — через точку или запятую.</div>' +
       '<div class="field-row">' +
       '<div class="field"><label for="savings-rate">Ставка, % годовых</label>' +
@@ -9712,26 +9825,26 @@ import {
       overrideHint +
       '</div>' +
       '</div>' +
-      '<button type="button" class="btn btn-primary" data-action="save-savings">💾 Сохранить ставку</button>' +
+      '<button type="button" class="btn btn-primary" data-action="save-savings">' + icon('download') + ' Сохранить ставку</button>' +
       '<div class="savings-results">' +
       '<div class="savings-row"><span>Источник суммы</span><b id="sv-source">' +
-      esc(sourceText) +
+      wrapNumericUnits(sourceText) +
       '</b></div>' +
       '<div class="savings-row"><span>Сумма для расчёта</span><b id="sv-amount">' +
-      fmtMoney(s.amount) +
+      moneyHtml(s.amount) +
       '</b></div>' +
       '<div class="savings-row"><span>Доход в день</span><b id="sv-daily">' +
-      fmtMoney(s.daily) +
+      moneyHtml(s.daily) +
       '</b></div>' +
       '<div class="savings-row main"><span>Доход за месяц (' +
-      esc(s.days_in_month) +
-      ' дн.)</span><b id="sv-monthly">' +
-      fmtMoney(s.monthly) +
+      nowrapHtml(esc(s.days_in_month) + ' дн.') +
+      ')</span><b id="sv-monthly">' +
+      moneyHtml(s.monthly) +
       '</b></div>' +
       '<div class="savings-row"><span>Накоплено к сегодня (' +
       esc(s.day_of_month) +
       '-е число)</span><b id="sv-accumulated">' +
-      fmtMoney(s.accumulated) +
+      moneyHtml(s.accumulated) +
       '</b></div>' +
       '<div class="savings-formula">Формула: Сумма × (Ставка / 100) × (Дней_в_месяце / 365). ' +
       'Дней в текущем месяце: ' +
@@ -9920,7 +10033,7 @@ import {
       '<input type="number" step="0.01" inputmode="decimal" name="limit_amount" placeholder="Сумма лимита" value="' +
       (amount == null || amount === '' ? '' : esc(amount)) +
       '">' +
-      '<button type="button" class="icon-btn danger" data-modal-action="remove-row" aria-label="Удалить">✕</button>' +
+      '<button type="button" class="icon-btn danger" data-modal-action="remove-row" aria-label="Удалить">' + icon('x') + '</button>' +
       '</div>'
     );
   }
@@ -9938,7 +10051,7 @@ import {
       '_amount" placeholder="Сумма" value="' +
       (amount == null || amount === '' ? '' : esc(amount)) +
       '">' +
-      '<button type="button" class="icon-btn danger" data-modal-action="remove-row" aria-label="Удалить">✕</button>' +
+      '<button type="button" class="icon-btn danger" data-modal-action="remove-row" aria-label="Удалить">' + icon('x') + '</button>' +
       '</div>'
     );
   }
@@ -9961,16 +10074,16 @@ import {
               ? 'Дата ближайшего списания'
               : 'Дедлайн';
     const html =
-      '<div class="modal-header"><div class="modal-title">⚡ Быстрое редактирование</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('zap') + ' Быстрое редактирование</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="modal-info"><div><b>' +
       esc(card.name) +
       '</b> · ' +
       esc(card.owner_label) +
       '</div><div>Сейчас: долг <b>' +
-      fmtMoney(card.debt) +
+      moneyHtml(card.debt) +
       '</b>, дедлайн <b>' +
-      (card.due_date_effective ? formatDateRu(card.due_date_effective) : '—') +
+      (card.due_date_effective ? dateHtml(formatDateRu(card.due_date_effective)) : '—') +
       '</b></div></div>' +
       '<form id="quick-form" class="modal-form" data-id="' +
       card.id +
@@ -9983,9 +10096,9 @@ import {
       '</label><input name="due_date" type="date" value="' +
       esc(dateValue) +
       '"></div>' +
-      '<div class="field-hint">Можно изменить только долг или только дату. Для смены типа, траншей/графика и грейса — «✏️ Изменить / Взять».</div>' +
+      '<div class="field-hint">Можно изменить только долг или только дату. Для смены типа, траншей/графика и грейса — «' + icon('edit') + 'Изменить».</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="submit" class="btn btn-primary">💾 Сохранить</button></div>' +
+      '<button type="submit" class="btn btn-primary">' + icon('download') + ' Сохранить</button></div>' +
       '</form>';
     openModal(html);
   }
@@ -10001,8 +10114,7 @@ import {
         '<div class="field"><label>Дата траты</label><input name="spend_date" type="date" value="' +
         esc(todayStr()) +
         '"><div class="field-hint">Для карты с активным долгом трата идёт в текущий грейс-цикл и не меняет дедлайн. Новый цикл от даты траты считается, только если карта неактивна или отмечен пересчёт. Грейс: ' +
-        (Number(card.grace_days) || 100) +
-        ' дн.' +
+        nowrapHtml((Number(card.grace_days) || 100) + ' дн.') +
         (Number(card.grace_start_day) > 0
           ? ', старт ' + esc(card.grace_start_day) + '-го числа месяца траты'
           : '') +
@@ -10030,7 +10142,7 @@ import {
         : '';
       extra =
         '<div class="field-hint">' +
-        esc(
+        wrapNumericUnits(
           chainText +
             'Трата увеличит текущий долг вне выписки; в день выписки (раз в месяц) он автоматически перейдёт в новую выписку к оплате.',
         ) +
@@ -10043,21 +10155,21 @@ import {
     }
     const cashInfo =
       Number(card.cash_allowance_limit) > 0
-        ? '<div>💸 Вывод в грейс: осталось <b>' +
-          fmtMoney(card.cash_allowance_remaining) +
+        ? '<div>' + icon('wallet') + ' Вывод в грейс: осталось <b>' +
+          moneyHtml(card.cash_allowance_remaining) +
           '</b> из <b>' +
-          fmtMoney(card.cash_allowance_limit) +
+          moneyHtml(card.cash_allowance_limit) +
           '</b></div>'
         : '';
     const html =
       '<div class="modal-header"><div class="modal-title">+ Трата / увеличить долг</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="modal-info"><div><b>' +
       esc(card.name) +
       '</b> · ' +
       esc(card.owner_label) +
       '</div><div>Текущий долг: <b>' +
-      fmtMoney(card.debt) +
+      moneyHtml(card.debt) +
       '</b></div>' +
       cashInfo +
       '</div>' +
@@ -10082,13 +10194,13 @@ import {
       '" id="spend-commission-field"><label for="spend-commission">Комиссия банка, ₽</label><input id="spend-commission" name="commission_amount" type="number" min="0" step="0.01" inputmode="decimal" value=""' +
       (prefillOp === 'purchase' ? ' disabled' : '') +
       '><div class="field-hint commission-hint" id="spend-commission-hint"></div>' +
-      '<button type="button" class="inline-edit" data-modal-action="recalc-commission" data-form="spend-form">↺ Пересчитать по тарифу</button></div>' +
+      '<button type="button" class="inline-edit" data-modal-action="recalc-commission" data-form="spend-form">' + icon('info') + ' Пересчитать по тарифу</button></div>' +
       '<div class="field"><label for="spend-category">Категория расхода</label><select id="spend-category" name="category">' +
       txCategoryOptionsHtml('expense', 'Прочее') +
       '</select><div class="field-hint">Трата автоматически появится в ленте «Операции».</div></div>' +
       extra +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="submit" class="btn btn-primary">➕ Добавить</button></div>' +
+      '<button type="submit" class="btn btn-primary">' + icon('plus') + ' Добавить</button></div>' +
       '</form>';
     openModal(html);
     if (card.type === 'floating_grace') updateSpendDeadlinePreview();
@@ -10099,13 +10211,13 @@ import {
     const card = entry.card;
     const meta = [];
     if (entry.due_date) {
-      meta.push('Дедлайн: ' + formatDateRu(entry.due_date));
+      meta.push('Дедлайн: ' + dateHtml(formatDateRu(entry.due_date)));
     }
     if (entry.profit > 0) {
-      meta.push('Профит на НС: +' + fmtMoney(entry.profit));
+      meta.push('Профит на НС: ' + nowrapHtml('+' + fmtMoney(entry.profit)));
     }
     if (entry.risk_gap && entry.gap_detail) {
-      meta.push('⚠ ' + esc(entry.gap_detail));
+      meta.push(wrapNumericUnits(entry.gap_detail));
     }
     const extensionDays = Number(card.grace_extension_days) || 0;
     const extensionCost =
@@ -10115,11 +10227,10 @@ import {
     const extensionDue = graceExtensionDueDate(card, entry.due_date || card.due_date_effective);
     if (extensionDays > 0) {
       meta.push(
-        '+' +
-          extensionDays +
-          ' дн. при платном продлении' +
-          (extensionDue ? ' (до ' + formatDateRu(extensionDue) + ')' : '') +
-          (extensionCost ? ' · ' + fmtMoney(extensionCost) : ''),
+        nowrapHtml('+' + extensionDays + ' дн.') +
+          ' при платном продлении' +
+          (extensionDue ? ' (до ' + dateHtml(formatDateRu(extensionDue)) + ')' : '') +
+          (extensionCost ? ' · ' + moneyHtml(extensionCost) : ''),
       );
     }
     return (
@@ -10127,13 +10238,13 @@ import {
       (top ? ' top' : '') +
       (entry.risk_gap ? ' risk' : '') +
       '">' +
-      (top ? '<div class="picker-card-badge">⭐ Топ-1</div>' : '') +
+      (top ? '<div class="picker-card-badge">Топ-1</div>' : '') +
       '<div class="picker-card-top"><div class="picker-card-name">' +
       esc(card.name) +
       ' · ' +
       esc(card.owner_label) +
       '</div><div class="picker-card-free">' +
-      (entry.free_days != null ? esc(entry.free_days) + ' дн. без %' : '—') +
+      (entry.free_days != null ? nowrapHtml(esc(entry.free_days) + ' дн. без %') : '—') +
       '</div></div>' +
       (meta.length
         ? '<div class="picker-card-meta">' + meta.join(' · ') + '</div>'
@@ -10247,8 +10358,8 @@ import {
       })
       .join('');
     const html =
-      '<div class="modal-header"><div class="modal-title">💳 Какой картой платить?</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('card') + ' Какой картой платить?</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field"><label>Сумма, ₽</label>' +
       '<input id="picker-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="например 5000"></div>' +
       '<div class="picker-chips">' +
@@ -10290,7 +10401,7 @@ import {
             '">' +
             formatDateRu(it.date) +
             ' — ' +
-            fmtMoney(it.amount) +
+            moneyText(it.amount) +
             '</option>'
           );
         })
@@ -10320,7 +10431,7 @@ import {
             ' ' +
             esc(a.name) +
             ' · ' +
-            fmtMoney(Number(a.balance) || 0) +
+            moneyText(Number(a.balance) || 0) +
             '</option>'
           );
         })
@@ -10337,34 +10448,34 @@ import {
         '<button type="button" class="btn btn-ghost" data-modal-action="pay-fill-statement" data-amount="' +
         esc(String(statementAmount)) +
         '">Оплатить выписку · ' +
-        fmtMoney(statementAmount) +
+        moneyHtml(statementAmount) +
         '</button>' +
         '<button type="button" class="btn btn-ghost" data-modal-action="pay-fill-full" data-amount="' +
         esc(String(card.debt)) +
         '">Погасить весь долг · ' +
-        fmtMoney(card.debt) +
+        moneyHtml(card.debt) +
         '</button>' +
         '</div>'
       : '';
     const html =
       '<div class="modal-header"><div class="modal-title">Погашение</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="modal-info"><div><b>' +
       esc(card.name) +
       '</b> · ' +
       esc(card.owner_label) +
       '</div><div>Долг: <b>' +
-      fmtMoney(card.debt) +
+      moneyHtml(card.debt) +
       '</b></div>' +
       (isFixed
         ? '<div>Выписка: <b>' +
-          fmtMoney(statementAmount) +
+          moneyHtml(statementAmount) +
           '</b> · текущий долг: <b>' +
-          fmtMoney(Number(card.current_amount) || 0) +
+          moneyHtml(Number(card.current_amount) || 0) +
           '</b></div>'
         : '') +
       '<div>Дедлайн: <b>' +
-      (card.due_date_effective ? formatDateRu(card.due_date_effective) : '—') +
+      (card.due_date_effective ? dateHtml(formatDateRu(card.due_date_effective)) : '—') +
       '</b></div></div>' +
       '<form id="pay-form" class="modal-form" data-id="' +
       card.id +
@@ -10372,10 +10483,10 @@ import {
       '<div class="choice-list">' +
       '<label class="choice"><input type="radio" name="mode" value="full"' +
       (initialMode === 'full' ? ' checked' : '') +
-      '><span>✅ ' +
+      '><span>' + icon('check') + ' ' +
       (isFixed ? 'Погасить весь долг' : 'Погасить полностью') +
       ' — ' +
-      fmtMoney(card.debt) +
+      moneyHtml(card.debt) +
       '</span></label>' +
       '<label class="choice"><input type="radio" name="mode" value="partial"' +
       (initialMode === 'partial' ? ' checked' : '') +
@@ -10399,7 +10510,7 @@ import {
       accountOptions +
       '</select><div class="field-hint">Если выбран счёт — его баланс уменьшится и в «Операциях» появится перевод «счёт → карта». Если «извне» — доход (пополнение карты).</div></div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="submit" class="btn btn-success">✅ Подтвердить</button></div>' +
+      '<button type="submit" class="btn btn-success">' + icon('check') + ' Подтвердить</button></div>' +
       '</form>';
     openModal(html);
     updatePayPreview();
@@ -10564,10 +10675,10 @@ import {
       const defaultDays = Number(c.default_days) || 6;
       return (
         '<div class="quick-buttons">' +
-        '<button type="button" class="btn btn-primary" data-modal-action="kubyshka-6">⚡ Взять на ' +
-        defaultDays +
-        ' дн.</button>' +
-        '<button type="button" class="btn btn-ghost" data-modal-action="focus-due">📅 Выбрать дату</button>' +
+        '<button type="button" class="btn btn-primary" data-modal-action="kubyshka-6">' + icon('zap') + ' Взять на ' +
+        nowrapHtml(defaultDays + ' дн.') +
+        '</button>' +
+        '<button type="button" class="btn btn-ghost" data-modal-action="focus-due">' + icon('calendar') + ' Выбрать дату</button>' +
         '</div>' +
         '<div class="field-row">' +
         '<div class="field"><label>Срок по умолчанию, дней</label><input name="default_days" type="number" inputmode="numeric" min="1" max="365" value="' +
@@ -10622,8 +10733,8 @@ import {
         '</div>' +
         '<button type="button" class="btn btn-ghost" data-modal-action="add-row" data-kind="schedule">+ Добавить списание</button>' +
         '<div class="quick-buttons">' +
-        '<button type="button" class="btn btn-ghost" data-modal-action="sync-schedule-debt">🔄 Долг по графику</button>' +
-        '<button type="button" class="btn btn-ghost" data-modal-action="distribute-schedule-local">🔀 Распределить разницу</button>' +
+        '<button type="button" class="btn btn-ghost" data-modal-action="sync-schedule-debt">' + icon('refresh') + ' Долг по графику</button>' +
+        '<button type="button" class="btn btn-ghost" data-modal-action="distribute-schedule-local">' + icon('swap') + ' Распределить разницу</button>' +
         '</div>' +
         '<div class="field-row">' +
         '<div class="field"><label>Вне графика (проценты/комиссия), ₽</label><input name="off_schedule_amount" type="number" step="0.01" inputmode="decimal" placeholder="если выделено отдельно" value="' +
@@ -10671,7 +10782,7 @@ import {
       );
     }).join('');
     return (
-      '<div class="section-heading">💸 Бесплатный лимит на снятие/перевод</div>' +
+      '<div class="section-heading">' + icon('wallet') + ' Бесплатный лимит на снятие/перевод</div>' +
       '<div class="field-row">' +
       '<div class="field"><label>Бесплатный лимит в месяц (₽)</label><input name="cash_monthly_limit" data-tariff-field="1" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0 — нет лимита" value="' +
       esc(monthlyVal) +
@@ -10731,7 +10842,7 @@ import {
     const extensionDays = Number(c.grace_extension_days) > 0 ? Number(c.grace_extension_days) : '';
     const extensionCost = Number(c.grace_extension_cost) > 0 ? c.grace_extension_cost : '';
     return (
-      '<div class="section-heading">💳 Тарифы, грейс и комиссии</div>' +
+      '<div class="section-heading">' + icon('card') + ' Тарифы, грейс и комиссии</div>' +
       '<div class="field-row">' +
       '<div class="field"><label>Ставка на покупки после грейса (% годовых)</label><input name="interest_rate_purchase" data-tariff-field="1" type="number" min="0" max="365" step="0.01" inputmode="decimal" placeholder="49.9" value="' +
       esc(ratePurchase) +
@@ -10841,7 +10952,7 @@ import {
           '"><b>' +
           esc(tpl.label) +
           '</b><span>' +
-          esc(tpl.hint) +
+          wrapNumericUnits(tpl.hint) +
           '</span></button>'
         );
       })
@@ -10895,11 +11006,11 @@ import {
       );
     }).join('');
     const html =
-      '<div class="modal-header"><div class="modal-title">➕ Добавить карту</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('plus') + ' Добавить карту</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field-hint">Выберите шаблон карты или начните с пустой карты. Все поля (название, долг, даты) можно изменить перед сохранением.</div>' +
       '<div class="template-search-wrap">' +
-      '<input id="template-search" class="template-search-input" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Поиск банка или шаблона..." aria-label="Поиск банка или шаблона" value="">' +
+      '<input id="template-search" class="template-search-input" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Поиск банка или шаблона…" aria-label="Поиск банка или шаблона" value="">' +
       '<button type="button" class="template-search-clear" data-modal-action="clear-template-search" aria-label="Очистить поиск" hidden>×</button>' +
       '</div>' +
       '<div class="template-chips" role="group" aria-label="Фильтр шаблонов">' +
@@ -10982,17 +11093,17 @@ import {
     }).join('');
 
     const title = id ? 'Редактировать карту' : 'Новая карта';
-    const submitLabel = id ? '💾 Сохранить' : '➕ Добавить';
+    const submitLabel = id ? icon('download') + 'Сохранить' : icon('plus') + 'Добавить';
     const deleteBtn = id
       ? '<button type="button" class="btn btn-danger" data-modal-action="delete-card" data-id="' +
         id +
-        '">🗑 Удалить карту</button>'
+        '">' + icon('trash') + ' Удалить карту</button>'
       : '';
 
     const html =
       '<div class="modal-header"><div class="modal-title">' +
       title +
-      '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '</div><button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<form id="card-form" class="modal-form" data-id="' +
       (id || '') +
       '">' +
@@ -11149,13 +11260,13 @@ import {
       haptic('success');
       toast(
         mode === 'full'
-          ? '✅ Погашено полностью: ' + fmtMoney(res.paid)
-          : '✅ Частичный платёж: ' + fmtMoney(res.paid),
+          ? nbspText('Погашено полностью: ' + fmtMoney(res.paid))
+          : nbspText('Частичный платёж: ' + fmtMoney(res.paid)),
       );
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -11310,11 +11421,11 @@ import {
       await callEndpoint('saveCard', payload);
       closeModal();
       haptic('success');
-      toast(id ? '✅ Карта обновлена' : '✅ Карта добавлена');
+      toast(id ? 'Карта обновлена' : 'Карта добавлена');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -11343,11 +11454,11 @@ import {
       });
       closeModal();
       haptic('success');
-      toast('✅ Долг и дата обновлены');
+      toast('Долг и дата обновлены');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -11393,17 +11504,18 @@ import {
           ? Number(res.total_amount)
           : Number(res.amount) + commission;
       const baseMsg =
-        '➕ Долг увеличен на ' +
-        fmtMoney(debtIncrease) +
-        (commission > 0 ? ' (включая комиссию ' + fmtMoney(commission) + ')' : '') +
-        ' · новый долг ' +
-        fmtMoney(res.card.debt);
+        nbspText(
+          'Долг увеличен на ' +
+            fmtMoney(debtIncrease) +
+            (commission > 0 ? ' (включая комиссию ' + fmtMoney(commission) + ')' : '') +
+            ' · новый долг ' +
+            fmtMoney(res.card.debt),
+        );
       if (res && res.cash_allowance_exceeded) {
         toast(
-          '⚠️ ' +
-            baseMsg +
+          baseMsg +
             ' · бесплатный лимит вывода в грейс превышен (осталось ' +
-            fmtMoney(res.cash_allowance_remaining || 0) +
+            moneyText(res.cash_allowance_remaining || 0) +
             ')',
           'error',
         );
@@ -11413,7 +11525,7 @@ import {
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -11435,13 +11547,13 @@ import {
       haptic('success');
       toast(
         action === 'distribute'
-          ? '🔀 Разница распределена по графику'
-          : '💼 Разница выделена как «вне графика»',
+          ? 'Разница распределена по графику'
+          : 'Разница выделена как «вне графика»',
       );
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -11460,11 +11572,11 @@ import {
       await callEndpoint('deleteCard', { id: Number(id) });
       closeModal();
       haptic('success');
-      toast('🗑 Карта удалена');
+      toast('Карта удалена');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
     }
@@ -11481,11 +11593,11 @@ import {
         default_days: Number(card.default_days) || 6,
       });
       haptic('success');
-      toast('🏦 Кубышка взята на ' + (Number(card.default_days) || 6) + ' дн.');
+      toast('Кубышка взята на ' + (Number(card.default_days) || 6) + ' дн.');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
     }
@@ -11524,11 +11636,11 @@ import {
     try {
       await callEndpoint('saveSettings', payload);
       haptic('success');
-      toast('💾 Ставка сохранена');
+      toast('Ставка сохранена');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -11537,14 +11649,14 @@ import {
 
   function openBackupExportModal() {
     const html =
-      '<div class="modal-header"><div class="modal-title">💾 Экспорт бэкапа</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">' + icon('download') + ' Экспорт бэкапа</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="error-box">JSON-файл содержит все карты, суммы и историю <b>в открытом виде</b>. Не пересылайте его в мессенджерах и не храните в облаке без защиты. Для хранения и переноса лучше скачать зашифрованный сейф.</div>' +
       '<div class="field-hint">Зашифрованный файл <b>.enc</b> — это конверт <b>cardminder-vault-v1</b>; для его открытия понадобится ваша парольная фраза.</div>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="export-backup-encrypted">🔐 Скачать зашифрованный сейф (.enc)</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="share-backup-encrypted">📤 Сохранить в Файлы (.enc)</button>' +
-      '<button type="button" class="btn btn-ghost" data-modal-action="export-backup-json">📄 Скачать JSON (не зашифрован)</button>' +
-      '<button type="button" class="btn btn-ghost" data-modal-action="share-backup-json">📤 Сохранить в Файлы</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="export-backup-encrypted">' + icon('lock') + ' Скачать зашифрованный сейф (.enc)</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="share-backup-encrypted">' + icon('upload') + ' Сохранить в Файлы (.enc)</button>' +
+      '<button type="button" class="btn btn-ghost" data-modal-action="export-backup-json">' + icon('receipt') + ' Скачать JSON (не зашифрован)</button>' +
+      '<button type="button" class="btn btn-ghost" data-modal-action="share-backup-json">' + icon('upload') + ' Сохранить в Файлы</button>' +
       '<div class="field-hint">На iPhone кнопка «Сохранить в Файлы» открывает системное меню «Поделиться»: выберите «Сохранить в Файлы». Если меню недоступно, файл скачается обычным способом.</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button></div>';
     openModal(html);
@@ -11574,7 +11686,7 @@ import {
       if (!saved.saved) throw new Error(saved.message || 'Не удалось сохранить файл');
       haptic('success');
       toast(
-        (saved.shared ? '📤 Бэкап передан: ' : '💾 Бэкап сохранён: ') +
+        (saved.shared ? 'Бэкап передан: ' : 'Бэкап сохранён: ') +
           (res.filename || 'kruglik-backup.json') +
           ' (' +
           (res.cards != null ? res.cards : 15) +
@@ -11583,7 +11695,7 @@ import {
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -11604,7 +11716,7 @@ import {
       }
       haptic('success');
       toast(
-        (result.shared ? '📤 Бэкап передан в «Файлы»: ' : '💾 Бэкап сохранён: ') +
+        (result.shared ? 'Бэкап передан в «Файлы»: ' : 'Бэкап сохранён: ') +
           filename +
           ' (' +
           (res.cards != null ? res.cards : 15) +
@@ -11613,7 +11725,7 @@ import {
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -11626,7 +11738,7 @@ import {
       !vaultSupport() ||
       typeof window.CardMinderBackend.vault.exportEncrypted !== 'function'
     ) {
-      toast('⚠️ Зашифрованный экспорт недоступен', 'error');
+      toast('Зашифрованный экспорт недоступен', 'error');
       return;
     }
     state.busy = true;
@@ -11642,12 +11754,12 @@ import {
       haptic('success');
       toast(
         (result.shared
-          ? '📤 Зашифрованный сейф передан в «Файлы»: '
-          : '🔐 Зашифрованный сейф сохранён: ') + filename,
+          ? 'Зашифрованный сейф передан в «Файлы»: '
+          : 'Зашифрованный сейф сохранён: ') + filename,
       );
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -11660,7 +11772,7 @@ import {
       !vaultSupport() ||
       typeof window.CardMinderBackend.vault.exportEncrypted !== 'function'
     ) {
-      toast('⚠️ Зашифрованный экспорт недоступен', 'error');
+      toast('Зашифрованный экспорт недоступен', 'error');
       return;
     }
     state.busy = true;
@@ -11685,12 +11797,12 @@ import {
       if (!saved.saved) throw new Error(saved.message || 'Не удалось сохранить файл');
       haptic('success');
       toast(
-        (saved.shared ? '🔐 Зашифрованный сейф передан: ' : '🔐 Зашифрованный сейф сохранён: ') +
+        (saved.shared ? 'Зашифрованный сейф передан: ' : 'Зашифрованный сейф сохранён: ') +
           (res.filename || 'kruglik-vault.enc'),
       );
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -11713,13 +11825,13 @@ import {
       const data = await callEndpoint('exportData', {});
       haptic('success');
       toast(
-        '📤 Бэкап отправлен в чат с ботом (' +
+        'Бэкап отправлен в чат с ботом (' +
           (data.cards != null ? data.cards : 15) +
           ' карт)',
       );
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -11756,7 +11868,7 @@ import {
         if (saved.cancelled) return;
         if (saved.calendarOpened) {
           haptic('success');
-          toast('📅 Открываем добавление в Календарь…');
+          toast('Открываем добавление в Календарь…');
           return;
         }
         if (saved.fallback) {
@@ -11771,7 +11883,7 @@ import {
         if (!saved.saved) throw new Error(saved.message || 'Не удалось сохранить файл');
         haptic('success');
         toast(
-          (saved.shared ? '📅 .ics передан (' : '📅 .ics сохранён (') +
+          (saved.shared ? '.ics передан (' : '.ics сохранён (') +
             scopeLabel +
             ' · ' +
             (res.events != null ? res.events : 0) +
@@ -11783,7 +11895,7 @@ import {
         const res = await callEndpoint('exportIcs', payload);
         haptic('success');
         toast(
-          '📅 .ics отправлен в чат (' +
+          '.ics отправлен в чат (' +
             scopeLabel +
             ' · ' +
             (res.events != null ? res.events : 0) +
@@ -11794,7 +11906,7 @@ import {
       }
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -11815,11 +11927,11 @@ import {
         report_enabled: reportEnabled,
       });
       haptic('success');
-      toast('💾 Настройки уведомлений сохранены');
+      toast('Настройки уведомлений сохранены');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -11835,12 +11947,12 @@ import {
       haptic('success');
       toast(
         APP_MODE === 'local'
-          ? '🔔 Тестовое уведомление показано'
-          : '🔔 Тестовое уведомление отправлено',
+          ? 'Тестовое уведомление показано'
+          : 'Тестовое уведомление отправлено',
       );
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
     } finally {
       state.busy = false;
       if (btn) btn.disabled = false;
@@ -12062,6 +12174,8 @@ import {
       if (e.target === el) closeModal();
     } else if (action === 'close') {
       closeModal();
+    } else if (action === 'delete-transaction') {
+      deleteTransactionAction(el.dataset.id, el.dataset.month || '');
     } else if (action === 'save-savings-rate-modal') {
       saveSavingsRateModal(el);
     } else if (action === 'open-secondary') {
@@ -12276,7 +12390,7 @@ import {
         const offInput = form.querySelector('input[name="off_schedule_amount"]');
         if (offInput) offInput.value = '';
         haptic('success');
-        toast('Долг по графику: ' + fmtMoney(sum));
+        toast('Долг по графику: ' + moneyText(sum));
       }
     } else if (action === 'distribute-schedule-local') {
       const form = modalRoot.querySelector('#card-form');
@@ -12413,7 +12527,7 @@ import {
     } else if (action === 'share-pending-file') {
       const pending = state.pendingShareFile;
       if (!pending || !pending.file || typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
-        toast('⚠️ «Поделиться» недоступно на этом устройстве', 'error');
+        toast('«Поделиться» недоступно на этом устройстве', 'error');
         return;
       }
       if (el) el.disabled = true;
@@ -12422,12 +12536,12 @@ import {
         .then(function () {
           haptic('success');
           closeModal();
-          toast('📤 Файл передан');
+          toast('Файл передан');
         })
         .catch(function (err) {
           if (el) el.disabled = false;
           if (err && err.name === 'AbortError') return;
-          toast('⚠️ Не удалось открыть «Поделиться»', 'error');
+          toast('Не удалось открыть «Поделиться»', 'error');
         });
     } else if (action === 'picker-chip') {
       const add = parseDecimal(el.dataset.amount || '0');
@@ -12595,7 +12709,7 @@ import {
   }
 
   async function init() {
-    // Меню ☰ и его модальные действия доступны ещё до загрузки Telegram-скрипта.
+    // Меню ' + icon('info') + ' и его модальные действия доступны ещё до загрузки Telegram-скрипта.
     const menuBtn = document.getElementById('menu-btn');
     if (menuBtn) {
       menuBtn.addEventListener('click', function () {
@@ -12802,7 +12916,7 @@ import {
         openImportPreviewModal(parsed, file.name || 'backup.json');
       } catch (err) {
         haptic('error');
-        toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+        toast('' + (err && err.message ? err.message : String(err)), 'error');
       } finally {
         importInput.value = '';
       }
@@ -12855,19 +12969,19 @@ import {
   function openOnboardingModal() {
     const features = [
       [
-        '1. 💳 Умный выбор карты и кредитная карусель',
+        '1. ' + icon('card') + ' Умный выбор карты и кредитная карусель',
         'Подбор самой выгодной карты перед покупкой («Какой картой платить сегодня?»), расчёт цены пропуска грейса и счётчик пассивного дохода на накопительном счёте.',
       ],
       [
-        '2. 🧾 Единый учёт счетов, операций и подписок',
+        '2. ' + icon('receipt') + ' Единый учёт счетов, операций и подписок',
         '4 вкладки — Карты, Операции, Счета и Аналитика; сквозная бухгалтерия: траты, пополнения и переводы с кредиток на накопительный счёт; подписки в разных валютах.',
       ],
       [
-        '3. 📷 Сканер QR-чеков и архив',
+        '3. ' + icon('receipt') + ' Сканер QR-чеков и архив',
         'Распознавание кассовых чеков камерой, по фото или по строке QR; загрузка товаров и сохранение фото чеков на Яндекс Диск.',
       ],
       [
-        '4. 🔐 Приватность и кроссплатформенность',
+        '4. ' + icon('lock') + ' Приватность и кроссплатформенность',
         'Нативный Telegram Mini App, зашифрованный офлайн-сейф (AES-256-GCM) в PWA и Android, синхронизация с Яндекс Диском или локальный экспорт/импорт (подключение — в разделе «Настройки»).',
       ],
     ];
@@ -12877,8 +12991,8 @@ import {
       })
       .join('');
     const html =
-      '<div class="modal-header"><div class="modal-title">👋 Добро пожаловать в Круглик ' + esc(APP_VERSION) + '</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close-onboarding" aria-label="Закрыть">✕</button></div>' +
+      '<div class="modal-header"><div class="modal-title">Возможности Круглика ' + esc(APP_VERSION) + '</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close-onboarding" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="field-hint">Ключевые возможности:</div>' +
       '<div class="rules-list">' +
       featuresHtml +
@@ -12914,7 +13028,7 @@ import {
     state.pendingImportName = filename;
     const html =
       '<div class="modal-header"><div class="modal-title">Импорт из JSON</div>' +
-      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">✕</button></div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="modal-info"><div>Файл: <b>' +
       h`${filename}` +
       '</b></div><div>Карт: <b>' +
@@ -12924,12 +13038,12 @@ import {
       '</b> · месяцев доходности: <b>' +
       savingsCount +
       '</b></div>' +
-      (rate != null ? '<div>Ставка в бэкапе: <b>' + esc(rate) + '%</b></div>' : '') +
+      (rate != null ? '<div>Ставка в бэкапе: <b>' + percentHtml(rate) + '</b></div>' : '') +
       (names ? '<div>Карты: <ul class="items-list">' + names + '</ul></div>' : '') +
       '</div>' +
       '<div class="error-box">Импорт полностью заменит текущие карты, настройки, историю платежей и доходности. При ошибке данные автоматически вернутся как были.</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
-      '<button type="button" class="btn btn-primary" data-modal-action="confirm-import">📥 Импортировать</button></div>';
+      '<button type="button" class="btn btn-primary" data-modal-action="confirm-import">' + icon('download') + ' Импортировать</button></div>';
     openModal(html);
   }
 
@@ -12944,11 +13058,11 @@ import {
       state.pendingImport = null;
       closeModal();
       haptic('success');
-      toast('✅ Импортировано карт: ' + (res.cards || 0));
+      toast('Импортировано карт: ' + (res.cards || 0));
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;
@@ -12963,11 +13077,11 @@ import {
     try {
       await callEndpoint('undoPayment', { history_id: historyId || undefined });
       haptic('success');
-      toast('↩ Платёж отменён');
+      toast('Платёж отменён');
       await refresh();
     } catch (err) {
       haptic('error');
-      toast('⚠️ ' + (err && err.message ? err.message : String(err)), 'error');
+      toast('' + (err && err.message ? err.message : String(err)), 'error');
       if (btn) btn.disabled = false;
     } finally {
       state.busy = false;

@@ -359,9 +359,9 @@ test('Шаблон ВТБ и списание лимита вывода в гр�
     };
   });
   expect(lightThemeState.stored).toBe('light');
-  expect(lightThemeState.meta.toLowerCase()).toBe('#eef4f5');
-  expect(lightThemeState.bg).toBe('rgb(238, 244, 245)');
-  expect(lightThemeState.text).toBe('rgb(17, 24, 39)');
+  expect(lightThemeState.meta.toLowerCase()).toBe('#f3efe6');
+  expect(lightThemeState.bg).toBe('rgb(243, 239, 230)');
+  expect(lightThemeState.text).toBe('rgb(30, 27, 22)');
   expect(lightThemeState.docScrollWidth).toBeLessThanOrEqual(lightThemeState.innerWidth);
 });
 
@@ -381,7 +381,7 @@ test('Поиск и чипы-фильтры шаблонов карт', async ({
   const search = page.locator('#template-search');
   const items = page.locator('#template-list .template-item');
   await expect(search).toBeVisible();
-  await expect(search).toHaveAttribute('placeholder', 'Поиск банка или шаблона...');
+  await expect(search).toHaveAttribute('placeholder', 'Поиск банка или шаблона…');
   const total = await items.count();
   expect(total).toBeGreaterThanOrEqual(15);
   await expect(
@@ -751,7 +751,7 @@ test('Подписки на Аналитике: единый блок, свод�
   // Единый блок на Аналитике: нет второго дублирующего заголовка.
   await expect(page.locator('.analytics-subs-head')).toHaveCount(0);
   await expect(page.locator('#subscriptions-section')).toHaveCount(1);
-  await expect(section.locator('.section-title')).toHaveText('🔁 Подписки');
+  await expect(section.locator('.section-title')).toHaveText('Подписки');
   await expect(section.locator('[data-action="toggle-subscriptions-sort"]')).toContainText('По дате');
   await expect(section.locator('[data-action="add-subscription"]')).toBeVisible();
 
@@ -1034,14 +1034,14 @@ test('Шапка: облачная синхронизация PWA — dirty-то
   const darkDot = await page.locator('.sync-dirty-dot').evaluate(function (el) {
     return getComputedStyle(el).backgroundColor;
   });
-  expect(darkDot).toBe('rgb(240, 138, 75)');
+  expect(darkDot).toBe('rgb(199, 138, 90)');
   await page.evaluate(function () {
     document.documentElement.dataset.theme = 'light';
   });
   const lightDot = await page.locator('.sync-dirty-dot').evaluate(function (el) {
     return getComputedStyle(el).backgroundColor;
   });
-  expect(lightDot).toBe('rgb(201, 106, 23)');
+  expect(lightDot).toBe('rgb(176, 106, 46)');
   await page.evaluate(function () {
     document.documentElement.dataset.theme = 'dark';
   });
@@ -1996,7 +1996,7 @@ test('Долг/Уведомления/Настройки: статистика �
   // Онбординг ссылается на «Настройки», а не на «Бэкап».
   await page.click('[data-action="show-onboarding"]');
   const onboarding = page.locator('#modal-root .modal');
-  await expect(onboarding).toContainText('Круглик 2.5.7');
+  await expect(onboarding).toContainText('Возможности Круглика 2.5.7');
   await expect(onboarding).toContainText('Умный выбор карты и кредитная карусель');
   await expect(onboarding).toContainText('Единый учёт счетов, операций и подписок');
   await expect(onboarding).toContainText('Сканер QR-чеков и архив');
@@ -2046,8 +2046,8 @@ test('Профит от карусели: настройка ставки в «�
   const profitCard = page.locator('#carousel-profit-card');
   await expect(profitCard).toBeVisible({ timeout: 15000 });
   await expect(profitCard).toContainText('Профит от карусели');
-  await expect(profitCard).toContainText('ставка НС 16.5%');
-  await expect(profitCard).toContainText('✎');
+  await expect(profitCard).toContainText('ставка НС 16,5%');
+  await expect(profitCard.locator('.carousel-profit-edit svg')).toBeVisible();
   await expect(profitCard).toHaveAttribute('role', 'button');
   await expect(profitCard).toHaveAttribute('tabindex', '0');
   await expect(page.locator('#savings-rate')).toHaveCount(0);
@@ -2091,11 +2091,11 @@ test('Профит от карусели: настройка ставки в «�
   await expect(page.locator('#savings-rate')).toHaveValue('20.5');
   await openSecondary(page, 'debt');
   await expect(profitCard).toBeVisible({ timeout: 15000 });
-  await expect(profitCard).toContainText('ставка НС 20.5%');
-  await expect(profitCard).toContainText('~1 708 ₽/мес');
+  await expect(profitCard).toContainText('ставка НС 20,5%');
+  await expect(profitCard).toContainText('≈1 708 ₽/мес');
   await expect(profitCard).toContainText('В грейсе: 100 000 ₽');
-  await expect(profitCard).toContainText('До погашения: ~');
-  await expect(profitCard).toContainText('Нажмите для расчёта по картам и изменения ставки');
+  await expect(profitCard).toContainText('До погашения: ≈');
+  await expect(profitCard).toContainText('Нажмите, чтобы изменить ставку');
   await expect(profitCard).not.toContainText('Как считается');
   await expect(profitCard.locator('.carousel-profit-breakdown')).toHaveCount(0);
   await expect(profitCard.locator('#cp-note')).toBeHidden();
@@ -2116,7 +2116,7 @@ test('Профит от карусели: настройка ставки в «�
   });
   expect(focusedId).toBe('savings-modal-rate');
   await modalRate.fill('10');
-  await expect(page.locator('#savings-modal-preview')).toContainText('~833 ₽/мес');
+  await expect(page.locator('#savings-modal-preview')).toContainText('≈833 ₽/мес');
   const modalGeometry = await page.evaluate(function () {
     function rect(el) {
       if (!el) return null;
@@ -2177,17 +2177,17 @@ test('Профит от карусели: настройка ставки в «�
   await expect(page.locator('.toast')).toContainText('Ставка НС сохранена');
   await expect(profitCard).toBeVisible({ timeout: 15000 });
   await expect(profitCard).toContainText('ставка НС 20%');
-  await expect(profitCard).toContainText('~1 667 ₽/мес');
+  await expect(profitCard).toContainText('≈1 667 ₽/мес');
 
   // Значение в «Настройках» обновилось без перезагрузки страницы.
   await openSecondary(page, 'backup');
   await expect(page.locator('#savings-rate')).toHaveValue('20');
 
-  // Частичное покрытие: сумма на счёте 50 000 ₽ → ~833 ₽/мес и мягкая пометка.
+  // Частичное покрытие: сумма на счёте 50 000 ₽ → ≈833 ₽/мес и мягкая пометка.
   await saveSettingsSavings('20', '50000');
   await openSecondary(page, 'debt');
   await expect(profitCard).toBeVisible({ timeout: 15000 });
-  await expect(profitCard).toContainText('~833 ₽/мес');
+  await expect(profitCard).toContainText('≈833 ₽/мес');
   await expect(profitCard).toContainText('В грейсе: 100 000 ₽');
   await expect(profitCard.locator('#cp-note')).toBeVisible();
   await expect(profitCard.locator('#cp-note')).toContainText(
@@ -2198,7 +2198,7 @@ test('Профит от карусели: настройка ставки в «�
   await profitCard.click();
   await expect(modal).toBeVisible();
   await page.locator('#savings-modal-rate').fill('10');
-  await expect(page.locator('#savings-modal-preview')).toContainText('~417 ₽/мес');
+  await expect(page.locator('#savings-modal-preview')).toContainText('≈417 ₽/мес');
   await modal.getByRole('button', { name: 'Отмена' }).click();
   await expect(modal).toHaveCount(0);
   await expect(profitCard).toContainText('ставка НС 20%');
@@ -2397,7 +2397,7 @@ test('Подписка: выбор карты оплаты в форме и бе
   await expect(subItem).toBeVisible({ timeout: 15000 });
   const cardBadge = subItem.locator('.subscription-badge-card');
   await expect(cardBadge).toBeVisible();
-  await expect(cardBadge).toContainText('💳 Карта для подписки');
+  await expect(cardBadge).toContainText('Карта для подписки');
 
   // Действия скрыты в меню «•••»; при редактировании выбранная карта сохраняется в селекте.
   await expect(subItem.locator('.subscription-menu')).toHaveClass(/hidden/);
@@ -2734,7 +2734,7 @@ test('Бэкап: «Сохранить в Файлы» — JSON и .enc чере
   await page.click('[data-action="download-backup"]');
   const shareJsonBtn = page.locator('[data-modal-action="share-backup-json"]');
   await expect(shareJsonBtn).toBeVisible();
-  await expect(shareJsonBtn).toContainText('📤 Сохранить в Файлы');
+  await expect(shareJsonBtn).toContainText('Сохранить в Файлы');
   await shareJsonBtn.click();
   await page.waitForFunction(function () {
     return window.__shareCalls.length === 1;
@@ -2838,7 +2838,7 @@ test('Бэкап: AbortError без ошибки, ошибка share и отсу
   await page.waitForFunction(function () {
     return window.__shareCalls === 1;
   });
-  await expect(page.locator('#toast')).not.toContainText('⚠️');
+  await expect(page.locator('#toast')).not.toContainText('⚠');
   expect(
     await page.evaluate(function () {
       return window.__downloads.length;
@@ -2969,7 +2969,8 @@ test('Финансовый трекер: 4 вкладки, счета, опер�
 
   // Удаление расхода с карты откатывает долг.
   const cafeItem = page.locator('.tx-item', { hasText: 'Кафе' });
-  await cafeItem.locator('[data-action="delete-transaction"]').click();
+  await cafeItem.click();
+  await page.locator('#transaction-form [data-modal-action="delete-transaction"]').click();
   await expect(page.locator('.tx-item', { hasText: 'Кафе' })).toHaveCount(0);
   await page.waitForFunction(async function () {
     const st = await window.CardMinderBackend.invoke('getState', {});
@@ -3043,7 +3044,7 @@ test('Операции: три кнопки быстрого действия, �
   await expect(page.locator('#view .quick-actions .quick-action-btn')).toHaveCount(3);
   await expect(expenseBtn).toHaveText('− Расход');
   await expect(incomeBtn).toHaveText('+ Доход');
-  await expect(transferBtn).toHaveText('⇄ Перевод');
+  await expect(transferBtn).toHaveText('Перевод');
   await expect(page.locator('#view')).not.toContainText('+ Операция');
 
   // Разные цветовые акценты у трёх кнопок.
@@ -3247,7 +3248,8 @@ test('Операции: пополнение кредитки (income) и пер
   expect(state.accounts.find((a) => a.name === 'Дебетовая').balance).toBe(10000);
 
   // Удаление пополнения возвращает долг.
-  await incomeItem.locator('[data-action="delete-transaction"]').click();
+  await incomeItem.click();
+  await page.locator('#transaction-form [data-modal-action="delete-transaction"]').click();
   await expect(page.locator('.tx-item', { hasText: 'Пополнение' })).toHaveCount(0);
   await page.waitForFunction(async function () {
     const st = await window.CardMinderBackend.invoke('getState', {});
@@ -3294,7 +3296,8 @@ test('Операции: пополнение кредитки (income) и пер
 
   // 4. Удаление перевода откатывает и счёт, и долг карты.
   await page.click('[data-tab="operations"]');
-  await transferItem.locator('[data-action="delete-transaction"]').click();
+  await transferItem.click();
+  await page.locator('#transaction-form [data-modal-action="delete-transaction"]').click();
   await expect(page.locator('.tx-item', { hasText: 'Дебетовая → Кредитка' })).toHaveCount(0);
   await page.waitForFunction(async function () {
     const st = await window.CardMinderBackend.invoke('getState', {});
@@ -3363,7 +3366,7 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
     hasText: 'Копилка',
   });
   await expect(cardToAcc.locator('.tx-badge')).toContainText(
-    '💳 Кредитка Альфа → 🏦 Копилка',
+    'Кредитка Альфа → Копилка',
   );
   await expect(cardToAcc).toContainText('3 000 ₽');
 
@@ -3375,7 +3378,9 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
   expect(cardNow.cash_allowance_used).toBe(3000);
   expect(state.accounts.find((a) => a.name === 'Копилка').balance).toBe(53000);
 
-  await cardToAcc.locator('[data-action="delete-transaction"]').click();
+  await cardToAcc.click();
+
+  await page.locator('#transaction-form [data-modal-action="delete-transaction"]').click();
   await expect(page.locator('.tx-item', { hasText: 'Копилка' })).toHaveCount(0);
   await page.waitForFunction(async function () {
     const st = await window.CardMinderBackend.invoke('getState', {});
@@ -3409,7 +3414,7 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
 
   const receiptItem = page.locator('.tx-item', { hasText: 'Чек-правка' });
   await expect(receiptItem).toContainText('−3 450 ₽');
-  await receiptItem.locator('[data-action="edit-transaction"]').click();
+  await receiptItem.click();
   await expect(page.locator('#transaction-form')).toBeVisible();
   await expect(page.locator('#tx-amount')).toHaveValue('3450');
   await expect(page.locator('#tx-merchant')).toHaveValue('Чек-правка');
@@ -3445,7 +3450,8 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
   expect(state.accounts.find((a) => a.name === 'Копилка').balance).toBe(46000);
 
   // Удаление правленой операции возвращает баланс счёта.
-  await editedItem.locator('[data-action="delete-transaction"]').click();
+  await editedItem.click();
+  await page.locator('#transaction-form [data-modal-action="delete-transaction"]').click();
   await expect(page.locator('.tx-item', { hasText: 'Чек-правка' })).toHaveCount(0);
   await page.waitForFunction(async function () {
     const st = await window.CardMinderBackend.invoke('getState', {});
@@ -3476,7 +3482,8 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
     1,
   );
   expect(state.cards.find((c) => c.name === 'Кредитка Альфа').debt).toBe(5777);
-  await spendItem.locator('[data-action="delete-transaction"]').click();
+  await spendItem.click();
+  await page.locator('#transaction-form [data-modal-action="delete-transaction"]').click();
   await expect(page.locator('.tx-item', { hasText: 'Продукты' })).toHaveCount(0);
   await page.waitForFunction(async function () {
     const st = await window.CardMinderBackend.invoke('getState', {});
@@ -3514,7 +3521,9 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
   ).toBe(1);
   expect(state.transactions.find((t) => t.type === 'transfer' && t.amount === 2000).account_id).toBe(2);
 
-  await payTransferItem.locator('[data-action="delete-transaction"]').click();
+  await payTransferItem.click();
+
+  await page.locator('#transaction-form [data-modal-action="delete-transaction"]').click();
   await expect(page.locator('.tx-item', { hasText: 'Копилка → Кредитка Альфа' })).toHaveCount(0);
   await page.waitForFunction(async function () {
     const st = await window.CardMinderBackend.invoke('getState', {});
@@ -3548,7 +3557,9 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
   expect(state.transactions.filter((t) => t.type === 'income' && t.amount === 500).length).toBe(1);
   expect(state.transactions.find((t) => t.type === 'income' && t.amount === 500).account_id).toBeNull();
 
-  await externalPayItem.locator('[data-action="delete-transaction"]').click();
+  await externalPayItem.click();
+
+  await page.locator('#transaction-form [data-modal-action="delete-transaction"]').click();
   await expect(page.locator('.tx-item', { hasText: 'Погашение: Кредитка Альфа' })).toHaveCount(0);
   await page.waitForFunction(async function () {
     const st = await window.CardMinderBackend.invoke('getState', {});
@@ -3902,7 +3913,7 @@ test('Telegram Mini App: валидный initData → облачный режи
   const tgProfit = page.locator('#carousel-profit-card');
   await expect(tgProfit).toBeVisible({ timeout: 10000 });
   await expect(tgProfit).toContainText('Профит от карусели');
-  await expect(tgProfit).toContainText('~1 375 ₽/мес');
+  await expect(tgProfit).toContainText('≈1 375 ₽/мес');
   await expect(tgProfit).toContainText('В грейсе: 100 000 ₽');
   await expect(page.locator('#savings-rate')).toHaveCount(0);
 
@@ -3914,8 +3925,8 @@ test('Telegram Mini App: валидный initData → облачный режи
   await page.click('[data-modal-action="save-savings-rate-modal"]');
   await expect(tgModal).toHaveCount(0);
   await expect(page.locator('.toast')).toContainText('Ставка НС сохранена');
-  await expect(tgProfit).toContainText('ставка НС 18.5%');
-  await expect(tgProfit).toContainText('~1 542 ₽/мес');
+  await expect(tgProfit).toContainText('ставка НС 18,5%');
+  await expect(tgProfit).toContainText('≈1 542 ₽/мес');
   const tgServerSave = await page.evaluate(function () {
     return {
       calls: window.__serverlessCalls,
@@ -3979,7 +3990,7 @@ test('Яндекс OAuth: #access_token в обычном браузере → �
   const tokenArea = page.locator('#yandex-manual-token');
   await expect(tokenArea).toHaveValue('yandex-e2e-token-123');
   const copyBtn = modal.locator('[data-modal-action="copy-yandex-manual-token"]');
-  await expect(copyBtn).toContainText('📋 Скопировать токен');
+  await expect(copyBtn).toContainText('Скопировать токен');
   await expect(modal.locator('[data-modal-action="apply-yandex-manual-token"]')).toBeVisible();
   // Защитные meta-теги и отсутствие токена в хранилищах/логах.
   const metaReferrer = await page.evaluate(function () {
@@ -4874,7 +4885,7 @@ test('Telegram Mini App: режим синхронизации/бэкапов и
   // Настройки → Синхронизация и бэкапы в облачном Telegram-режиме.
   await openSecondary(page, 'backup');
   const settingsView = page.locator('#view');
-  await expect(settingsView).toContainText('☁️ Синхронизация и бэкапы');
+  await expect(settingsView).toContainText('Синхронизация и бэкапы');
   await expect(page.locator('[data-action="set-sync-mode"]')).toHaveCount(0);
   await expect(page.locator('.sync-mode-switch')).toHaveCount(0);
   await expect(settingsView).not.toContainText('Облако Telegram + бэкапы в чат');
@@ -5254,10 +5265,10 @@ test('Комиссии за снятие/перевод с кредитки, п�
 
   const card = page.locator('.card', { hasText: 'Кредитка Альфа' });
   await expect(card.locator('.grace-penalty-note')).toContainText(
-    'Проценты без грейса (при мин. платеже): ~',
+    'Проценты без грейса (при мин. платеже): ≈',
   );
   await expect(card.locator('.penalty-warning')).toContainText(
-    '⚠️ Просрочка мин. платежа: неустойка 20% годовых',
+    'Просрочка мин. платежа: неустойка 20% годовых',
   );
   await expect(card.locator('.penalty-warning')).toContainText('₽/день) + передача в БКИ');
 
@@ -5371,10 +5382,10 @@ test('Проценты без грейса для покупок и наличн
 
   const firstCard = page.locator('.card', { hasText: 'Альфа-Банк *5001' });
   await expect(firstCard.locator('.grace-penalty-note')).toContainText(
-    'Проценты без грейса (при мин. платеже): ~',
+    'Проценты без грейса (при мин. платеже): ≈',
   );
   await expect(firstCard.locator('.penalty-warning')).not.toHaveClass(/overdue/);
-  await expect(firstCard.locator('.penalty-warning')).toContainText('~2,74 ₽/день');
+  await expect(firstCard.locator('.penalty-warning')).toContainText('≈2,74 ₽/день');
   await expect(firstCard.locator('.penalty-warning')).toContainText('+ передача в БКИ');
 
   let before = await page.evaluate(function () {
@@ -5417,7 +5428,7 @@ test('Проценты без грейса для покупок и наличн
     'неустойка 20% годовых',
   );
   await expect(overdueCard.locator('.penalty-warning.overdue')).toContainText(
-    'накоплено ~',
+    'накоплено ≈',
   );
   await expect(overdueCard.locator('.penalty-warning.overdue')).toContainText('за 10 дн.');
   const stateAfterOverdue = await page.evaluate(function () {
@@ -5571,29 +5582,29 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     await expect(installBtn).toHaveText('Установить обновление (2.5.8)');
     await installBtn.click();
 
-    await expect(updateCard).toContainText('Скачивание: 0%...');
+    await expect(updateCard).toContainText('Скачивание: 0%…');
     await page.evaluate(function () {
       window.__onApkUpdateProgress(
-        JSON.stringify({ stage: 'downloading', percent: 45, message: 'Скачивание: 45%...' }),
+        JSON.stringify({ stage: 'downloading', percent: 45, message: 'Скачивание: 45%…' }),
       );
     });
-    await expect(updateCard).toContainText('Скачивание: 45%...');
+    await expect(updateCard).toContainText('Скачивание: 45%…');
     await expect(updateCard.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '45');
     await expect(updateCard.locator('.update-loading-btn')).toBeDisabled();
 
     await page.evaluate(function () {
       window.__onApkUpdateProgress(
-        JSON.stringify({ stage: 'verifying', percent: 100, message: 'Проверка подписи SHA-256...' }),
+        JSON.stringify({ stage: 'verifying', percent: 100, message: 'Проверка подписи SHA-256…' }),
       );
     });
-    await expect(updateCard).toContainText('Проверка подписи SHA-256...');
+    await expect(updateCard).toContainText('Проверка подписи SHA-256…');
 
     await page.evaluate(function () {
       window.__onApkUpdateProgress(
-        JSON.stringify({ stage: 'installing', percent: 100, message: 'Открытие установщика...' }),
+        JSON.stringify({ stage: 'installing', percent: 100, message: 'Открытие установщика…' }),
       );
     });
-    await expect(updateCard).toContainText('Открытие установщика...');
+    await expect(updateCard).toContainText('Открытие установщика…');
 
     // Нет разрешения на установку из этого источника: показываем инструкцию,
     // кнопка «Установить обновление» снова доступна.

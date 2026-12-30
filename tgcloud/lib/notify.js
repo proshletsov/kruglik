@@ -156,7 +156,7 @@ export function buildPaymentReminderText(card) {
     card.days_left <= 3
   ) {
     lines.push(
-      `Проценты без грейса (при мин. платеже): ~${formatMoney(Number(card.grace_penalty))}`,
+      `Проценты без грейса (при мин. платеже): ≈${formatMoney(Number(card.grace_penalty))}`,
     );
   }
   if (card.type === 'kubyshka' && card.note) {

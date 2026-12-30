@@ -110,7 +110,7 @@ export const CARD_TEMPLATES = [
     key: 'alfa100',
     label: 'Альфа-Банк · 100 дней',
     tags: ['альфа', 'альфабанк', 'alfa', 'альфа банк', '100 дней'],
-    hint: 'Плавающий грейс 100 дней · тариф 58.99%/69.99%, комиссия 5.9% + 590 ₽ · бесплатный лимит 0 ₽ (можно включить 50 000 ₽/мес)',
+    hint: 'Плавающий грейс 100 дней · тариф 58,99%/69,99%, комиссия 5,9% + 590 ₽ · бесплатный лимит 0 ₽ (можно включить 50 000 ₽/мес)',
     card: {
       type: 'floating_grace',
       name: 'Альфа-Банк',
@@ -995,9 +995,9 @@ export const EXPENSE_CATEGORIES = [
 export const INCOME_CATEGORIES = ['Зарплата', 'Кэшбэк и проценты', 'Переводы', 'Прочее'];
 
 export const ACCOUNT_TYPES = [
-  { value: 'debit', label: 'Дебетовая карта', icon: '💳' },
-  { value: 'cash', label: 'Наличные', icon: '💵' },
-  { value: 'savings', label: 'Накопительный счёт', icon: '🏦' },
+  { value: 'debit', label: 'Дебетовая карта' },
+  { value: 'cash', label: 'Наличные' },
+  { value: 'savings', label: 'Накопительный счёт' },
 ];
 
 export const TRANSACTION_TYPES_UI = [

@@ -1080,7 +1080,7 @@ export function enrichCard(card, today) {
     penalty_accrued: overduePenalty,
     penalty_warning:
       penaltyBase > 0.005
-        ? '⚠️ Просрочка мин. платежа: неустойка 20% годовых (~' +
+        ? '⚠️ Просрочка мин. платежа: неустойка 20% годовых (≈' +
           formatMoney(dailyPenalty) +
           '/день) + передача в БКИ'
         : '',

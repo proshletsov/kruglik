@@ -556,7 +556,7 @@ export function rankCardsForPayment(cards, opts) {
         gapDetail =
           'к ' +
           dueDate +
-          ' обязательные платежи ~' +
+          ' обязательные платежи ≈' +
           round2(need) +
           ' ₽ > баланс ' +
           round2(savingsBalance) +

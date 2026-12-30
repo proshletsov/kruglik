@@ -43,3 +43,6 @@ scripts/smoke-cloud.mjs
 notes/
 notes/release-preview/
 html/
+
+# Локальные промо-материалы и скриншоты релиза
+promo/

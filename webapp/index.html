@@ -8,7 +8,7 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#0d1322" />
+    <meta name="theme-color" content="#141311" />
     <meta
       name="description"
       content="Круглик — учёт беспроцентных периодов кредитных карт, «кредитной карусели», счетов, операций, подписок и QR-чеков. Офлайн-сейф AES-256-GCM, Telegram Mini App, PWA и Android APK."
@@ -31,7 +31,7 @@
           ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
           : pref;
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', resolved === 'light' ? '#eef4f5' : '#0d1322');
+        if (meta) meta.setAttribute('content', resolved === 'light' ? '#f3efe6' : '#141311');
       })();
     </script>
     <title>Круглик — кредитные карты, счета, операции, подписки и QR-чеки</title>
@@ -73,10 +73,28 @@
     <div id="app" class="app">
       <header class="app-header">
         <div class="brand">
-          <span class="brand-logo"><img src="icons/icon-192.png" alt="" width="36" height="36" /></span>
+          <span class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
+              <defs>
+                <linearGradient id="kruglik-header-bg" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#1B6A4F" />
+                  <stop offset="100%" stop-color="#134B38" />
+                </linearGradient>
+              </defs>
+              <rect width="32" height="32" rx="7" fill="url(#kruglik-header-bg)" />
+              <g fill="none" stroke="#F3EFE6" stroke-width="1.6" stroke-linecap="round">
+                <path d="M 7.99 20.625 A 9.25 9.25 0 0 1 22.26 9.1875" />
+                <path d="M 24.01 11.375 A 9.25 9.25 0 0 1 9.74 22.8125" />
+                <path d="M 10.15 19.375 A 6.75 6.75 0 0 1 20.34 10.831" />
+                <path d="M 21.85 12.625 A 6.75 6.75 0 0 1 11.66 21.169" />
+              </g>
+              <rect x="12" y="13.375" width="8" height="5.25" rx="0.75" fill="#F3EFE6" />
+              <rect x="12.875" y="14.3125" width="1.75" height="1.375" rx="0.3125" fill="#D4A853" />
+            </svg>
+          </span>
           <div>
             <div class="brand-title">Круглик</div>
-            <div class="brand-subtitle">Карты · счета · операции · подписки</div>
+            <div class="brand-subtitle">Карты · счета · операции</div>
           </div>
         </div>
         <div class="header-actions">
@@ -88,7 +106,9 @@
             title="Сводка, уведомления, настройки"
             aria-label="Сводка, уведомления, настройки"
           >
-            ☰
+            <svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
           </button>
           <button
             id="sync-btn"

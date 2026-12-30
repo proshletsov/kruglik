@@ -1357,7 +1357,7 @@ try {
     'txBadgeLabel(tx)',
     'from_card_id',
     'data-action="edit-transaction"',
-    'tx-edit',
+    'data-modal-action="delete-transaction"',
     'esc(transactionSourceLabel(initialType))',
     "txCategoryOptionsHtml('expense', 'Прочее')",
   ]) {
@@ -1555,7 +1555,7 @@ try {
     'copy-yandex-manual-token',
     'apply-yandex-manual-token',
     'history.replaceState',
-    '📋 Скопировать токен',
+    'Скопировать токен',
   ]) {
     ok(auditMainOauth.includes(markerOauth), `main.js: OAuth-маркер ${markerOauth}`);
   }
@@ -3228,8 +3228,8 @@ try {
       mainUpd.includes('Установить обновление') &&
       mainUpd.includes('Установлена актуальная версия (') &&
       mainUpd.includes('Скачивание: ') &&
-      mainUpd.includes('Проверка подписи SHA-256...') &&
-      mainUpd.includes('Открытие установщика...') &&
+      mainUpd.includes('Проверка подписи SHA-256…') &&
+      mainUpd.includes('Открытие установщика…') &&
       mainUpd.includes('window.__onApkUpdateProgress') &&
       mainUpd.includes("data-action=\"check-android-update\"") &&
       mainUpd.includes("data-action=\"install-android-update\""),
