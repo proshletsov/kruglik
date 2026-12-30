@@ -456,4 +456,109 @@ try {
   fs.rmSync(outDir, { recursive: true, force: true });
 }
 
+/* 10. Cloudflare Worker CORS-прокси: Origin, OPTIONS, лимит тела, свежий TMA */
+const worker = (await import('../cf-webpush-proxy/worker.js')).default;
+const workerHelpers = await import('../cf-webpush-proxy/worker.js');
+const { verifyTelegramInitData } = await import('../tgcloud/lib/initdata.js');
+const workerBotToken = '12345678:TEST_BOT_TOKEN_FOR_WORKER_TESTS';
+const workerInitData = await workerHelpers.buildInitData(workerBotToken, NOW);
+const workerVerified = verifyTelegramInitData(workerInitData, workerBotToken, { nowMs: NOW });
+ok(workerVerified.ok, 'worker: buildInitData проходит HMAC-проверку Telegram');
+eq(workerVerified.userId, 1, 'worker: buildInitData user.id=1');
+const workerEnv = {
+  BOT_TOKEN: workerBotToken,
+  TGCLOUD_WEBPUSH_URL: 'https://push.example.test/api/webpush',
+};
+{
+  const res = await worker.fetch(
+    new Request('https://proxy.example.test/', {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      body: '{}',
+    }),
+    workerEnv,
+  );
+  eq(res.status, 403, 'worker: чужой Origin → 403');
+}
+{
+  const res = await worker.fetch(
+    new Request('https://proxy.example.test/', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://proshletsov.github.io',
+        'Access-Control-Request-Method': 'POST',
+      },
+    }),
+    workerEnv,
+  );
+  eq(res.status, 204, 'worker: OPTIONS разрешённого Origin → 204');
+  eq(
+    res.headers.get('Access-Control-Allow-Origin'),
+    'https://proshletsov.github.io',
+    'worker: CORS Allow-Origin',
+  );
+  ok(
+    String(res.headers.get('Access-Control-Allow-Headers') || '').includes('Content-Type'),
+    'worker: CORS Allow-Headers содержит Content-Type',
+  );
+}
+{
+  const res = await worker.fetch(
+    new Request('https://proxy.example.test/', {
+      method: 'POST',
+      headers: { Origin: 'https://proshletsov.github.io', 'Content-Type': 'application/json' },
+      body: 'x'.repeat(64 * 1024 + 1),
+    }),
+    workerEnv,
+  );
+  eq(res.status, 413, 'worker: тело > 64 КБ → 413');
+}
+{
+  const originalFetch = globalThis.fetch;
+  let upstream = null;
+  globalThis.fetch = async (url, init) => {
+    upstream = { url, init };
+    return new Response(JSON.stringify({ ok: true, result: { count: 1 } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  };
+  try {
+    const payload = JSON.stringify({ deviceToken: 'test-token' });
+    const res = await worker.fetch(
+      new Request('https://proxy.example.test/', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://proshletsov.github.io',
+          'Content-Type': 'text/plain;charset=UTF-8',
+        },
+        body: payload,
+      }),
+      workerEnv,
+    );
+    eq(res.status, 200, 'worker: POST проксируется');
+    eq(
+      res.headers.get('Access-Control-Allow-Origin'),
+      'https://proshletsov.github.io',
+      'worker: ответ содержит CORS Allow-Origin',
+    );
+    ok(upstream, 'worker: вызван upstream fetch');
+    eq(upstream.url, workerEnv.TGCLOUD_WEBPUSH_URL, 'worker: upstream URL из env');
+    eq(upstream.init.method, 'POST', 'worker: upstream POST');
+    eq(upstream.init.headers['Content-Type'], 'application/json', 'worker: upstream Content-Type JSON');
+    ok(
+      String(upstream.init.headers.Authorization || '').startsWith('TMA '),
+      'worker: upstream Authorization TMA',
+    );
+    const decoded = Buffer.from(upstream.init.headers.Authorization.slice(4), 'base64').toString(
+      'utf8',
+    );
+    const upVerified = verifyTelegramInitData(decoded, workerBotToken);
+    ok(upVerified.ok, 'worker: Authorization содержит валидный свежий initData');
+    eq(Buffer.from(upstream.init.body).toString('utf8'), payload, 'worker: тело запроса сохранено');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
 console.log(`ALL WEBPUSH TESTS PASSED (${checks} assertions)`);

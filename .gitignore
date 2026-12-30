@@ -21,6 +21,7 @@ client_secret*.json
 *.p12
 android-keystore.pass
 .env.*
+.dev.vars
 token*
 tgcloud/lib/config.js
 tgcloud/lib/seed.js

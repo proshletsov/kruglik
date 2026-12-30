@@ -1,0 +1,9 @@
+name = "kruglik-webpush-proxy"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Секреты задаются один раз через `npx wrangler secret put`:
+#   BOT_TOKEN — токен бота @kruglikapp из BotFather
+#   TGCLOUD_WEBPUSH_URL — URL задеплоенного endpoint /api/webpush
+# Значения секретов не хранятся в репозитории и не попадают в wrangler.toml.
