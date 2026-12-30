@@ -698,7 +698,7 @@ try {
       ),
     'yandex-backup.js не логирует токен',
   );
-  const ybMainSrc = read('webapp/src/main.js');
+  const ybMainSrc = read('webapp/src/main.js') + '\n' + read('webapp/src/yandex-sync.js');
   for (const marker of [
     'renderTelegramSyncHtml',
     'Синхронизация и бэкапы',
@@ -1151,7 +1151,8 @@ try {
       /YandexOAuthActivity[\s\S]{0,160}android:exported="false"/.test(manifest),
     'AndroidManifest: YandexOAuthActivity не экспортирован',
   );
-  const mainOAuthAndroid = read('webapp/src/main.js');
+  const mainOAuthAndroid =
+    read('webapp/src/main.js') + '\n' + read('webapp/src/yandex-sync.js');
   for (const marker of [
     '__onYandexOAuthResult',
     'handleExternalYandexOAuthResult',

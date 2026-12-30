@@ -41,6 +41,7 @@ function readAppSrc() {
     'webapp/src/theme.js',
     'webapp/src/apk-update.js',
     'webapp/src/payment-preview.js',
+    'webapp/src/yandex-sync.js',
     'webapp/src/debug.js',
     'webapp/src/telegram.js',
     'webapp/src/reminders.js',
@@ -73,6 +74,7 @@ const PUBLIC_FILES = [
   'webapp/src/theme.js',
   'webapp/src/apk-update.js',
   'webapp/src/payment-preview.js',
+  'webapp/src/yandex-sync.js',
   'webapp/src/debug.js',
   'webapp/src/telegram.js',
   'webapp/src/reminders.js',
@@ -1169,6 +1171,12 @@ check('Модульность UI и дедупликация хелперов', 
     paymentPreview.includes('export function createPaymentPreviewController') &&
       main.includes("from './payment-preview.js'"),
     'payment-preview.js не выделен из main.js через createPaymentPreviewController',
+  );
+  const yandexSync = read('webapp/src/yandex-sync.js');
+  assert(
+    yandexSync.includes('export function createYandexSyncController') &&
+      main.includes("from './yandex-sync.js'"),
+    'yandex-sync.js не выделен из main.js через createYandexSyncController',
   );
   const apkBuild = read('scripts/build-apk.sh');
   assert(apkBuild.includes('CARDMINDER_BACKEND_URL') && apkBuild.includes('style.min.css'), 'build-apk не lazy-загружает backend/не берёт минифицированный CSS');
