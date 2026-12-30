@@ -76,6 +76,7 @@ const sub = {
 /* 1. Allowlist push-хостов */
 for (const url of [
   'https://fcm.googleapis.com/fcm/send/abc',
+  'https://android.googleapis.com/gcm/send/abc',
   'https://updates.push.services.mozilla.com/wpush/v2/abc',
   'https://web.push.apple.com/abc',
   'https://wns2-par02p.notify.windows.com/w/?token=abc',
@@ -88,6 +89,8 @@ for (const url of [
   'https://evil.example/fcm/send/abc',
   'https://fcm.googleapis.com.evil.example/fcm/send/abc',
   'https://evilgoogleapis.com/fcm/send/abc',
+  'https://www.googleapis.com/oauth2/v1/certs',
+  'https://googleapis.com/fcm/send/abc',
   'https://user:pass@fcm.googleapis.com/fcm/send/abc',
   'https://fcm.googleapis.com:8443/fcm/send/abc',
   'https://fcm.googleapis.com./fcm/send/abc',
@@ -151,6 +154,7 @@ eq(Object.keys(sent).sort().join(','), 'gone,ok,status', 'sendWebPush возвр
 eq(fetchCalls.length, 1, 'sendWebPush делает один fetch');
 eq(fetchCalls[0].url, sub.endpoint, 'sendWebPush URL endpoint');
 eq(fetchCalls[0].opts.method, 'POST', 'sendWebPush метод POST');
+eq(fetchCalls[0].opts.redirect, 'error', 'sendWebPush не следует редиректам');
 eq(fetchCalls[0].opts.body, undefined, 'sendWebPush без тела запроса (tickle)');
 ok(
   /^vapid t=[A-Za-z0-9_.-]+, k=/.test(fetchCalls[0].opts.headers.Authorization),
@@ -231,6 +235,23 @@ eq(await store.getDevicePush(deviceId), null, 'removeDevicePush удаляет �
 eq((await store.listDeviceIds()).includes(deviceId), false, 'removeDevicePush удаляет из индекса');
 
 /* 5. Endpoint /api/webpush */
+// Строгий формат id напоминания (общий normalizer).
+{
+  const nowId = Date.now();
+  const normalized = remindersStore.normalizeReminderList(
+    [
+      { id: 'ok.id_1:a-b', at: nowId + 60 * 1000 },
+      { id: '<script>alert(1)</script>', at: nowId + 61 * 1000 },
+      { id: 'bad id', at: nowId + 62 * 1000 },
+      { id: 'a'.repeat(65), at: nowId + 63 * 1000 },
+      { at: nowId + 64 * 1000 },
+    ],
+    nowId,
+  );
+  eq(normalized.length, 2, 'reminders-store: невалидные id отброшены');
+  eq(normalized[0].id, 'ok.id_1:a-b', 'reminders-store: валидный id сохранён');
+  ok(/^r-\d+$/.test(normalized[1].id), 'reminders-store: пустой id заменён безопасным r-<at>');
+}
 kv._reset();
 await rejectsCode(() => endpoint({}), 'UNAUTHORIZED', 'endpoint: нет deviceToken');
 await rejectsCode(
@@ -305,6 +326,43 @@ await store.upsertDevicePush(deviceToken, sub, [{ id: 'gone-1', at: Date.now() -
 const cron2 = await runWebPushReminders();
 ok(cron2.removed >= 1, 'runReminders: 410 удаляет подписку устройства');
 eq(await store.getDevicePush(deviceId), null, 'runReminders: запись удалена после gone');
+
+/* 6b. runWebPushReminders: курсор ротирует устройства при maxPerTick < числа устройств */
+{
+  kv._reset();
+  fetchCalls = [];
+  fetchStatus = 503;
+  installMockFetch();
+  const now = Date.now();
+  const tokens = Array.from({ length: 3 }, (_, i) =>
+    Buffer.alloc(32, 70 + i).toString('base64url'),
+  );
+  for (let i = 0; i < 3; i++) {
+    await store.upsertDevicePush(
+      tokens[i],
+      {
+        endpoint: 'https://fcm.googleapis.com/fcm/send/rot-' + i,
+        keys: sub.keys,
+      },
+      [{ id: 'rot-' + i, at: now + 60 * 1000 }],
+    );
+  }
+  const urls = [];
+  for (let tick = 0; tick < 3; tick++) {
+    fetchCalls = [];
+    const res = await runWebPushReminders({
+      nowMs: now + 120 * 1000,
+      maxPerTick: 1,
+      config,
+    });
+    eq(res.checked, 1, `runReminders: тик ${tick + 1} проверил 1 устройство`);
+    eq(fetchCalls.length, 1, `runReminders: тик ${tick + 1} сделал 1 запрос`);
+    urls.push(fetchCalls[0].url);
+  }
+  eq(new Set(urls).size, 3, 'runReminders: курсор обошёл все 3 устройства без голодания');
+  const cursor = kv._dump()['cardminder:webpush_cursor'];
+  eq(cursor && cursor.offset, 0, 'runReminders: курсор вернулся к началу после полного круга');
+}
 
 /* 7. Клиентские хелперы reminders.js */
 const rawBytes = new Uint8Array([0, 1, 2, 127, 128, 250, 255]);
@@ -482,6 +540,23 @@ function createWorkerKv() {
   };
 }
 
+function createMockCaches() {
+  const map = new Map();
+  return {
+    _map: map,
+    default: {
+      async match(key) {
+        const body = map.get(String(key));
+        if (body === undefined) return undefined;
+        return new Response(body, { headers: { 'Content-Type': 'application/json' } });
+      },
+      async put(key, response) {
+        map.set(String(key), await response.text());
+      },
+    },
+  };
+}
+
 const workerKv = createWorkerKv();
 const workerEnv = {
   VAPID_PUBLIC_KEY: vapidPublicKey,
@@ -582,6 +657,38 @@ ok(workerVerified, 'worker: подпись VAPID JWT проверяется пу
 }
 
 /* 10.3 subscribe / replace-all / Zero-Knowledge / test / unsubscribe */
+// Allowlist Worker сужен до push-хостов FCM/APNs/Mozilla/Windows.
+ok(
+  workerHelpers.normalizePushSubscription({
+    endpoint: 'https://fcm.googleapis.com/fcm/send/ok',
+    keys: { p256dh: 'p', auth: 'a' },
+  }),
+  'worker: fcm.googleapis.com разрешён',
+);
+ok(
+  !workerHelpers.normalizePushSubscription({
+    endpoint: 'https://www.googleapis.com/oauth2/v1/certs',
+    keys: { p256dh: 'p', auth: 'a' },
+  }),
+  'worker: произвольный googleapis.com отклонён',
+);
+// Строгий формат id напоминания.
+{
+  const nowId = Date.now();
+  const normalized = workerHelpers.normalizeReminderList(
+    [
+      { id: 'ok.id_1:a-b', at: nowId + 60 * 1000 },
+      { id: '<script>alert(1)</script>', at: nowId + 61 * 1000 },
+      { id: 'bad id', at: nowId + 62 * 1000 },
+      { id: 'a'.repeat(65), at: nowId + 63 * 1000 },
+      { at: nowId + 64 * 1000 },
+    ],
+    nowId,
+  );
+  eq(normalized.length, 2, 'worker: невалидные id отброшены');
+  eq(normalized[0].id, 'ok.id_1:a-b', 'worker: валидный id сохранён');
+  ok(/^r-\d+$/.test(normalized[1].id), 'worker: пустой id заменён безопасным r-<at>');
+}
 const workerToken = Buffer.alloc(32, 11).toString('base64url');
 const workerDeviceId = await workerHelpers.deviceIdFromToken(workerToken);
 ok(/^[a-f0-9]{64}$/.test(workerDeviceId), 'worker: deviceId = SHA-256(token)');
@@ -677,6 +784,44 @@ const workerReminders = [
   workerKv._setRaw(key, original);
 }
 
+/* 10.3a INDEX_FULL: новое устройство сверх лимита отклоняется без записи KV */
+{
+  const fullKv = createWorkerKv();
+  const fullEnv = { ...workerEnv, WEBPUSH_KV: fullKv };
+  const fullIndex = Array.from({ length: 10000 }, (_, i) =>
+    (i + 1).toString(16).padStart(64, '0'),
+  );
+  fullKv._setRaw('webpush_index', fullIndex);
+  const newToken = Buffer.alloc(32, 33).toString('base64url');
+  const newId = await workerHelpers.deviceIdFromToken(newToken);
+  const res = await workerPost(
+    { deviceToken: newToken, subscription: workerSub, reminders: [] },
+    fullEnv,
+  );
+  eq(res.status, 429, 'worker: индекс заполнен → 429');
+  const body = await workerJson(res);
+  eq(body.parameters.code, 'INDEX_FULL', 'worker: код INDEX_FULL');
+  eq(body.error_code, 429, 'worker: error_code 429');
+  const fullDump = fullKv._dump();
+  ok(!fullDump['webpush:' + newId], 'worker: INDEX_FULL не пишет новый ключ webpush:<id>');
+  eq(JSON.parse(fullDump.webpush_index).length, 10000, 'worker: индекс не вырос');
+
+  const existingToken = Buffer.alloc(32, 34).toString('base64url');
+  const existingId = await workerHelpers.deviceIdFromToken(existingToken);
+  fullKv._setRaw('webpush:' + existingId, {
+    deviceId: existingId,
+    tokenHash: existingId,
+    subscription: { endpoint: workerSub.endpoint, keys: workerSub.keys },
+    updated_at: new Date().toISOString(),
+    reminders: [],
+  });
+  const existingRes = await workerPost(
+    { deviceToken: existingToken, subscription: workerSub, reminders: [] },
+    fullEnv,
+  );
+  eq(existingRes.status, 200, 'worker: существующее устройство обновляется при полном индексе');
+}
+
 /* 10.4 test: true: реальный VAPID-запрос к push-endpoint */
 {
   const originalFetch = globalThis.fetch;
@@ -695,6 +840,7 @@ const workerReminders = [
     eq(pushCalls.length, 1, 'worker: test push делает один fetch');
     eq(pushCalls[0].url, workerSub.endpoint, 'worker: test push URL endpoint');
     eq(pushCalls[0].opts.method, 'POST', 'worker: test push POST');
+    eq(pushCalls[0].opts.redirect, 'error', 'worker: test push не следует редиректам');
     eq(pushCalls[0].opts.body, undefined, 'worker: test push без тела (tickle)');
     eq(pushCalls[0].opts.headers.TTL, '86400', 'worker: test push TTL 86400');
     eq(pushCalls[0].opts.headers.Urgency, 'normal', 'worker: test push Urgency normal');
@@ -721,6 +867,96 @@ const workerReminders = [
     eq((await workerJson(failRes)).parameters.code, 'WEBPUSH_SEND_FAILED', 'worker: код WEBPUSH_SEND_FAILED');
   } finally {
     globalThis.fetch = originalFetch;
+  }
+}
+
+/* 10.4a rate-limit test push: 5 за 10 минут с одного IP через Cache API */
+{
+  const originalFetch = globalThis.fetch;
+  const hadCaches = Object.prototype.hasOwnProperty.call(globalThis, 'caches');
+  const originalCaches = hadCaches ? globalThis.caches : undefined;
+  globalThis.fetch = async () => new Response(null, { status: 201 });
+  globalThis.caches = createMockCaches();
+  try {
+    const rlKv = createWorkerKv();
+    const rlEnv = { ...workerEnv, WEBPUSH_KV: rlKv };
+    const ip = '203.0.113.10';
+    for (let i = 0; i < 5; i++) {
+      const res = await workerPost(
+        { deviceToken: workerToken, subscription: workerSub, test: true },
+        rlEnv,
+        { 'CF-Connecting-IP': ip },
+      );
+      eq(res.status, 200, `worker: test push #${i + 1} разрешён`);
+    }
+    const blocked = await workerPost(
+      { deviceToken: workerToken, subscription: workerSub, test: true },
+      rlEnv,
+      { 'CF-Connecting-IP': ip },
+    );
+    eq(blocked.status, 429, 'worker: 6-й test push с IP → 429');
+    const blockedBody = await workerJson(blocked);
+    eq(blockedBody.parameters.code, 'RATE_LIMITED', 'worker: код RATE_LIMITED (test)');
+    eq(blockedBody.error_code, 429, 'worker: error_code 429 (test)');
+    ok(blockedBody.parameters.retry_after > 0, 'worker: retry_after передан');
+    const otherIp = await workerPost(
+      { deviceToken: workerToken, subscription: workerSub, test: true },
+      rlEnv,
+      { 'CF-Connecting-IP': '203.0.113.11' },
+    );
+    eq(otherIp.status, 200, 'worker: test push с другого IP разрешён');
+    const noIp = await workerPost(
+      { deviceToken: workerToken, subscription: workerSub, test: true },
+      rlEnv,
+    );
+    eq(noIp.status, 200, 'worker: test push без CF-Connecting-IP пропускает rate-limit');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (hadCaches) globalThis.caches = originalCaches;
+    else delete globalThis.caches;
+  }
+}
+
+/* 10.4b rate-limit новых подписок: 20 в час с одного IP */
+{
+  const hadCaches = Object.prototype.hasOwnProperty.call(globalThis, 'caches');
+  const originalCaches = hadCaches ? globalThis.caches : undefined;
+  globalThis.caches = createMockCaches();
+  try {
+    const rlKv = createWorkerKv();
+    const rlEnv = { ...workerEnv, WEBPUSH_KV: rlKv };
+    const ip = '203.0.113.20';
+    const tokens = [];
+    for (let i = 0; i < 20; i++) {
+      const token = Buffer.alloc(32, 50 + i).toString('base64url');
+      tokens.push(token);
+      const res = await workerPost(
+        { deviceToken: token, subscription: workerSub, reminders: [] },
+        rlEnv,
+        { 'CF-Connecting-IP': ip },
+      );
+      eq(res.status, 200, `worker: новая подписка #${i + 1} разрешена`);
+    }
+    const blockedToken = Buffer.alloc(32, 99).toString('base64url');
+    const blockedId = await workerHelpers.deviceIdFromToken(blockedToken);
+    const blocked = await workerPost(
+      { deviceToken: blockedToken, subscription: workerSub, reminders: [] },
+      rlEnv,
+      { 'CF-Connecting-IP': ip },
+    );
+    eq(blocked.status, 429, 'worker: 21-я новая подписка с IP → 429');
+    const blockedBody = await workerJson(blocked);
+    eq(blockedBody.parameters.code, 'RATE_LIMITED', 'worker: код RATE_LIMITED (subscribe)');
+    ok(!rlKv._dump()['webpush:' + blockedId], 'worker: rate-limit не пишет отклонённую подписку');
+    const update = await workerPost(
+      { deviceToken: tokens[0], subscription: workerSub, reminders: [] },
+      rlEnv,
+      { 'CF-Connecting-IP': ip },
+    );
+    eq(update.status, 200, 'worker: обновление существующей подписки не лимитируется');
+  } finally {
+    if (hadCaches) globalThis.caches = originalCaches;
+    else delete globalThis.caches;
   }
 }
 
@@ -810,6 +1046,71 @@ const workerReminders = [
     ok(indexAfter.includes(ids.temp), 'worker cron: temp остался в индексе');
     ok(indexAfter.includes(ids.idle), 'worker cron: idle остался в индексе');
     ok(!indexAfter.includes(staleId), 'worker cron: stale удалён из индекса');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+/* 10.7 scheduled: курсор webpush_cursor ротирует >MAX_WEBPUSH_PER_TICK без голодания */
+{
+  const cursorKv = createWorkerKv();
+  const cursorEnv = { ...workerEnv, WEBPUSH_KV: cursorKv };
+  const now = Date.now();
+  const scheduledAt = now + 120 * 1000;
+  const dueAt = now + 60 * 1000;
+  const futureAt = now + 3600 * 1000;
+  const entries = [];
+  for (let i = 0; i < 205; i++) {
+    const token = Buffer.alloc(32, i).toString('base64url');
+    const id = await workerHelpers.deviceIdFromToken(token);
+    entries.push({ id, index: i });
+  }
+  entries.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const last = entries[entries.length - 1];
+  entries.forEach((entry, idx) => {
+    const isLast = entry === last;
+    cursorKv._setRaw(
+      'webpush:' + entry.id,
+      JSON.stringify({
+        deviceId: entry.id,
+        tokenHash: entry.id,
+        subscription: {
+          endpoint: 'https://fcm.googleapis.com/fcm/send/cursor-' + (isLast ? 'last' : idx),
+          keys: { p256dh: 'p', auth: 'a' },
+        },
+        updated_at: new Date().toISOString(),
+        reminders: [
+          {
+            id: isLast ? 'cursor-last' : 'cursor-' + idx,
+            at: isLast ? dueAt : futureAt,
+            text: 'Круглик: приближается плановая дата платежа',
+          },
+        ],
+      }),
+    );
+  });
+  cursorKv._setRaw('webpush_index', entries.map((entry) => entry.id));
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response(null, { status: 201 });
+  };
+  try {
+    const first = await worker.scheduled({ scheduledTime: scheduledAt }, cursorEnv, {});
+    eq(first.checked, 200, 'worker cursor: 1-й тик проверил 200 устройств');
+    eq(first.sent, 0, 'worker cursor: 1-й тик не затронул последнее устройство');
+    eq(first.skipped, 5, 'worker cursor: 1-й тик пропустил 5 устройств');
+    eq(calls.length, 0, 'worker cursor: 1-й тик без push-запросов');
+    const cursor1 = JSON.parse(cursorKv._dump().webpush_cursor);
+    eq(cursor1.offset, 200, 'worker cursor: курсор сдвинулся на 200');
+    const second = await worker.scheduled({ scheduledTime: scheduledAt }, cursorEnv, {});
+    eq(second.checked, 200, 'worker cursor: 2-й тик проверил 200 устройств');
+    eq(second.sent, 1, 'worker cursor: 2-й тик дошёл до последнего устройства');
+    eq(calls.length, 1, 'worker cursor: отправлен 1 push');
+    ok(calls[0].endsWith('/cursor-last'), 'worker cursor: отправлено последнему устройству');
+    const cursor2 = JSON.parse(cursorKv._dump().webpush_cursor);
+    eq(cursor2.offset, 195, 'worker cursor: курсор продолжил ротацию');
   } finally {
     globalThis.fetch = originalFetch;
   }

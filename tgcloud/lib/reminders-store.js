@@ -10,6 +10,7 @@ export const REMINDER_INDEX_KEY = 'cardminder:reminders_index';
 export const NEUTRAL_REMINDER_TEXT = 'Круглик: приближается плановая дата платежа';
 export const MAX_REMINDERS_PER_USER = 100;
 export const REMINDER_HORIZON_MS = 400 * 24 * 60 * 60 * 1000;
+export const REMINDER_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 
 export function reminderKey(userId) {
   return REMINDER_PREFIX + String(Number(userId));
@@ -28,7 +29,13 @@ export function normalizeReminderList(input, nowMs = Date.now()) {
     if (at < now - 60 * 1000) continue;
     if (at > now + REMINDER_HORIZON_MS) continue;
     const rawId = item.id != null ? String(item.id) : '';
-    const id = (rawId || `r-${Math.round(at)}`).slice(0, 64);
+    let id;
+    if (rawId) {
+      if (!REMINDER_ID_RE.test(rawId)) continue;
+      id = rawId;
+    } else {
+      id = `r-${Math.round(at)}`;
+    }
     if (seen.has(id)) continue;
     seen.add(id);
     out.push({ id, at: Math.round(at), text: NEUTRAL_REMINDER_TEXT });

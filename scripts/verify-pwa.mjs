@@ -77,6 +77,7 @@ const PUBLIC_FILES = [
   'webapp/icons/icon-512.png',
   'webapp/icons/icon-maskable-512.png',
   'scripts/build-pwa.mjs',
+  'scripts/deploy-tgcloud.mjs',
   'scripts/build-app.mjs',
   'scripts/build-offline-bundle.mjs',
   'scripts/build-apk.sh',

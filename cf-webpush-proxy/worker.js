@@ -7,18 +7,25 @@ const ALLOWED_ORIGIN = 'https://proshletsov.github.io';
 const MAX_BODY_BYTES = 64 * 1024;
 const KV_PREFIX = 'webpush:';
 const KV_INDEX_KEY = 'webpush_index';
+const KV_CURSOR_KEY = 'webpush_cursor';
 const MAX_DEVICES_IN_INDEX = 10000;
 const MAX_REMINDERS = 100;
 const MAX_WEBPUSH_PER_TICK = 200;
 const REMINDER_HORIZON_MS = 400 * 24 * 60 * 60 * 1000;
 const DEVICE_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+const REMINDER_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 const NEUTRAL_REMINDER_TEXT = 'Круглик: приближается плановая дата платежа';
 const ALLOWED_PUSH_HOST_SUFFIXES = [
-  'googleapis.com',
+  'fcm.googleapis.com',
+  'android.googleapis.com',
   'push.services.mozilla.com',
   'push.apple.com',
   'notify.windows.com',
 ];
+const RATE_LIMITS = {
+  test: { limit: 5, windowSec: 10 * 60 },
+  subscribe: { limit: 20, windowSec: 60 * 60 },
+};
 const VAPID_JWT_TTL_SECONDS = 12 * 60 * 60;
 const WEBPUSH_TTL_SECONDS = 86400;
 const WEBPUSH_URGENCY = 'normal';
@@ -34,9 +41,10 @@ const CORS_HEADERS = {
 };
 
 class EndpointError extends Error {
-  constructor(description, parameters = {}) {
+  constructor(description, parameters = {}, status = 400) {
     super(description);
     this.parameters = parameters;
+    this.status = status;
   }
 }
 
@@ -49,9 +57,10 @@ function jsonResponse(status, payload) {
 
 function endpointFailure(err) {
   if (err instanceof EndpointError) {
-    return jsonResponse(400, {
+    const status = Number.isInteger(err.status) && err.status >= 400 ? err.status : 400;
+    return jsonResponse(status, {
       ok: false,
-      error_code: 400,
+      error_code: status,
       error_type: 'ENDPOINT_ERROR',
       description: err.message,
       parameters: err.parameters || {},
@@ -102,6 +111,91 @@ function timingSafeEqualHex(a, b) {
 async function sha256Hex(text) {
   const digest = await crypto.subtle.digest('SHA-256', utf8Encode(text));
   return bytesToHex(new Uint8Array(digest));
+}
+
+function normalizeCursor(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const raw = value.offset != null ? value.offset : value.cursor;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+}
+
+// Лёгкий rate-limit через Cloudflare Cache API (без записи в KV).
+// При недоступном Cache API (unit-тесты/локальный запуск) проверка пропускается.
+async function checkRateLimit(request, bucket) {
+  const cfg = RATE_LIMITS[bucket];
+  const cache =
+    typeof caches !== 'undefined' && caches && caches.default ? caches.default : null;
+  if (!cfg || !cache) return { ok: true, skipped: true };
+  const ip = String(
+    (request && request.headers && request.headers.get('CF-Connecting-IP')) || '',
+  ).trim();
+  if (!ip) return { ok: true, skipped: true };
+  const now = Date.now();
+  let origin = 'https://kruglik-push.simpsonne1.workers.dev';
+  try {
+    if (request && request.url) origin = new URL(request.url).origin;
+  } catch (err) {
+    /* fallback на публичный origin Worker */
+  }
+  const keyUrl =
+    origin + '/__ratelimit/' + bucket + '/' + (await sha256Hex(ip));
+  let count = 0;
+  let resetAt = 0;
+  try {
+    const cached = await cache.match(keyUrl);
+    if (cached) {
+      try {
+        const entry = await cached.json();
+        if (entry && typeof entry === 'object') {
+          count = Number(entry.count) || 0;
+          resetAt = Number(entry.resetAt) || 0;
+        }
+      } catch (err) {
+        count = 0;
+        resetAt = 0;
+      }
+    }
+  } catch (err) {
+    count = 0;
+    resetAt = 0;
+  }
+  if (!resetAt || resetAt <= now) {
+    count = 0;
+    resetAt = now + cfg.windowSec * 1000;
+  }
+  if (count >= cfg.limit) {
+    return {
+      ok: false,
+      retryAfterSec: Math.max(1, Math.ceil((resetAt - now) / 1000)),
+    };
+  }
+  count++;
+  try {
+    await cache.put(
+      keyUrl,
+      new Response(JSON.stringify({ count, resetAt }), {
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'max-age=' + cfg.windowSec,
+        },
+      }),
+    );
+  } catch (err) {
+    /* fail-open: если Cache API недоступен, запрос не блокируем */
+  }
+  return { ok: true };
+}
+
+function throwRateLimited(message, result) {
+  throw new EndpointError(
+    message,
+    { code: 'RATE_LIMITED', retry_after: result && result.retryAfterSec ? result.retryAfterSec : 60 },
+    429,
+  );
 }
 
 function parseHttpsEndpoint(endpoint) {
@@ -238,6 +332,7 @@ export async function sendWebPush(subscription, config, options = {}) {
   try {
     const response = await fetch(normalized.endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: 'vapid t=' + jwt + ', k=' + cfg.publicKey,
         TTL: String(WEBPUSH_TTL_SECONDS),
@@ -272,7 +367,13 @@ export function normalizeReminderList(input, nowMs = Date.now()) {
     if (at < now - 60 * 1000) continue;
     if (at > now + REMINDER_HORIZON_MS) continue;
     const rawId = item.id != null ? String(item.id) : '';
-    const id = (rawId || `r-${Math.round(at)}`).slice(0, 64);
+    let id;
+    if (rawId) {
+      if (!REMINDER_ID_RE.test(rawId)) continue;
+      id = rawId;
+    } else {
+      id = `r-${Math.round(at)}`;
+    }
     if (seen.has(id)) continue;
     seen.add(id);
     out.push({ id, at: Math.round(at), text: NEUTRAL_REMINDER_TEXT });
@@ -413,7 +514,7 @@ function parseWebPushInput(bytes) {
   return payload;
 }
 
-async function handleWebPush(payload, env, pushConfig) {
+async function handleWebPush(payload, env, pushConfig, request) {
   const kv = env.WEBPUSH_KV;
   const deviceToken = String(payload.deviceToken == null ? '' : payload.deviceToken).trim();
   if (!deviceToken) throw new EndpointError('Нужен токен устройства', { code: 'UNAUTHORIZED' });
@@ -433,7 +534,16 @@ async function handleWebPush(payload, env, pushConfig) {
   if (!subscription) {
     throw new EndpointError('Некорректная push-подписка', { code: 'BAD_SUBSCRIPTION' });
   }
+  const isNewDevice = !existing;
+  if (isNewDevice) {
+    const index = await readIndex(kv);
+    if (index.length >= MAX_DEVICES_IN_INDEX) {
+      throw new EndpointError('Достигнут лимит устройств', { code: 'INDEX_FULL' }, 429);
+    }
+  }
   if (payload.test === true) {
+    const limited = await checkRateLimit(request, 'test');
+    if (!limited.ok) throwRateLimited('Слишком много тестовых Web Push запросов', limited);
     const sent = await sendWebPush(subscription, pushConfig);
     if (!sent.ok) {
       throw new EndpointError('Не удалось отправить тестовый Web Push', {
@@ -446,6 +556,10 @@ async function handleWebPush(payload, env, pushConfig) {
     throw new EndpointError('Поле reminders должно быть массивом', { code: 'BAD_REMINDERS' });
   }
   const reminders = normalizeReminderList(payload.reminders, Date.now());
+  if (isNewDevice) {
+    const limited = await checkRateLimit(request, 'subscribe');
+    if (!limited.ok) throwRateLimited('Слишком много новых подписок', limited);
+  }
   const record = await upsertDevicePush(kv, {
     deviceId,
     tokenHash: deviceId,
@@ -473,7 +587,7 @@ async function handleFetch(request, env) {
   if (body === null) return jsonResponse(413, { ok: false, error: 'payload_too_large' });
   try {
     const payload = parseWebPushInput(body);
-    const result = await handleWebPush(payload, env, pushConfig);
+    const result = await handleWebPush(payload, env, pushConfig, request);
     return jsonResponse(200, { ok: true, result });
   } catch (err) {
     return endpointFailure(err);
@@ -504,14 +618,25 @@ export async function scheduled(event, env, ctx) {
     summary.errors++;
     return summary;
   }
+  let cursor = 0;
+  try {
+    cursor = normalizeCursor(await readKvJson(kv, KV_CURSOR_KEY));
+  } catch (err) {
+    summary.errors++;
+  }
+  const total = ids.length;
+  const start = total ? ((cursor % total) + total) % total : 0;
+  const ordered = total ? ids.slice(start).concat(ids.slice(0, start)) : [];
   const keptIndex = [];
-  for (const deviceId of ids) {
+  let processed = 0;
+  for (const deviceId of ordered) {
     if (summary.checked >= MAX_WEBPUSH_PER_TICK) {
       summary.skipped++;
       keptIndex.push(deviceId);
       continue;
     }
     summary.checked++;
+    processed++;
     let record = null;
     try {
       record = await getDevicePush(kv, deviceId);
@@ -580,6 +705,12 @@ export async function scheduled(event, env, ctx) {
   }
   try {
     await writeIndex(kv, keptIndex);
+  } catch (err) {
+    summary.errors++;
+  }
+  try {
+    const nextOffset = total ? (start + processed) % total : 0;
+    await writeKvJson(kv, KV_CURSOR_KEY, { offset: nextOffset });
   } catch (err) {
     summary.errors++;
   }

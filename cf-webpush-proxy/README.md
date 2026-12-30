@@ -5,8 +5,9 @@ Worker полностью заменяет tgcloud-endpoint для standalone-PW
 - `POST` только с `Origin: https://proshletsov.github.io` (остальным — `403`), `OPTIONS` → `204`.
 - Лимит тела запроса — 64 КБ.
 - Zero-Knowledge: в KV лежат только `webpush:<sha256(deviceToken)>` (подписка + нейтральные `{ id, at, text }`) и индекс `webpush_index`; имена карт/банков/суммы не передаются и не хранятся.
-- Валидация: `deviceToken` (32 байта base64url), allowlist push-хостов (`googleapis.com`, `push.services.mozilla.com`, `push.apple.com`, `notify.windows.com`), до 100 напоминаний на устройство, `replace-all` при повторной подписке, `test: true`, `unsubscribe: true`.
-- Cron: отправляет наступившие напоминания, удаляет отправленные/пустые записи, чистит `404`/`410` и битые записи из индекса; временные ошибки оставляют due-напоминание до следующего тика.
+- Валидация: `deviceToken` (32 байта base64url), allowlist push-хостов (`fcm.googleapis.com`, `android.googleapis.com`, `push.services.mozilla.com`, `push.apple.com`, `notify.windows.com`), до 100 напоминаний на устройство (`id` — `[A-Za-z0-9._:-]{1,64}`), `replace-all` при повторной подписке, `test: true`, `unsubscribe: true`; `fetch` с `redirect: 'error'`.
+- Защита от флуда/переполнения: `caches.default` rate-limit по `CF-Connecting-IP` (5 тестовых push за 10 минут, 20 новых подписок в час), при заполненном индексе (10 000 устройств) новая подписка получает `429 INDEX_FULL` без записи в KV.
+- Cron: курсор `webpush_cursor` ротирует очередь по кругу (до 200 устройств за тик), отправляет наступившие напоминания, удаляет отправленные/пустые записи, чистит `404`/`410` и битые записи из индекса; временные ошибки оставляют due-напоминание до следующего тика.
 
 ## Секреты и привязки Worker
 

@@ -193,10 +193,11 @@ Standalone PWA отправляет события в `POST <WEBPUSH_ENDPOINT_UR
 
 - в `WEBPUSH_KV` хранятся ключ `webpush:<sha256(deviceToken)>` (SHA-256-хэш токена, push-подписка, `updated_at`, список напоминаний с нейтральным текстом) и индекс `webpush_index`; имена карт/банков, суммы и остатки не принимаются и не сохраняются;
 - `deviceToken` — случайные 32 байта base64url, проверяется по хэшу без раскрытия исходного токена; `tokenHash` сверяется constant-time;
-- allowlist push-хостов: `googleapis.com`, `push.services.mozilla.com`, `push.apple.com`, `notify.windows.com`; только HTTPS без userinfo и нестандартных портов;
-- лимит тела запроса 64 КБ, до 100 напоминаний на устройство, `Content-Type` ответа — JSON;
+- allowlist push-хостов: `fcm.googleapis.com`, `android.googleapis.com`, `push.services.mozilla.com`, `push.apple.com`, `notify.windows.com`; только HTTPS без userinfo и нестандартных портов; `fetch` не следует редиректам (`redirect: 'error'`);
+- лимит тела запроса 64 КБ, до 100 напоминаний на устройство (id только `[A-Za-z0-9._:-]{1,64}`), `Content-Type` ответа — JSON;
+- защита от флуда: не более 5 тестовых push за 10 минут и 20 новых подписок в час с одного IP (`caches.default`), при заполненном `webpush_index` (10 000 устройств) новые подписки получают `429 INDEX_FULL`;
 - VAPID ES256 через `crypto.subtle`: пустой POST-тикль с `Authorization: vapid t=<JWT>, k=<VAPID_PUBLIC_KEY>`, `TTL: 86400`, `Urgency: normal`;
-- Cron Trigger `*/15 * * * *` вызывает `scheduled(event, env, ctx)`: отправляет наступившие напоминания, оставляет будущие, удаляет отправленные без остатка и подписки с ответом `404`/`410`, временные ошибки оставляют запись до следующего тика.
+- Cron Trigger `*/15 * * * *` вызывает `scheduled(event, env, ctx)`: курсор `webpush_cursor` ротирует очередь (до 200 устройств за тик, без голодания при >200), отправляет наступившие напоминания, оставляет будущие, удаляет отправленные без остатка и подписки с ответом `404`/`410`, временные ошибки оставляют запись до следующего тика.
 
 Секреты Worker задаются только в Cloudflare (**Settings → Variables and Secrets** или `wrangler secret put`):
 

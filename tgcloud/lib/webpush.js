@@ -10,7 +10,8 @@ export const VAPID_JWT_TTL_SECONDS = 12 * 60 * 60;
 export const WEBPUSH_TTL_SECONDS = 86400;
 export const WEBPUSH_URGENCY = 'normal';
 export const ALLOWED_PUSH_HOST_SUFFIXES = [
-  'googleapis.com',
+  'fcm.googleapis.com',
+  'android.googleapis.com',
   'push.services.mozilla.com',
   'push.apple.com',
   'notify.windows.com',
@@ -393,6 +394,7 @@ export async function sendWebPush(subscription, config, options = {}) {
   try {
     const response = await fetch(normalized.endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: 'vapid t=' + jwt + ', k=' + cfg.publicKey,
         TTL: String(WEBPUSH_TTL_SECONDS),

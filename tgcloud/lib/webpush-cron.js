@@ -1,6 +1,7 @@
 // Обработка очереди Web Push из cron tasks/runReminders.
 // Хранилище и отправка — в webpush-store.js/webpush.js; здесь только тик рассылки.
 
+import { kv } from 'sdk';
 import {
   listDeviceIds,
   getDevicePush,
@@ -11,6 +12,38 @@ import { sendWebPush } from './webpush.js';
 import { VAPID_PUBLIC_KEY, VAPID_PRIVATE_JWK, VAPID_SUBJECT } from './config.js';
 
 export const MAX_WEBPUSH_PER_TICK = 200;
+export const WEBPUSH_CURSOR_KEY = 'cardminder:webpush_cursor';
+
+function normalizeCursor(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const raw = value.offset != null ? value.offset : value.cursor;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+}
+
+async function readCursor() {
+  try {
+    return normalizeCursor(await kv.get(WEBPUSH_CURSOR_KEY, { consistent: true }));
+  } catch (err) {
+    try {
+      return normalizeCursor(await kv.get(WEBPUSH_CURSOR_KEY));
+    } catch (err2) {
+      return 0;
+    }
+  }
+}
+
+async function writeCursor(offset) {
+  try {
+    await kv.set(WEBPUSH_CURSOR_KEY, { offset });
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
 
 export async function runWebPushReminders(options = {}) {
   const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
@@ -38,7 +71,11 @@ export async function runWebPushReminders(options = {}) {
       error: err?.message || String(err),
     });
   }
-  for (const deviceId of deviceIds) {
+  const cursor = await readCursor();
+  const total = deviceIds.length;
+  const start = total ? ((cursor % total) + total) % total : 0;
+  const ordered = total ? deviceIds.slice(start).concat(deviceIds.slice(0, start)) : [];
+  for (const deviceId of ordered) {
     if (webpushChecked >= maxPerTick) {
       webpushSkipped++;
       continue;
@@ -109,6 +146,8 @@ export async function runWebPushReminders(options = {}) {
       });
     }
   }
+  const nextOffset = total ? (start + webpushChecked) % total : 0;
+  if (!(await writeCursor(nextOffset))) webpushErrors++;
   return {
     checked: webpushChecked,
     sent: webpushSent,
