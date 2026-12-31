@@ -42,12 +42,16 @@ import {
   fmtMoney,
   normalizeCurrency,
   parseDecimal,
+  formatNumberInput,
+  formatCardName,
   mskDateString,
   formatDateRu,
   formatDateTimeMsk,
   addDaysClient,
   h,
 } from './format.js';
+
+import { resolveSavingsBalance } from '../../tgcloud/lib/savings.js';
 
 import {
   nbspText,
@@ -2290,7 +2294,7 @@ import {
             '"' +
             (currentCardId === value ? ' selected' : '') +
             '>' +
-            esc(c.name || 'Карта') +
+            esc(formatCardName(c.name || 'Карта')) +
             '</option>'
           );
         })
@@ -2704,12 +2708,12 @@ import {
   function txSourceLabel(tx) {
     if (tx.type === 'expense' && tx.card_id != null) {
       const card = getCard(tx.card_id);
-      return card ? card.name : 'Карта удалена';
+      return card ? formatCardName(card.name) : 'Карта удалена';
     }
     if (tx.type === 'income') {
       if (tx.card_id != null) {
         const card = getCard(tx.card_id);
-        return card ? card.name : 'Карта удалена';
+        return card ? formatCardName(card.name) : 'Карта удалена';
       }
       const acc = tx.account_id != null ? findAccount(tx.account_id) : null;
       return acc ? '→ ' + acc.name : 'Счёт удалён';
@@ -2719,8 +2723,8 @@ import {
       const fromAcc = tx.account_id != null ? findAccount(tx.account_id) : null;
       const toCard = tx.to_card_id != null ? getCard(tx.to_card_id) : null;
       const toAcc = tx.to_account_id != null ? findAccount(tx.to_account_id) : null;
-      const fromName = fromCard ? fromCard.name : fromAcc ? fromAcc.name : 'Счёт удалён';
-      const toName = toCard ? toCard.name : toAcc ? toAcc.name : 'Счёт удалён';
+      const fromName = fromCard ? formatCardName(fromCard.name) : fromAcc ? fromAcc.name : 'Счёт удалён';
+      const toName = toCard ? formatCardName(toCard.name) : toAcc ? toAcc.name : 'Счёт удалён';
       return fromName + ' → ' + toName;
     }
     const acc = tx.account_id != null ? findAccount(tx.account_id) : null;
@@ -2730,16 +2734,16 @@ import {
   function txBadgeLabel(tx) {
     if (tx.type === 'income' && tx.card_id != null) {
       const card = getCard(tx.card_id);
-      return 'Погашение: ' + (card ? card.name : 'карта удалена');
+      return 'Погашение: ' + (card ? formatCardName(card.name) : 'карта удалена');
     }
     if (tx.type === 'transfer') {
       if (tx.from_card_id != null) {
         const fromCard = getCard(tx.from_card_id);
         const toCard = tx.to_card_id != null ? getCard(tx.to_card_id) : null;
         const toAcc = tx.to_account_id != null ? findAccount(tx.to_account_id) : null;
-        const fromLabel = fromCard ? fromCard.name : 'карта удалена';
+        const fromLabel = fromCard ? formatCardName(fromCard.name) : 'карта удалена';
         if (toAcc) return fromLabel + ' → ' + toAcc.name;
-        if (toCard) return fromLabel + ' → ' + toCard.name;
+        if (toCard) return fromLabel + ' → ' + formatCardName(toCard.name);
         return fromLabel + ' → получатель удалён';
       }
       return txSourceLabel(tx);
@@ -2930,7 +2934,7 @@ import {
         '"' +
         active +
         '>' + icon('card') + ' ' +
-        esc(c.name) +
+        esc(formatCardName(c.name)) +
         (Number(c.debt) > 0 ? ' · долг ' + moneyText(Number(c.debt)) : '') +
         '</option>';
     });
@@ -3572,7 +3576,7 @@ import {
         '<div class="field-row"><div class="field"><label for="tx-type">Тип</label><select id="tx-type" name="type">' +
         typeOptions +
         '</select></div>' +
-        '<div class="field"><label for="tx-amount">Сумма, ₽</label><input id="tx-amount" name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0,00" value="' +
+        '<div class="field"><label for="tx-amount">Сумма, ₽</label><input id="tx-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' +
         esc(amountValue) +
         '" required></div></div>' +
         '<div class="field-row"><div class="field"><label for="tx-date">Дата</label><input id="tx-date" name="date" type="date" value="' +
@@ -3966,7 +3970,11 @@ import {
     if (data.primary_savings_account_id != null) {
       return (
         accounts.find(function (a) {
-          return a && Number(a.id) === Number(data.primary_savings_account_id);
+          return (
+            a &&
+            a.type === 'savings' &&
+            Number(a.id) === Number(data.primary_savings_account_id)
+          );
         }) || null
       );
     }
@@ -3975,47 +3983,11 @@ import {
 
   function savingsSourceInfo(d, overrideAmount) {
     const data = d || state.data || {};
-    const s = data.savings || {};
-    const primary = primarySavingsAccountFromData(data);
-    const manual =
-      s.savings_override !== null &&
-      s.savings_override !== undefined &&
-      s.savings_override !== ''
-        ? Number(s.savings_override)
-        : null;
-    const rawSource = s.balance_source || '';
-    const hasPrimary = Boolean(primary) || rawSource === 'primary_account';
-    const isManual = !hasPrimary && (rawSource === 'manual' || manual !== null);
-    const hasExplicit =
-      typeof s.has_explicit_balance === 'boolean'
-        ? s.has_explicit_balance
-        : hasPrimary || isManual;
-    const amount =
-      overrideAmount != null
-        ? Number(overrideAmount) || 0
-        : Number(s.balance != null ? s.balance : s.amount) || 0;
-    let label;
-    let shortLabel;
-    if (hasPrimary) {
-      shortLabel = 'основной НС';
-      label =
-        'Баланс НС: из основного НС' +
-        (primary && primary.name ? ' «' + primary.name + '»' : '');
-    } else if (isManual) {
-      shortLabel = 'ручная сумма';
-      label = 'Баланс НС: ручное значение';
-    } else {
-      shortLabel = 'не указан';
-      label = 'Баланс НС не указан — показан расчётный потенциал по сумме долга';
-    }
-    return {
-      primary: primary,
-      source: hasPrimary ? 'primary_account' : isManual ? 'manual' : 'fallback',
-      hasExplicit: hasExplicit,
-      shortLabel: shortLabel,
-      label: label,
-      amount: amount,
-    };
+    const opts =
+      overrideAmount !== undefined
+        ? { overrideProvided: true, overrideAmount: overrideAmount }
+        : {};
+    return resolveSavingsBalance(data, opts);
   }
 
   function carouselBreakdownHtml(profit) {
@@ -4095,6 +4067,8 @@ import {
     const carouselRate = Number(s.rate) || 0;
     const carouselTotalDebt = Number(carouselProfit.total_grace_debt) || 0;
     const carouselVisible = carouselRate > 0 && carouselTotalDebt > 0;
+    const carouselPeriodLabel =
+      carouselProfit.monthly_period_label || 'в среднем за мес.';
     return (
       '<div class="carousel-profit-card" id="carousel-profit-card"' +
       (carouselVisible ? '' : ' hidden') +
@@ -4117,6 +4091,8 @@ import {
       moneyHtml(carouselTotalDebt) +
       ' · До погашения: ' +
       nowrapHtml('≈' + fmtMoney(Math.round(Number(carouselProfit.until_due_profit) || 0))) +
+      ' · ' +
+      nowrapHtml(carouselPeriodLabel) +
       '</div>' +
       '<div class="carousel-profit-hint">Нажмите, чтобы изменить ставку</div>' +
       '</div>'
@@ -4154,6 +4130,7 @@ import {
     const profit = savingsModalProfit(rate) || {};
     const totalDebt = Number(profit.total_grace_debt) || 0;
     const monthly = Number(profit.monthly_profit) || 0;
+    const monthlyLabel = profit.monthly_period_label || 'в среднем за мес.';
     const untilDue = Math.round(Number(profit.until_due_profit) || 0);
     const zero = rate <= 0 || totalDebt <= 0;
     box.innerHTML =
@@ -4173,9 +4150,11 @@ import {
           percentHtml(rate) +
           ' годовых · база в грейсе ' +
           moneyHtml(totalDebt) +
+          ' · ' +
+          nowrapHtml(monthlyLabel) +
           '.</div>') +
       '<details class="savings-formula-details"><summary>Как считается</summary>' +
-      '<div class="savings-formula">В месяц = база в грейсе × (ставка НС / 100 / 12); до дат погашения = сумма по картам (долг карты в грейсе × (ставка НС / 100 / 365) × дни до дедлайна).</div>' +
+      '<div class="savings-formula">В месяц = база в грейсе × (ставка НС / 100 / 365) × (365 / 12) — в среднем за мес.; до дат погашения = сумма по картам (долг карты в грейсе × (ставка НС / 100 / 365) × дни до дедлайна).</div>' +
       '</details>';
   }
 
@@ -4491,7 +4470,7 @@ import {
       '<div class="modal-header"><div class="modal-title">' + icon('zap') + ' Быстрое редактирование</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="modal-info"><div><b>' +
-      esc(card.name) +
+      esc(formatCardName(card.name)) +
       '</b> · ' +
       esc(card.owner_label) +
       '</div><div>Сейчас: долг <b>' +
@@ -4580,7 +4559,7 @@ import {
       '<div class="modal-header"><div class="modal-title">+ Трата / увеличить долг</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="modal-info"><div><b>' +
-      esc(card.name) +
+      esc(formatCardName(card.name)) +
       '</b> · ' +
       esc(card.owner_label) +
       '</div><div>Текущий долг: <b>' +
@@ -4665,7 +4644,7 @@ import {
       '">' +
       (top ? '<div class="picker-card-badge">Топ-1</div>' : '') +
       '<div class="picker-card-top"><div class="picker-card-name">' +
-      esc(card.name) +
+      esc(formatCardName(card.name)) +
       ' · ' +
       esc(card.owner_label) +
       '</div><div class="picker-card-free">' +
@@ -4686,7 +4665,7 @@ import {
       .map(function (entry) {
         return (
           '<div class="picker-ineligible-row"><span class="picker-ineligible-name">' +
-          esc(entry.card.name) +
+          esc(formatCardName(entry.card.name)) +
           ' · ' +
           esc(entry.card.owner_label) +
           '</span><span class="picker-ineligible-reason">' +
@@ -4886,7 +4865,7 @@ import {
       '<div class="modal-header"><div class="modal-title">Погашение</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="modal-info"><div><b>' +
-      esc(card.name) +
+      esc(formatCardName(card.name)) +
       '</b> · ' +
       esc(card.owner_label) +
       '</div><div>Долг: <b>' +
@@ -5538,7 +5517,7 @@ import {
       (id || '') +
       '">' +
       '<div class="field"><label>Название</label><input name="name" type="text" maxlength="120" required placeholder="например Альфа-Банк *0000" value="' +
-      esc(card.name || '') +
+      esc(formatCardName(card.name || '')) +
       '"></div>' +
       '<div class="field-row">' +
       '<div class="field"><label>Владелец</label><select name="owner">' +
@@ -5994,7 +5973,7 @@ import {
   async function handleDeleteCard(id) {
     const card = getCard(id);
     if (!card) return;
-    if (!window.confirm('Удалить карту «' + card.name + '»? Это действие нельзя отменить.')) {
+    if (!window.confirm('Удалить карту «' + formatCardName(card.name) + '»? Это действие нельзя отменить.')) {
       return;
     }
     if (state.busy) return;
@@ -6045,9 +6024,7 @@ import {
       return;
     }
     const primary = primarySavingsAccountFromData(state.data);
-    const hasPrimary =
-      Boolean(primary) ||
-      (state.data && state.data.primary_savings_account_id != null);
+    const hasPrimary = Boolean(primary);
     const payload = { rate: rate };
     if (!hasPrimary) {
       const overrideRaw = overrideEl ? overrideEl.value.trim() : '';
@@ -6593,6 +6570,14 @@ import {
         updateSavingsPreview();
       }
     });
+    viewEl.addEventListener('focusout', function (e) {
+      const target = e.target;
+      if (target && target.id === 'savings-override') {
+        const formatted = formatNumberInput(target.value);
+        if (formatted !== target.value) target.value = formatted;
+        updateSavingsPreview();
+      }
+    });
     viewEl.addEventListener('change', function (e) {
       if (e.target && e.target.id === 'tg-notify-toggle') {
         setTelegramNotifyEnabled(Boolean(e.target.checked));
@@ -6608,6 +6593,13 @@ import {
       }
       if (e.target && e.target.getAttribute && e.target.getAttribute('data-month-target')) {
         setMoneyMonth(e.target.getAttribute('data-month-target'), e.target.value);
+      }
+    });
+    modalRoot.addEventListener('focusout', function (e) {
+      const target = e.target;
+      if (target && target.id === 'tx-amount') {
+        const formatted = formatNumberInput(target.value);
+        if (formatted !== target.value) target.value = formatted;
       }
     });
     modalRoot.addEventListener('input', handleModalInput);
@@ -6825,7 +6817,7 @@ import {
       ? data.cards
           .slice(0, 8)
           .map(function (c) {
-            return '<li>' + esc((c && c.name) || '—') + '</li>';
+            return '<li>' + esc(formatCardName((c && c.name) || '') || '—') + '</li>';
           })
           .join('')
       : '';

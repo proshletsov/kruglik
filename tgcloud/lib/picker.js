@@ -4,6 +4,7 @@
 
 import { addDays, daysBetween } from './dates.js';
 import { round2, normalizeCurrency } from './format.js';
+import { calculateSavingsIncome } from './savings.js';
 import {
   DEFAULT_INTEREST_RATE,
   resolveCardTariff,
@@ -254,13 +255,19 @@ export function calculateCarouselProfit(cards, savings, options) {
 
   const totalGraceDebt = round2(total);
   const workingAmount = totalGraceDebt;
-  const monthlyProfit = Math.round((totalGraceDebt * (rate / 100)) / 12);
+  const monthlyIncome = calculateSavingsIncome(totalGraceDebt, rate, {
+    average: true,
+  });
+  const monthlyProfit = Math.round(monthlyIncome.value);
 
   let untilDue = 0;
   const breakdown = [];
   if (rate > 0 && total > 0.005) {
     for (const item of activeCards) {
       const contribution = item.debt * (rate / 100 / 365) * item.days;
+      const itemMonthly = calculateSavingsIncome(item.debt, rate, {
+        average: true,
+      });
       untilDue += contribution;
       breakdown.push({
         id: item.id,
@@ -270,7 +277,7 @@ export function calculateCarouselProfit(cards, savings, options) {
         debt: round2(item.debt),
         working_debt: round2(item.debt),
         days_left: item.days,
-        monthly_profit: round2((item.debt * (rate / 100)) / 12),
+        monthly_profit: itemMonthly.value,
         until_due_profit: round2(contribution),
       });
     }
@@ -294,6 +301,8 @@ export function calculateCarouselProfit(cards, savings, options) {
     total_grace_debt: totalGraceDebt,
     working_amount: workingAmount,
     monthly_profit: monthlyProfit,
+    monthly_period_label: monthlyIncome.periodLabel,
+    monthly_rate: monthlyIncome,
     until_due_profit: round2(untilDue),
     rate,
     breakdown,

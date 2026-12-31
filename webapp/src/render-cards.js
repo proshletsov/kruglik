@@ -10,10 +10,10 @@ import {
   formatDateRu,
   formatDateTimeMsk,
   formatMonthRu,
+  formatCardName,
   daysBetweenClient,
   h,
   normalizeCurrency,
-  parseDecimal,
   round2,
 } from './format.js';
 import {
@@ -40,6 +40,11 @@ import {
 } from './subscriptions.js';
 import { filterIcsEvents, icsScopeCounts } from '../../tgcloud/lib/ics.js';
 import { calculateCarouselProfit, graceExtensionDueDate } from '../../tgcloud/lib/picker.js';
+import {
+  calculateSavingsProjection,
+  isSavingsSettingsDirty,
+  resolveSavingsBalance,
+} from '../../tgcloud/lib/savings.js';
 
 export function createCardsRenderController(options) {
   const opts = options && typeof options === 'object' ? options : {};
@@ -141,7 +146,7 @@ export function createCardsRenderController(options) {
     const cardBadge =
       s.card_id && s.card_name
         ? '<span class="subscription-badge subscription-badge-card">' +
-          esc(s.card_name) +
+          esc(formatCardName(s.card_name)) +
           '</span>'
         : '';
     const badges = [badge, pausedBadge, cardBadge].filter(Boolean).join('');
@@ -165,10 +170,11 @@ export function createCardsRenderController(options) {
       Math.min(subSpan, subSpan - Math.min(subLeft, subSpan)),
     );
     const subPct = s.paused ? 0 : Math.round((subElapsed / Math.max(subSpan, 1)) * 100);
-    const subRulerRight =
-      s.paused || subDaysLeft == null
-        ? nowrapHtml(esc(subSpan) + ' дн.')
-        : nowrapHtml('ост. ' + esc(subLeft) + ' дн.');
+    const subRulerRight = rulerEdgeLabel(
+      subSpan,
+      subLeft,
+      !s.paused && subDaysLeft != null,
+    );
     const subRuler = hideSubRuler
       ? ''
       : '<div class="grace-ruler-wrap grace-ruler-wrap--sub"><span class="grace-ruler-edge">' +
@@ -322,6 +328,43 @@ export function createCardsRenderController(options) {
     };
   }
 
+  function rulerEdgeLabel(totalDays, leftDays, showLeft) {
+    const total = Math.max(0, Math.round(Number(totalDays) || 0));
+    if (!showLeft) return nowrapHtml(esc(total) + ' дн.');
+    const left = Math.max(0, Math.round(Number(leftDays) || 0));
+    return nowrapHtml(
+      esc(total) + ' дн. · ост. ' + esc(left) + ' дн.',
+    );
+  }
+
+  function renderSubscriptionsCompactSummary() {
+    const d = state.data || {};
+    const stats = subscriptionStatsOf(d);
+    const rates = state.cbrRates && state.cbrRates.rates ? state.cbrRates.rates : {};
+    const metrics = computeSubscriptionMetrics(stats.list, rates);
+    return (
+      '<section class="section-card subscriptions-compact-summary" id="subscriptions-compact-summary" aria-label="Сводка подписок">' +
+      '<div class="subscriptions-title-row">' +
+      '<div class="section-title">' + icon('repeat') + ' Подписки</div>' +
+      '<button type="button" class="subscriptions-add-btn" data-action="set-payments-view" data-view="subs">Все подписки</button>' +
+      '</div>' +
+      '<div class="subscription-metrics" id="subscriptions-summary">' +
+      '<div class="subscription-metric"><span>В год</span><b>' +
+      wrapNumericUnits(metrics.annualText) +
+      '</b></div>' +
+      '<div class="subscription-metric"><span>В среднем в месяц</span><b>' +
+      wrapNumericUnits(metrics.monthlyText) +
+      '</b></div>' +
+      '<div class="subscription-metric"><span>Ближайшее списание</span><b>' +
+      wrapNumericUnits(
+        metrics.nearest ? formatDateRu(metrics.nearest.next_date) : '—',
+      ) +
+      '</b></div>' +
+      '</div>' +
+      '</section>'
+    );
+  }
+
   function renderSubscriptionsSection(options) {
     const opts = options && typeof options === 'object' ? options : {};
     const d = state.data || {};
@@ -453,7 +496,6 @@ export function createCardsRenderController(options) {
     const cards = d.cards || [];
     const view = normalizePaymentsView(state.paymentsView);
     const showCards = view !== 'subs';
-    const showSubs = view !== 'cards';
     const query = state.searchQuery.trim().toLowerCase();
     let filtered =
       state.ownerFilter === 'all'
@@ -468,7 +510,7 @@ export function createCardsRenderController(options) {
     }
     if (query) {
       filtered = filtered.filter(function (c) {
-        const hay = [c.name, c.type_label, c.owner_label, c.note || '', c.type]
+        const hay = [c.name, formatCardName(c.name), c.type_label, c.owner_label, c.note || '', c.type]
           .join(' ')
           .toLowerCase();
         return hay.indexOf(query) >= 0;
@@ -547,7 +589,11 @@ export function createCardsRenderController(options) {
       renderPaymentsTopbar(view) +
       renderCarouselProfitCard(d) +
       cardsPart +
-      (showSubs ? renderSubscriptionsSection({ showAdd: false }) : '')
+      (view === 'subs'
+        ? renderSubscriptionsSection({ showAdd: false })
+        : view === 'all'
+          ? renderSubscriptionsCompactSummary()
+          : '')
     );
   }
 
@@ -684,7 +730,7 @@ export function createCardsRenderController(options) {
       '<div class="grace-ruler-wrap"><span class="grace-ruler-edge">0</span>' +
       graceRulerHtml(rulerPct, 'grace-ruler--card') +
       '<span class="grace-ruler-edge">' +
-      nowrapHtml(esc(rulerSpan) + ' дн.') +
+      rulerEdgeLabel(rulerSpan, rulerLeft, c.active && c.days_left != null) +
       '</span></div>';
     const noteLine = c.note
       ? '<div class="card-note">' + esc(c.note) + '</div>'
@@ -831,7 +877,7 @@ export function createCardsRenderController(options) {
       '<div class="card-top">' +
       '<div>' +
       '<div class="card-name">' +
-      h`${c.name}<span class="card-owner">${c.owner_label}</span>` +
+      h`${formatCardName(c.name)}<span class="card-owner">${c.owner_label}</span>` +
       '</div>' +
       '<div class="card-type">' +
       typeLine +
@@ -866,7 +912,7 @@ export function createCardsRenderController(options) {
       '<div class="card-inline-actions">' +
       '<button type="button" class="inline-edit" data-action="add-spend" data-id="' +
       c.id +
-      '">' + icon('plus') + ' Трата / увеличить долг</button>' +
+      '">' + icon('plus') + ' Трата</button>' +
       '<button type="button" class="inline-edit" data-action="quick-edit" data-id="' +
       c.id +
       '">' + icon('zap') + ' Долг / дата</button>' +
@@ -916,7 +962,7 @@ export function createCardsRenderController(options) {
               : '';
             return (
               '<div class="history-item"><div><div class="h-name">' +
-              esc(h.card_name) +
+              esc(formatCardName(h.card_name)) +
               '</div><div class="h-meta">' +
               nowrapHtml(formatDateTimeMsk(h.created_at || '')) +
               ' · ' +
@@ -948,7 +994,7 @@ export function createCardsRenderController(options) {
                       '<div class="calendar-item"><span>' +
                       dateHtml(formatDateRu(it.date)) +
                       ' · ' +
-                      esc(it.card_name) +
+                      esc(formatCardName(it.card_name)) +
                       '</span><b>' +
                       moneyHtml(it.amount) +
                       '</b></div>'
@@ -1146,9 +1192,9 @@ export function createCardsRenderController(options) {
               .map(function (it) {
                 const gapName = it.subscription_name
                   ? it.linked_card && it.card_name
-                    ? it.subscription_name + ' → ' + it.card_name
+                    ? it.subscription_name + ' → ' + formatCardName(it.card_name)
                     : it.subscription_name
-                  : it.card_name || 'Платёж';
+                  : formatCardName(it.card_name) || 'Платёж';
                 return (
                   '<div class="calendar-item"><span>' +
                   dateHtml(formatDateRu(it.date)) +
@@ -1334,29 +1380,45 @@ export function createCardsRenderController(options) {
     if (!rateEl || !overrideEl) return;
     const parsedRate = parseSavingsRateValue(rateEl.value);
     const safeRate = parsedRate == null ? 0 : parsedRate;
-    const overrideRaw = overrideEl.value.trim();
-    let amount = round2(d.totals.total);
-    if (overrideRaw !== '') {
-      const parsed = parseDecimal(overrideRaw);
-      if (Number.isFinite(parsed) && parsed >= 0) amount = round2(parsed);
-    }
-    const dim = Number(d.savings.days_in_month) || 30;
-    const dom = Number(d.savings.day_of_month) || 1;
-    const daily = round2((amount * (safeRate / 100)) / 365);
-    const monthly = round2(amount * (safeRate / 100) * (dim / 365));
-    const accumulated = round2(amount * (safeRate / 100) * (dom / 365));
+    const today = d.today || todayStr();
+    const source = resolveSavingsBalance(d, {
+      overrideProvided: true,
+      overrideAmount: overrideEl.value.trim(),
+    });
+    const amount = round2(source.amount);
+    const projection = calculateSavingsProjection(amount, safeRate, {
+      today: today,
+      daysInMonth: d.savings && d.savings.days_in_month,
+      dayOfMonth: d.savings && d.savings.day_of_month,
+    });
     const set = function (id, text) {
       const el = document.getElementById(id);
       if (el) el.textContent = text;
     };
+    const sourceEl = document.getElementById('sv-source');
+    if (sourceEl) {
+      sourceEl.innerHTML = wrapNumericUnits(source.status);
+      sourceEl.className = 'savings-source savings-source--' + source.source;
+    }
     set('sv-amount', moneyText(amount));
-    set('sv-daily', moneyText(daily));
-    set('sv-monthly', moneyText(monthly));
-    set('sv-accumulated', moneyText(accumulated));
+    set('sv-daily', moneyText(projection.daily));
+    set('sv-monthly', moneyText(projection.monthly));
+    const periodEl = document.getElementById('sv-period-label');
+    if (periodEl) periodEl.innerHTML = nowrapHtml(projection.monthly_period_label);
+    set('sv-accumulated', moneyText(projection.accumulated));
+    const dirtyEl = document.getElementById('savings-dirty-hint');
+    if (dirtyEl) {
+      const dirty = isSavingsSettingsDirty(d, {
+        rate: rateEl.value,
+        override: overrideEl.value,
+      });
+      dirtyEl.classList.toggle('hidden', !dirty);
+      dirtyEl.hidden = !dirty;
+    }
     const profit = calculateCarouselProfit(
       d.cards || [],
-      { rate: safeRate, today: todayStr() },
-      { today: todayStr() },
+      { rate: safeRate, today: today },
+      { today: today },
     );
     const profitCard = document.getElementById('carousel-profit-card');
     if (profitCard) {
@@ -1372,7 +1434,9 @@ export function createCardsRenderController(options) {
             'В грейсе: ' +
               fmtMoney(totalDebt) +
               ' · До погашения: ≈' +
-              fmtMoney(Math.round(Number(profit.until_due_profit) || 0)),
+              fmtMoney(Math.round(Number(profit.until_due_profit) || 0)) +
+              ' · ' +
+              (profit.monthly_period_label || 'в среднем за мес.'),
           ),
         );
       }
@@ -1525,7 +1589,7 @@ export function createCardsRenderController(options) {
               '<div class="history-item"><div><div class="h-name">' +
               esc(kindLabels[entry.kind] || entry.kind || 'Уведомление') +
               (entry.card_name || entry.subscription_name
-                ? ' · ' + esc(entry.card_name || entry.subscription_name)
+                ? ' · ' + esc(entry.card_name ? formatCardName(entry.card_name) : entry.subscription_name)
                 : '') +
               '</div><div class="h-meta">' +
               esc(metaParts.join(' · ')) +
@@ -1593,7 +1657,9 @@ export function createCardsRenderController(options) {
         const itemsHtml = g.items
           .map(function (ev) {
             const eventIcon = icons[ev.kind] || icon('bell');
-            const eventName = ev.card_name || ev.subscription_name || '';
+            const eventName = ev.card_name
+              ? formatCardName(ev.card_name)
+              : ev.subscription_name || '';
             const parts = [];
             if (eventName) {
               parts.push(esc(eventName));

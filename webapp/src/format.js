@@ -12,6 +12,12 @@ import {
   currencySymbol,
   SUPPORTED_CURRENCIES,
   escapeHtml,
+  parseDecimal,
+  parseNumberField,
+  parseNumberInput,
+  formatNumberInput,
+  formatCardSuffix,
+  formatCardName,
 } from '../../tgcloud/lib/format.js';
 
 import { MSK_OFFSET_MS, DAY_MS, mskDateString, formatDateRu } from '../../tgcloud/lib/dates.js';
@@ -29,6 +35,12 @@ export {
   currencySymbol,
   SUPPORTED_CURRENCIES,
   escapeHtml,
+  parseDecimal,
+  parseNumberField,
+  parseNumberInput,
+  formatNumberInput,
+  formatCardSuffix,
+  formatCardName,
   mskDateString,
   formatDateRu,
   MSK_OFFSET_MS,
@@ -66,15 +78,6 @@ export function h(strings, ...values) {
     }
   }
   return out;
-}
-
-// Парсинг десятичного числа, введённого пользователем (запятая/пробелы).
-export function parseDecimal(value) {
-  const s = String(value == null ? '' : value)
-    .replace(/\s+/g, '')
-    .replace(',', '.');
-  if (!s) return NaN;
-  return Number(s);
 }
 
 export function formatMonthRu(yyyyMm) {

@@ -13,7 +13,7 @@ export function formatNumber(value) {
   const isInt = Math.abs(abs - Math.round(abs)) < 0.005;
   const fixed = isInt ? String(Math.round(abs)) : abs.toFixed(2);
   const parts = fixed.split('.');
-  const grouped = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const grouped = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
   return sign + grouped + (parts[1] ? ',' + parts[1] : '');
 }
 
@@ -37,7 +37,151 @@ export function formatCurrencyAmount(value, currency) {
   const num = formatNumber(value);
   if (code === 'USD') return '$' + num;
   if (code === 'EUR') return '€' + num;
-  return num + ' ₽';
+  return num + '\u00A0₽';
+}
+
+/**
+ * Нормализует пользовательскую запись числа к виду с точкой-разделителем.
+ * Принимает точку, запятую и пробелы (включая NBSP) как разделители разрядов:
+ * «770 958,38», «770958.38», «1,234.56», «1.234,56». Некорректные записи
+ * вроде «12,34,56» отклоняются (null), пустая строка → ''.
+ */
+function normalizeDecimalString(value) {
+  let s = String(value == null ? '' : value)
+    .trim()
+    .replace(/[\s\u00A0\u202F\u2009]/g, '')
+    .replace(/₽/g, '');
+  if (!s) return '';
+  let sign = '';
+  if (s[0] === '+' || s[0] === '-') {
+    sign = s[0] === '-' ? '-' : '';
+    s = s.slice(1);
+  }
+  if (!s) return null;
+  const lastComma = s.lastIndexOf(',');
+  const lastDot = s.lastIndexOf('.');
+  if (lastComma >= 0 && lastDot >= 0) {
+    const decimalSep = lastComma > lastDot ? ',' : '.';
+    const thousandSep = decimalSep === ',' ? '.' : ',';
+    const parts = s.split(decimalSep);
+    if (parts.length !== 2) return null;
+    const intPart = parts[0];
+    const fracPart = parts[1];
+    if (!intPart || !fracPart || !/^\d+$/.test(fracPart)) return null;
+    if (intPart.includes(thousandSep)) {
+      const groupRe =
+        thousandSep === ','
+          ? /^\d{1,3}(?:,\d{3})+$/
+          : /^\d{1,3}(?:\.\d{3})+$/;
+      if (!groupRe.test(intPart)) return null;
+    } else if (!/^\d+$/.test(intPart)) {
+      return null;
+    }
+    s = intPart.split(thousandSep).join('') + '.' + fracPart;
+    return sign + s;
+  }
+  if (lastComma >= 0) {
+    const count = (s.match(/,/g) || []).length;
+    if (count > 1) {
+      if (!/^\d{1,3}(?:,\d{3})+$/.test(s)) return null;
+      return sign + s.replace(/,/g, '');
+    }
+    const parts = s.split(',');
+    if (parts.length !== 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) {
+      return null;
+    }
+    return sign + parts[0] + '.' + parts[1];
+  }
+  if (lastDot >= 0) {
+    const count = (s.match(/\./g) || []).length;
+    if (count > 1) {
+      if (!/^\d{1,3}(?:\.\d{3})+$/.test(s)) return null;
+      return sign + s.replace(/\./g, '');
+    }
+    const parts = s.split('.');
+    if (parts.length !== 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) {
+      return null;
+    }
+    return sign + parts[0] + '.' + parts[1];
+  }
+  if (!/^\d+$/.test(s)) return null;
+  return sign + s;
+}
+
+/** Парсинг десятичного числа из пользовательского ввода (NaN для невалидных). */
+export function parseDecimal(value) {
+  const s = normalizeDecimalString(value);
+  if (!s) return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/**
+ * Парсер числового поля: возвращает число или null для пустой/невалидной строки.
+ * Не превращает «» / « » в 0 и не возвращает NaN.
+ */
+export function parseNumberField(value) {
+  const s = normalizeDecimalString(value);
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+export const parseNumberInput = parseNumberField;
+
+/**
+ * Форматирование значения числового поля: разряды разделяются NBSP,
+ * дробная часть сохраняется (с запятой), без лишних «,00».
+ * Пустая строка → '', невалидная строка возвращается как есть (без NaN).
+ */
+export function formatNumberInput(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (!raw) return '';
+  const normalized = normalizeDecimalString(raw);
+  if (normalized === null) return raw;
+  if (normalized === '') return '';
+  const neg = normalized[0] === '-';
+  const unsigned = neg ? normalized.slice(1) : normalized;
+  const parts = unsigned.split('.');
+  const intPart = (parts[0] || '0').replace(/^0+(?=\d)/, '');
+  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
+  const frac = parts.length > 1 ? parts[1] : '';
+  return (
+    (neg ? '-' : '') +
+    grouped +
+    (frac !== '' ? ',' + frac : '')
+  );
+}
+
+/**
+ * Формат суффикса номера карты: «..0775», «*3754», «••3013», «0775» → «*XXXX».
+ * Пустое значение / null → '' (без одиночной «*»).
+ */
+export function formatCardSuffix(value) {
+  const s = String(value == null ? '' : value).trim();
+  if (!s) return '';
+  const whole =
+    /^(?:\.{2,}|…+|•{2,}|·{2,}|\*{1,})\s*(\d{4})$/.exec(s) ||
+    /^(\d{4})$/.exec(s);
+  if (whole) return '*' + whole[1];
+  const tail = /(?:\.{2,}|…+|•{2,}|·{2,}|\*{1,})\s*(\d{4})$/.exec(s);
+  return tail ? '*' + tail[1] : '';
+}
+
+/**
+ * Единый формат названия/суффикса карты: «… ..0775» / «… *0775» → «… *0775»;
+ * одиночный суффикс («0775», «••3013») → «*0775», «*3013».
+ */
+export function formatCardName(value) {
+  const s = String(value == null ? '' : value).trim();
+  if (!s) return '';
+  if (/^(?:\.{2,}|…+|•{2,}|·{2,}|\*{1,}|\d{4})$/.test(s)) {
+    return formatCardSuffix(s) || s;
+  }
+  const m = /^([\s\S]*?)\s*(?:\.{2,}|…+|•{2,}|·{2,}|\*{1,})\s*(\d{4})\s*$/.exec(s);
+  if (!m) return s;
+  const base = m[1].trim();
+  return (base ? base + ' ' : '') + '*' + m[2];
 }
 
 /** Итоги по валютам: { RUB: 1490, USD: 30 } → «1 490 ₽ + $30». */

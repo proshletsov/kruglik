@@ -48,11 +48,20 @@ export function createOperationsRenderController(options) {
     const isTransfer = tx.type === 'transfer';
     const sign = isIncome ? '+' : tx.type === 'expense' ? '−' : '';
     const amountClass = isIncome ? 'income' : tx.type === 'expense' ? 'expense' : 'transfer';
-    const title = tx.merchant || (isTransfer ? 'Перевод' : tx.category || 'Операция');
+    const merchant = String(tx.merchant || '').trim();
+    const note = String(tx.note || '').trim();
     const badge = txBadgeLabel(tx);
-    const metaParts = [tx.category || ''];
-    if (!isTransfer) metaParts.push(txSourceLabel(tx));
-    if (tx.note) metaParts.push(tx.note);
+    const description = merchant || note || badge || '';
+    const title = description || (isTransfer ? 'Перевод' : tx.category || 'Операция');
+    const inlineCategory =
+      merchant && tx.category && merchant !== tx.category ? tx.category : '';
+    const metaParts = [];
+    if (tx.category && tx.category !== title) metaParts.push(tx.category);
+    if (!isTransfer) {
+      const sourceLabel = txSourceLabel(tx);
+      if (sourceLabel && sourceLabel !== title) metaParts.push(sourceLabel);
+    }
+    if (note && note !== title && !metaParts.includes(note)) metaParts.push(tx.note);
     return (
       '<div class="tx-item" role="button" tabindex="0" data-action="edit-transaction" data-id="' +
       esc(String(tx.id)) +
@@ -64,12 +73,13 @@ export function createOperationsRenderController(options) {
       '</div>' +
       '<div class="tx-main"><div class="tx-title">' +
       esc(title) +
-      (tx.merchant && tx.category ? ' <span class="tx-cat-inline">· ' + esc(tx.category) + '</span>' : '') +
+      (inlineCategory ? ' <span class="tx-cat-inline">· ' + esc(inlineCategory) + '</span>' : '') +
       '</div>' +
-      (badge ? '<div class="tx-badge">' + esc(badge) + '</div>' : '') +
-      '<div class="tx-meta">' +
-      esc(metaParts.filter(Boolean).join(' · ')) +
-      '</div></div>' +
+      (badge && badge !== title ? '<div class="tx-badge">' + esc(badge) + '</div>' : '') +
+      (metaParts.some(Boolean)
+        ? '<div class="tx-meta">' + esc(metaParts.filter(Boolean).join(' · ')) + '</div>'
+        : '') +
+      '</div>' +
       '<div class="tx-right"><div class="tx-amount ' +
       amountClass +
       '">' +

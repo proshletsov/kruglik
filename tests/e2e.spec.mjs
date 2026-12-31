@@ -177,7 +177,7 @@ test('PWA: загрузка → сейф → карта → SW offline', async (
           .textContent || '',
       ).trim();
       const statusMatch = /^Через (\d+) дн\.$/.exec(status);
-      const spanMatch = /^(\d+)\s*дн\.$/.exec(edge);
+      const spanMatch = /^(\d+)\s*дн\.(?:\s*·\s*ост\.\s*\d+\s*дн\.)?$/.exec(edge);
       const ruler = card.querySelector('.grace-ruler');
       return {
         daysLeft: statusMatch ? Number(statusMatch[1]) : null,
@@ -516,6 +516,7 @@ test('Подписки: каталог, поиск, триал +1/+3 мес, д�
   await expect(onboardOk).toBeVisible({ timeout: 25000 });
   await onboardOk.click();
 
+  await page.click('[data-action="set-payments-view"][data-view="subs"]');
   const section = page.locator('#subscriptions-section');
   await expect(section).toBeVisible({ timeout: 15000 });
   await expect(section).toContainText('Подписки');
@@ -657,6 +658,7 @@ test('Подписки: новые шаблоны и валюты RUB / USD / EU
   const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
   await expect(onboardOk).toBeVisible({ timeout: 25000 });
   await onboardOk.click();
+  await page.click('[data-action="set-payments-view"][data-view="subs"]');
   const section = page.locator('#subscriptions-section');
   await expect(section).toBeVisible({ timeout: 15000 });
 
@@ -899,7 +901,9 @@ test('Подписки на Аналитике: единый блок, свод�
   // Шкала ≤ 365 дн.: слева 0 дн., справа остаток, маркер ближе к правому краю.
   const urgentRuler = urgentCard.locator('.grace-ruler-wrap--sub');
   await expect(urgentRuler.locator('.grace-ruler-edge').first()).toHaveText('0 дн.');
-  await expect(urgentRuler.locator('.grace-ruler-edge').last()).toHaveText('ост. 5 дн.');
+  await expect(urgentRuler.locator('.grace-ruler-edge').last()).toHaveText(
+    '30 дн. · ост. 5 дн.',
+  );
   const urgentRulerPos = await urgentRuler
     .locator('.grace-ruler')
     .evaluate(function (el) {
@@ -1372,12 +1376,13 @@ test('iPhone 17 (402×874): верхние кнопки добавления и 
   expect(layout.addCard.bottom).toBeLessThanOrEqual(layout.tabbarTop);
   expect(layout.addSub.bottom).toBeLessThanOrEqual(layout.tabbarTop);
 
-  // «Все» по умолчанию: видны обе секции; старых кнопок добавления внизу списков нет.
+  // «Все» по умолчанию: видны карты и компактная сводка подписок; старых кнопок добавления внизу списков нет.
   await expect(page.locator('.cards-grid')).toBeVisible();
-  await expect(page.locator('#subscriptions-section')).toBeVisible();
+  await expect(page.locator('#subscriptions-compact-summary')).toBeVisible();
+  await expect(page.locator('#subscriptions-section')).toHaveCount(0);
   await expect(page.locator('.payments-view-btn.active')).toHaveText('Все');
   await expect(page.locator('.cards-grid [data-action="add-card"]')).toHaveCount(0);
-  await expect(page.locator('#subscriptions-section [data-action="add-subscription"]')).toHaveCount(0);
+  await expect(page.locator('#subscriptions-compact-summary [data-action="add-subscription"]')).toHaveCount(0);
 
   // Режим «Подписки»: карты и их фильтры скрыты, остаётся только «+ Подписка».
   await page.click('[data-action="set-payments-view"][data-view="subs"]');
@@ -1434,10 +1439,10 @@ test('iPhone 17 (402×874): верхние кнопки добавления и 
   await expect(page.locator('.cards-grid')).toContainText('iPhone 17 Карта');
   await expect(page.locator('#subscriptions-section')).toHaveCount(0);
 
-  // Возврат «Все»: видны и карта, и подписка, и обе кнопки; горизонтального overflow нет.
+  // Возврат «Все»: видны карта и компактная сводка подписок, обе кнопки; горизонтального overflow нет.
   await page.click('[data-action="set-payments-view"][data-view="all"]');
   await expect(page.locator('.cards-grid')).toContainText('iPhone 17 Карта');
-  await expect(page.locator('#subscriptions-section')).toContainText('Яндекс Плюс');
+  await expect(page.locator('#subscriptions-compact-summary')).toBeVisible();
   await expect(page.locator('.payments-topbar [data-action="add-card"]')).toBeVisible();
   await expect(page.locator('.payments-topbar [data-action="add-subscription"]')).toBeVisible();
   const finalOverflow = await page.evaluate(function () {
@@ -1568,7 +1573,7 @@ test('Т-Банк лимиты Pro/Premium, продление грейса и �
   await expect(alfaCard.locator('.due-date')).toHaveText('23.02.2027');
   await expect(
     alfaCard.locator('.grace-ruler-wrap .grace-ruler-edge').last(),
-  ).toHaveText('60 дн.');
+  ).toHaveText(/^60\s+дн\.\s*·\s*ост\.\s*\d+\s+дн\.$/);
 
   await page.click('.payments-picker-btn');
   const alfaPickerCard = page.locator('.picker-card', { hasText: 'Альфа 60 → 100' });
@@ -1604,7 +1609,7 @@ test('Т-Банк лимиты Pro/Premium, продление грейса и �
   await expect(extCard.locator('.status-badge')).toHaveText('Через 97 дн.');
   await expect(
     extCard.locator('.grace-ruler-wrap .grace-ruler-edge').last(),
-  ).toHaveText('100 дн.');
+  ).toHaveText(/^100\s+дн\.\s*·\s*ост\.\s*\d+\s+дн\.$/);
   const extRulerPos = await extCard
     .locator('.grace-ruler')
     .evaluate(function (el) {
@@ -2530,6 +2535,7 @@ test('Подписка: выбор карты оплаты в форме и бе
   await page.click('#subscription-form button[type="submit"]');
   await expect(page.locator('#subscription-form')).toHaveCount(0);
 
+  await page.click('#subscriptions-compact-summary [data-action="set-payments-view"][data-view="subs"]');
   const subItem = page.locator('.subscription-item', { hasText: 'Подписка на карту' });
   await expect(subItem).toBeVisible({ timeout: 15000 });
   const cardBadge = subItem.locator('.subscription-badge-card');
@@ -3502,7 +3508,7 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
   const cardToAcc = page.locator('.tx-item', { hasText: 'Кредитка Альфа' }).filter({
     hasText: 'Копилка',
   });
-  await expect(cardToAcc.locator('.tx-badge')).toContainText(
+  await expect(cardToAcc.locator('.tx-title')).toContainText(
     'Кредитка Альфа → Копилка',
   );
   await expect(cardToAcc).toContainText('3 000 ₽');

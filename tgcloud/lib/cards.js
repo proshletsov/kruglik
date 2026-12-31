@@ -35,6 +35,7 @@ import {
   SUPPORTED_CURRENCIES,
   utf8Encode,
 } from './format.js';
+import { calculateSavingsProjection } from './savings.js';
 import {
   calculateMissedGracePenalty,
   calculateCarouselProfit,
@@ -1201,17 +1202,24 @@ export function computeSavings(totalDebt, settings, today, options = {}) {
   const hasOverride = hasSavingsOverride(settings);
   const opts = options && typeof options === 'object' ? options : {};
   const amount = round2(hasOverride ? Number(rawOverride) : totalDebt);
-  const dim = monthLength(today);
-  const dom = dayOfMonth(today);
-  const daily = round2((amount * (safeRate / 100)) / 365);
-  const monthly = round2(amount * (safeRate / 100) * (dim / 365));
-  const accumulated = round2(amount * (safeRate / 100) * (dom / 365));
+  const projection = calculateSavingsProjection(amount, safeRate, {
+    today: today,
+    daysInMonth: monthLength(today),
+    dayOfMonth: dayOfMonth(today),
+  });
   const balanceSource =
     opts.balance_source || (hasOverride ? 'manual' : 'fallback');
   const hasExplicitBalance =
     opts.has_explicit_balance !== undefined
       ? Boolean(opts.has_explicit_balance)
       : hasOverride;
+  const balanceStatus =
+    balanceSource === 'primary_account'
+      ? 'Источник: основной НС' +
+        (opts.primary_name ? ' («' + String(opts.primary_name) + '»)' : '')
+      : balanceSource === 'manual'
+        ? 'Источник: ручная сумма НС'
+        : 'Баланс НС не указан — расчёт по сумме долга';
   return {
     rate: safeRate,
     savings_override: hasOverride ? amount : null,
@@ -1219,12 +1227,18 @@ export function computeSavings(totalDebt, settings, today, options = {}) {
     balance: amount,
     has_explicit_balance: hasExplicitBalance,
     balance_source: balanceSource,
+    balance_source_type: balanceSource,
+    balance_status: balanceStatus,
+    balance_status_text: balanceStatus,
     is_fallback: !hasExplicitBalance,
-    days_in_month: dim,
-    day_of_month: dom,
-    daily,
-    monthly,
-    accumulated,
+    days_in_month: projection.days_in_month,
+    day_of_month: projection.day_of_month,
+    daily: projection.daily,
+    monthly: projection.monthly,
+    monthly_period_label: projection.monthly_period_label,
+    average_monthly: projection.average_monthly,
+    average_monthly_period_label: projection.average_monthly_period_label,
+    accumulated: projection.accumulated,
   };
 }
 
@@ -1960,6 +1974,7 @@ export async function buildState() {
         ? 'manual'
         : 'fallback',
     has_explicit_balance: Boolean(primarySavings) || hasManualSavingsOverride,
+    primary_name: primarySavings ? primarySavings.name : '',
   });
   const carouselProfit = calculateCarouselProfit(enriched, {
     ...savings,
@@ -4460,6 +4475,7 @@ export async function updateSettings(rawInput) {
         ? 'manual'
         : 'fallback',
     has_explicit_balance: Boolean(primarySavings) || hasManualSavingsOverride,
+    primary_name: primarySavings ? primarySavings.name : '',
   });
   const savingsHistoryEntry = await recordSavingsMonth({ today, savings });
   return {

@@ -177,15 +177,15 @@ try {
   eq(normalizeCurrency('GBP'), 'RUB', 'normalizeCurrency: неизвестная → RUB');
   eq(formatCurrencyAmount(10, 'USD'), '$10', 'формат $10');
   eq(formatCurrencyAmount(20, 'USD'), '$20', 'формат $20');
-  eq(formatCurrencyAmount(399, 'RUB'), '399 ₽', 'формат 399 ₽');
+  eq(formatCurrencyAmount(399, 'RUB'), '399\u00A0₽', 'формат 399\u00A0₽');
   eq(formatCurrencyAmount(15, 'EUR'), '€15', 'формат €15');
-  eq(formatCurrencyTotals({ RUB: 1490, USD: 30 }), '1 490 ₽ + $30', 'итоги: 1 490 ₽ + $30');
+  eq(formatCurrencyTotals({ RUB: 1490, USD: 30 }), '1\u00A0490\u00A0₽ + $30', 'итоги: 1\u00A0490\u00A0₽ + $30');
   eq(
     formatCurrencyTotals({ EUR: 5, USD: 30, RUB: 1490 }),
-    '1 490 ₽ + $30 + €5',
+    '1\u00A0490\u00A0₽ + $30 + €5',
     'итоги: порядок RUB → USD → EUR',
   );
-  eq(formatCurrencyTotals({}), '0 ₽', 'итоги: пусто → 0 ₽');
+  eq(formatCurrencyTotals({}), '0\u00A0₽', 'итоги: пусто → 0\u00A0₽');
   const searchLabels = (q) => filterSubscriptionTemplates(q).map((t) => t.label);
   ok(searchLabels('ии').includes('OpenCode Go'), 'поиск "ии" находит OpenCode Go');
   ok(searchLabels('ии').includes('Google Gemini'), 'поиск "ии" находит Google Gemini');
@@ -282,7 +282,7 @@ try {
   eq(state.subscription_summary.monthly_load_by_currency.USD, 20, 'после перевода триала USD-расход 20');
   eq(
     formatCurrencyTotals(state.subscription_summary.monthly_load_by_currency),
-    '450,50 ₽ + $20',
+    '450,50\u00A0₽ + $20',
     'итоги после перевода триала по валютам',
   );
 
@@ -526,13 +526,13 @@ try {
   );
 
   state = await cardsLib.buildState();
-  eq(state.subscription_summary.monthly_load_by_currency.RUB, 1490, 'сводка: RUB 1 490');
+  eq(state.subscription_summary.monthly_load_by_currency.RUB, 1490, 'сводка: RUB 1\u00A0490');
   eq(state.subscription_summary.monthly_load_by_currency.USD, 30, 'сводка: USD 30');
   eq(state.subscription_summary.monthly_load_by_currency.EUR, 5, 'сводка: EUR 5');
   eq(state.subscription_summary.monthly_load, 1490, 'legacy monthly_load = только RUB');
   eq(
     formatCurrencyTotals(state.subscription_summary.monthly_load_by_currency),
-    '1 490 ₽ + $30 + €5',
+    '1\u00A0490\u00A0₽ + $30 + €5',
     'сводка: итоги по валютам не смешиваются',
   );
 
@@ -563,12 +563,12 @@ try {
   eq(opencodeEv.currency, 'USD', 'таймлайн: валюта события USD');
   eq(formatCurrencyAmount(opencodeEv.amount, opencodeEv.currency), '$10', 'таймлайн: $10');
   const rubEv = d90Cur.find((ev) => ev.kind === 'subscription' && ev.subscription_id === rub1.id);
-  eq(formatCurrencyAmount(rubEv.amount, rubEv.currency), '399 ₽', 'таймлайн: 399 ₽');
+  eq(formatCurrencyAmount(rubEv.amount, rubEv.currency), '399\u00A0₽', 'таймлайн: 399\u00A0₽');
 
   const icsCur = buildIcs(d90Cur, state.today);
   ok(icsCur.includes('$10'), 'ICS: сумма $10');
   ok(icsCur.includes('$20'), 'ICS: сумма $20');
-  ok(icsCur.includes('399 ₽'), 'ICS: сумма 399 ₽');
+  ok(icsCur.includes('399\u00A0₽'), 'ICS: сумма 399\u00A0₽');
 
   const backupCur = await cardsLib.buildBackup();
   eq(
@@ -750,12 +750,12 @@ try {
   eq(
     gap.items.find((it) => it.subscription_id === 4).amount,
     900,
-    'cash gap: USD 10 × 90 = 900 ₽',
+    'cash gap: USD 10 × 90 = 900\u00A0₽',
   );
   eq(
     gap.items.find((it) => it.subscription_id === 5).amount,
     500,
-    'cash gap: EUR rub_amount 500 ₽',
+    'cash gap: EUR rub_amount 500\u00A0₽',
   );
 
   // 7d. Подписка, привязанная к карте: увеличивает долг к дедлайну карты.
@@ -869,7 +869,7 @@ try {
   await assert.rejects(
     () =>
       cardsLib.saveSubscription({
-        name: 'Плохая сумма в ₽',
+        name: 'Плохая сумма в\u00A0₽',
         amount: 10,
         currency: 'USD',
         rub_amount: -100,
@@ -966,8 +966,8 @@ try {
   ok(digestText.includes('Подписка за 2 дня'), 'L-1: подписка за 2 дня в дайджесте');
   ok(digestText.includes('USD за 1 день'), 'L-1: подписка за 1 день в дайджесте');
   ok(digestText.includes('EUR сегодня'), 'L-1: подписка на сегодня в дайджесте');
-  ok(digestText.includes('$10') && digestText.includes('900 ₽'), 'L-1: сумма USD и рублёвый эквивалент');
-  ok(digestText.includes('€5') && digestText.includes('500 ₽'), 'L-1: сумма EUR и rub_amount');
+  ok(digestText.includes('$10') && digestText.includes('900\u00A0₽'), 'L-1: сумма USD и рублёвый эквивалент');
+  ok(digestText.includes('€5') && digestText.includes('500\u00A0₽'), 'L-1: сумма EUR и rub_amount');
   ok(digestText.includes('Списание сегодня') && digestText.includes('Списание завтра'), 'L-1: понятные сроки списания');
   ok(!digestText.includes('Пауза не должна прийти'), 'L-1: paused-подписка не попадает в дайджест');
   ok(!digestText.includes('Далёкая не должна прийти'), 'L-1: далёкая подписка не попадает в дайджест');
@@ -1058,17 +1058,17 @@ try {
   eq(subscriptionAnnualNative(metricSubs[1]), 5999, 'годовая сумма: годовая как есть');
   eq(subscriptionAnnualNative(metricSubs[4]), 7300, 'годовая сумма: каждые 45 дней = 900 * 365/45');
   eq(subscriptionPriceLabel(metricSubs[2]), '$10/мес', 'подпись суммы/период: $10/мес');
-  eq(subscriptionPriceLabel(metricSubs[1]), '5 999 ₽/год', 'подпись суммы/период: 5 999 ₽/год');
+  eq(subscriptionPriceLabel(metricSubs[1]), '5\u00A0999\u00A0₽/год', 'подпись суммы/период: 5\u00A0999\u00A0₽/год');
   eq(
     subscriptionPriceLabel(metricSubs[4]),
-    '900 ₽/45 дн.',
-    'подпись суммы/период: 900 ₽/45 дн.',
+    '900\u00A0₽/45 дн.',
+    'подпись суммы/период: 900\u00A0₽/45 дн.',
   );
 
   /* 9.1. Эффективная стоимость в месяц из годовой/дневной подписки */
-  eq(subscriptionMonthlyNative(metricSubs[1]), 499.92, 'месячный эквивалент: 5 999 ₽/год → 499,92');
+  eq(subscriptionMonthlyNative(metricSubs[1]), 499.92, 'месячный эквивалент: 5\u00A0999\u00A0₽/год → 499,92');
   eq(subscriptionMonthlyNative(metricSubs[3]), 1.67, 'месячный эквивалент: $20/год → $1,67');
-  eq(subscriptionMonthlyNative(metricSubs[4]), 600, 'месячный эквивалент: 900 ₽/45 дн. → 600');
+  eq(subscriptionMonthlyNative(metricSubs[4]), 600, 'месячный эквивалент: 900\u00A0₽/45 дн. → 600');
   eq(subscriptionMonthlyNative(metricSubs[0]), 399, 'месячный эквивалент: месячная без изменений');
   eq(subscriptionMonthlyNative({ amount: 0, period: 'yearly' }), null, 'месячный эквивалент: сумма 0 → null');
   eq(
@@ -1078,7 +1078,7 @@ try {
   );
   eq(
     subscriptionMonthlyNote(metricSubs[1]),
-    '≈ 499,92 ₽/мес при оплате за год',
+    '≈ 499,92\u00A0₽/мес при оплате за год',
     'подпись в месяц: годовая RUB',
   );
   eq(
@@ -1088,7 +1088,7 @@ try {
   );
   eq(
     subscriptionMonthlyNote(metricSubs[4]),
-    '≈ 600 ₽/мес (раз в 45 дн.)',
+    '≈ 600\u00A0₽/мес (раз в 45 дн.)',
     'подпись в месяц: период в днях',
   );
   eq(subscriptionMonthlyNote(metricSubs[0]), '', 'подпись в месяц: месячная не дублируется');
@@ -1097,13 +1097,13 @@ try {
     '',
     'подпись в месяц: период 30 дней не дублируется',
   );
-  eq(formatMonthlyCurrencyTotals({ RUB: 499.92 }), '499,92 ₽/мес', 'итог в месяц: RUB');
+  eq(formatMonthlyCurrencyTotals({ RUB: 499.92 }), '499,92\u00A0₽/мес', 'итог в месяц: RUB');
   eq(
     formatMonthlyCurrencyTotals({ RUB: 100, USD: 2 }),
-    '100 ₽/мес + $2/мес',
+    '100\u00A0₽/мес + $2/мес',
     'итог в месяц: несколько валют',
   );
-  eq(formatMonthlyCurrencyTotals({}), '0 ₽/мес', 'итог в месяц: пусто → 0 ₽/мес');
+  eq(formatMonthlyCurrencyTotals({}), '0\u00A0₽/мес', 'итог в месяц: пусто → 0\u00A0₽/мес');
   eq(
     formatMonthlyCurrencyTotals({ RUB: 0, USD: 2 }),
     '$2/мес',
@@ -1112,20 +1112,20 @@ try {
 
   const rated = computeSubscriptionMetrics(metricSubs, { USD: 80, EUR: 90 });
   // RUB: 399*12 + 5999 + 900*365/45 = 18087; USD: (10*12 + 20)*80 = 11200; итого 29287.
-  eq(rated.annualRub, 29287, 'сводка с курсом: годовая сумма в ₽');
-  ok(rated.annualText.includes('29 287 ₽'), 'сводка с курсом: «В год» 29 287 ₽');
-  ok(rated.monthlyText.includes('2 440,58 ₽'), 'сводка с курсом: «В среднем в месяц» 2 440,58 ₽');
+  eq(rated.annualRub, 29287, 'сводка с курсом: годовая сумма в\u00A0₽');
+  ok(rated.annualText.includes('29\u00A0287\u00A0₽'), 'сводка с курсом: «В год» 29\u00A0287\u00A0₽');
+  ok(rated.monthlyText.includes('2\u00A0440,58\u00A0₽'), 'сводка с курсом: «В среднем в месяц» 2\u00A0440,58\u00A0₽');
   eq(rated.nearest && rated.nearest.id, 7, 'ближайшее списание: триал 08.01');
-  eq(rated.nearestText, '08.01.2027 · 50 ₽/мес', 'ближайшее списание: дата и сумма');
+  eq(rated.nearestText, '08.01.2027 · 50\u00A0₽/мес', 'ближайшее списание: дата и сумма');
   eq(rated.hasUnconverted, false, 'сводка с курсом: все валюты сконвертированы');
 
   const unrated = computeSubscriptionMetrics(metricSubs, {});
   eq(unrated.hasUnconverted, true, 'сводка без курса: есть несконвертированные валюты');
-  eq(unrated.annualText, '18 087 ₽ + $140', 'сводка без курса: «В год» отдельно ₽ + $');
-  eq(unrated.monthlyText, '1 507,25 ₽ + $11,67', 'сводка без курса: «В среднем в месяц» отдельно');
-  eq(unrated.nearestText, '08.01.2027 · 50 ₽/мес', 'ближайшее списание без курса всё равно считается');
+  eq(unrated.annualText, '18\u00A0087\u00A0₽ + $140', 'сводка без курса: «В год» отдельно\u00A0₽ + $');
+  eq(unrated.monthlyText, '1\u00A0507,25\u00A0₽ + $11,67', 'сводка без курса: «В среднем в месяц» отдельно');
+  eq(unrated.nearestText, '08.01.2027 · 50\u00A0₽/мес', 'ближайшее списание без курса всё равно считается');
 
-  eq(subscriptionMonthlyRub(metricSubs[2], { USD: 80 }), 800, 'валютная подписка: месячный эквивалент в ₽');
+  eq(subscriptionMonthlyRub(metricSubs[2], { USD: 80 }), 800, 'валютная подписка: месячный эквивалент в\u00A0₽');
   eq(subscriptionMonthlyRub(metricSubs[2], {}), null, 'валютная подписка без курса: null');
   eq(normalizeSubscriptionSort('amount'), 'amount', 'сортировка: amount');
   eq(normalizeSubscriptionSort('bad'), 'date', 'сортировка: неизвестное → date');
@@ -1141,7 +1141,7 @@ try {
   eq(
     byAmount.map((s) => s.id).join(','),
     '3,5,2,1,4,7,6',
-    'сортировка по сумме: дорогие в ₽/мес сверху, пауза в самом низу',
+    'сортировка по сумме: дорогие в\u00A0₽/мес сверху, пауза в самом низу',
   );
 
   /* 10. Напоминание за 3 дня для годовых и миграция существующих */

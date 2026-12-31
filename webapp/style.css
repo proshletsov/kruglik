@@ -1287,6 +1287,15 @@ button {
   line-height: 1.45;
 }
 
+.savings-source--fallback {
+  color: var(--hint);
+}
+
+.savings-dirty-hint {
+  color: var(--orange-text);
+  margin-bottom: 8px;
+}
+
 .carousel-profit-card {
   display: flex;
   flex-direction: column;
@@ -6850,6 +6859,29 @@ a:focus-visible {
   white-space: nowrap;
 }
 
+/* Выборы в формах: место под стрелку, чтобы подпись опции не обрезалась */
+.field select {
+  padding-right: 34px;
+  text-overflow: ellipsis;
+}
+
+.subscriptions-compact-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.subscriptions-compact-summary .subscriptions-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
 /* Финальные детали: логотип, месяцы, сетки итогов, карточки счетов и операций */
 .brand-logo {
   background: var(--accent);
@@ -7177,4 +7209,51 @@ a:focus-visible {
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: right;
+}
+
+/* Денежные суммы и единицы не переносятся, символ ₽ не отрывается */
+.nowrap {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.card-amount,
+.card-amount small,
+.hero-value,
+.money-stat b,
+.breakdown-sum,
+.tx-amount,
+.account-balance,
+.history-item .h-amount,
+.items-list b,
+.calendar-item b,
+.filter-summary b,
+.mini-stat b,
+.savings-row > b:not(.savings-source) {
+  white-space: nowrap;
+  flex-shrink: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+/* Сводка НС: пояснения выравниваются влево, длинный статус — отдельной строкой */
+.savings-row > span {
+  min-width: 0;
+  text-align: left;
+}
+
+.savings-row--source {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.savings-row--source > b,
+.savings-row > b.savings-source {
+  max-width: 100%;
+  flex-shrink: 1;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }

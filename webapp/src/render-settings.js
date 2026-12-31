@@ -3,11 +3,12 @@
 // через init-объект createSettingsRenderController().
 
 import { APP_VERSION } from './constants.js';
-import { esc, fmtMoney, formatDateTimeMsk, round2 } from './format.js';
+import { esc, formatDateTimeMsk, formatNumberInput, round2 } from './format.js';
 import { moneyHtml, nowrapHtml, wrapNumericUnits } from './format-ui.js';
 import { icon } from './icons.js';
 import { getInitData } from './telegram.js';
 import { getNotifyPref, getPwaPushPref, hasWebPushConfig } from './reminders.js';
+import { SAVINGS_DIRTY_HINT } from '../../tgcloud/lib/savings.js';
 
 export function createSettingsRenderController(options) {
   const opts = options && typeof options === 'object' ? options : {};
@@ -93,9 +94,12 @@ export function createSettingsRenderController(options) {
     const historyCount = (d.history || []).length;
     const subStats = subscriptionStatsOf(d);
     const s = d.settings || {};
+    const isLocalMode = getAppMode() === 'local';
     const lastBackupText = s.last_backup_at
       ? formatDateTimeMsk(s.last_backup_at) + ' МСК'
-      : 'ещё не делался';
+      : isLocalMode
+        ? 'ещё не скачивался'
+        : 'ещё не делался';
     const hourRaw = Number(s.notification_hour_msk);
     const notifyHour =
       Number.isInteger(hourRaw) && hourRaw >= 0 && hourRaw <= 23 ? hourRaw : 10;
@@ -177,16 +181,17 @@ export function createSettingsRenderController(options) {
       '<div class="section-card">' +
       '<div class="section-title">' + icon('archive') + ' Резервная копия и перенос</div>' +
       '<div class="field-hint">Полный бэкап: карты, подписки, настройки и история. ' +
-      (getAppMode() === 'local'
+      (isLocalMode
         ? 'Файл JSON или зашифрованный .enc сохранится в «Загрузки».'
         : 'Файл придёт документом в чат с ботом (как команда /export).') +
       ' Автобэкап в Telegram — каждый понедельник в 11:00 МСК (переключатель в «Синхронизация и бэкапы»). Импорт полностью заменит текущие данные.</div>' +
-      '<div class="field-hint">Последний бэкап: ' +
+      '<div class="field-hint">' +
+      (isLocalMode ? 'Локальный файл: ' : 'Последний бэкап: ') +
       esc(lastBackupText) +
       (s.last_backup_error ? ' · ошибка: ' + esc(s.last_backup_error) : '') +
       '</div>' +
       '<button type="button" class="btn btn-primary" data-action="download-backup">' +
-      (getAppMode() === 'local' ? icon('download') + 'Скачать бэкап' : icon('upload') + 'Отправить бэкап в чат') +
+      (isLocalMode ? icon('download') + 'Скачать локальный бэкап' : icon('upload') + 'Отправить бэкап в чат') +
       '</button>' +
       '<button type="button" class="btn btn-ghost" data-action="pick-import">' + icon('download') + ' Восстановить из JSON / .enc</button>' +
       '</div>' +
@@ -276,11 +281,19 @@ export function createSettingsRenderController(options) {
             : 0,
       ) || 0,
     );
+    const savedManual =
+      source.manualAmount != null
+        ? source.manualAmount
+        : s.savings_override != null
+          ? s.savings_override
+          : d.settings && d.settings.savings_override != null
+            ? d.settings.savings_override
+            : null;
     const overrideDisplay = hasPrimary
       ? String(primaryBalance)
-      : s.savings_override == null
+      : savedManual == null
         ? ''
-        : esc(s.savings_override);
+        : esc(formatNumberInput(savedManual));
     const overrideAttrs = hasPrimary ? ' disabled readonly aria-readonly="true"' : '';
     const overrideLabel = hasPrimary
       ? 'Сумма на счёте, ₽ (из основного НС)'
@@ -290,8 +303,10 @@ export function createSettingsRenderController(options) {
         (primary && primary.name ? ' «' + esc(primary.name) + '»' : '') +
         '. Ручное значение не используется, пока выбран основной НС.</div>'
       : '<div class="field-hint" id="savings-override-hint">Ручная сумма для расчёта. Если выбрать основной НС в «Счетах», сумма будет браться из него.</div>';
-    const sourceText =
-      source.label + (source.hasExplicit ? ' · ' + fmtMoney(source.amount) : '');
+    const periodLabel =
+      s.monthly_period_label ||
+      (s.days_in_month ? 'за ' + s.days_in_month + ' дн.' : 'в среднем за мес.');
+    const sourceText = source.status || source.label || '';
     return (
       '<div class="section-card" id="savings-settings-card">' +
       '<div class="section-title">' + icon('wallet') + ' Накопительный счёт (НС)</div>' +
@@ -314,20 +329,25 @@ export function createSettingsRenderController(options) {
       overrideHint +
       '</div>' +
       '</div>' +
+      '<div class="field-hint savings-dirty-hint hidden" id="savings-dirty-hint" role="status">' +
+      esc(SAVINGS_DIRTY_HINT) +
+      '</div>' +
       '<button type="button" class="btn btn-primary" data-action="save-savings">' + icon('download') + ' Сохранить ставку</button>' +
       '<div class="savings-results">' +
-      '<div class="savings-row"><span>Источник суммы</span><b id="sv-source">' +
+      '<div class="savings-row savings-row--source"><span>Источник суммы</span><b id="sv-source" class="savings-source savings-source--' +
+      esc(source.source || 'fallback') +
+      '">' +
       wrapNumericUnits(sourceText) +
       '</b></div>' +
       '<div class="savings-row"><span>Сумма для расчёта</span><b id="sv-amount">' +
-      moneyHtml(s.amount) +
+      moneyHtml(source.amount != null ? source.amount : s.amount) +
       '</b></div>' +
       '<div class="savings-row"><span>Доход в день</span><b id="sv-daily">' +
       moneyHtml(s.daily) +
       '</b></div>' +
-      '<div class="savings-row main"><span>Доход за месяц (' +
-      nowrapHtml(esc(s.days_in_month) + ' дн.') +
-      ')</span><b id="sv-monthly">' +
+      '<div class="savings-row main"><span>Доход за месяц (<span id="sv-period-label">' +
+      nowrapHtml(periodLabel) +
+      '</span>)</span><b id="sv-monthly">' +
       moneyHtml(s.monthly) +
       '</b></div>' +
       '<div class="savings-row"><span>Накоплено к сегодня (' +
