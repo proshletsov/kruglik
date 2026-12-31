@@ -41,6 +41,9 @@ import {
   getUpcomingSubscriptionCharges,
   normalizeGraceType,
   normalizeFrozen,
+  normalizeGraceExtensionEnabled,
+  isGraceExtensionEnabled,
+  graceExtensionDueDate,
 } from './picker.js';
 import {
   resolveCardTariff,
@@ -763,7 +766,12 @@ function normalizeReminders(value) {
 
 /* ---------------- Расчёт дедлайнов и статусов ---------------- */
 
-export function effectiveDueDate(card, today) {
+function applyGraceExtension(card, due) {
+  if (!due || !isGraceExtensionEnabled(card)) return due;
+  return graceExtensionDueDate(card, due) || due;
+}
+
+function baseDueDate(card, today) {
   switch (card.type) {
     case 'fixed_cycle':
       if (isValidDateOnly(card.next_due_date)) return card.next_due_date;
@@ -791,6 +799,10 @@ export function effectiveDueDate(card, today) {
     default:
       return null;
   }
+}
+
+export function effectiveDueDate(card, today) {
+  return applyGraceExtension(card, baseDueDate(card, today));
 }
 
 export function effectiveAmount(card) {
@@ -855,7 +867,7 @@ function floatingSpendDueDate(card, today) {
   const debt = round2(card.debt);
   const currentDue = effectiveDueDate(card, today);
   if (debt > 0.005 && currentDue && currentDue >= today) return currentDue;
-  return floatingGraceDueFrom(today, card);
+  return applyGraceExtension(card, floatingGraceDueFrom(today, card));
 }
 
 /** Дедлайн новой траты по фиксированному циклу: ближайшая выписка после today
@@ -863,7 +875,10 @@ function floatingSpendDueDate(card, today) {
 function fixedCycleSpendDueDate(card, today) {
   const statementDay = Number(card.statement_day) || 1;
   const dueDay = Number(card.due_day) || 1;
-  return fixedCycleGraceDue(computeFixedNextDue(statementDay, dueDay, today), card);
+  return applyGraceExtension(
+    card,
+    fixedCycleGraceDue(computeFixedNextDue(statementDay, dueDay, today), card),
+  );
 }
 
 /** Дедлайн новой траты по концу месяца: при активном долге — действующий
@@ -871,8 +886,12 @@ function fixedCycleSpendDueDate(card, today) {
 function endOfMonthSpendDueDate(card, today) {
   const debt = round2(card.debt);
   const stored = isValidDateOnly(card.due_date) ? card.due_date : null;
-  if (debt > 0.005 && stored && stored >= today) return stored;
-  return computeNextEndOfMonthDue(today, card.offset_days ?? 1);
+  const currentDue = effectiveDueDate(card, today);
+  if (debt > 0.005 && stored && currentDue && currentDue >= today) return currentDue;
+  return applyGraceExtension(
+    card,
+    computeNextEndOfMonthDue(today, card.offset_days ?? 1),
+  );
 }
 
 /** Дедлайн новой траты по Кубышке: активный долг → его дедлайн, иначе +срок. */
@@ -880,7 +899,7 @@ function kubyshkaSpendDueDate(card, today) {
   const debt = round2(card.debt);
   const currentDue = effectiveDueDate(card, today);
   if (debt > 0.005 && currentDue && currentDue >= today) return currentDue;
-  return addDays(today, Number(card.default_days) || 6);
+  return applyGraceExtension(card, addDays(today, Number(card.default_days) || 6));
 }
 
 /**
@@ -894,17 +913,17 @@ function computeSpendTodayPick(card, today) {
       due = floatingSpendDueDate(card, today);
       break;
     case 'tranche_monthly':
-      due = monthlyTrancheDueDate(today, card);
+      due = applyGraceExtension(card, monthlyTrancheDueDate(today, card));
       break;
     case 'tranche_grace':
-      due = trancheGraceSpendDueDate(card, today);
+      due = applyGraceExtension(card, trancheGraceSpendDueDate(card, today));
       break;
     case 'kubyshka':
       due = kubyshkaSpendDueDate(card, today);
       break;
     case 'installment_schedule': {
       const list = sortDated(card.schedule).filter((s) => s.date >= today);
-      due = list.length ? list[0].date : null;
+      due = list.length ? applyGraceExtension(card, list[0].date) : null;
       break;
     }
     case 'fixed_cycle':
@@ -915,7 +934,7 @@ function computeSpendTodayPick(card, today) {
       due = endOfMonthSpendDueDate(card, today);
       break;
     default:
-      due = effectiveDueDate(card, today);
+      due = applyGraceExtension(card, baseDueDate(card, today));
       break;
   }
   if (!due) return { pick_due_date: null, pick_free_days: null };
@@ -928,7 +947,8 @@ function computeSpendTodayPick(card, today) {
 
 export function enrichCard(card, today) {
   const debt = round2(card.debt);
-  const due = effectiveDueDate(card, today);
+  const baseDue = baseDueDate(card, today);
+  const due = applyGraceExtension(card, baseDue);
   const active = debt > 0.005 || (card.type === 'kubyshka' && Boolean(due));
   const daysLeft = due ? daysBetween(today, due) : null;
   const amountDue = effectiveAmount(card);
@@ -1070,6 +1090,9 @@ export function enrichCard(card, today) {
     is_frozen: normalizeFrozen(card.is_frozen),
     grace_extension_days: normalizeExtraDays(card.grace_extension_days, 0),
     grace_extension_cost: parseOptionalAmount(card.grace_extension_cost),
+    grace_extension_enabled: isGraceExtensionEnabled(card),
+    grace_extension_due_date: graceExtensionDueDate(card, baseDue),
+    base_due_date: baseDue,
     grace_penalty: round2(gracePenalty),
     penalty_base: round2(penaltyBase),
     daily_penalty: dailyPenalty,
@@ -2081,6 +2104,17 @@ export async function saveCard(rawInput) {
         graceExtensionDays = parsed;
       }
     }
+    let graceExtensionEnabled = normalizeGraceExtensionEnabled(
+      existing?.grace_extension_enabled,
+      graceExtensionDays,
+    );
+    if (hasOwn(input, 'grace_extension_enabled')) {
+      graceExtensionEnabled = normalizeGraceExtensionEnabled(
+        input.grace_extension_enabled,
+        graceExtensionDays,
+      );
+    }
+    if (graceExtensionDays <= 0) graceExtensionEnabled = false;
     let graceExtensionCost = parseOptionalAmount(existing?.grace_extension_cost);
     if (hasOwn(input, 'grace_extension_cost')) {
       const raw = input.grace_extension_cost;
@@ -2179,6 +2213,7 @@ export async function saveCard(rawInput) {
         ? normalizeFrozen(input.is_frozen)
         : normalizeFrozen(existing?.is_frozen),
       grace_extension_days: graceExtensionDays,
+      grace_extension_enabled: graceExtensionEnabled,
       grace_extension_cost: graceExtensionCost,
       created_at: existing?.created_at ?? new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -4648,6 +4683,12 @@ export async function restoreBackup(rawInput) {
     if (c.grace_extension_cost !== undefined) {
       const gec = Number(c.grace_extension_cost);
       out.grace_extension_cost = Number.isFinite(gec) && gec > 0 ? round2(gec) : null;
+    }
+    if (c.grace_extension_enabled !== undefined) {
+      out.grace_extension_enabled = normalizeGraceExtensionEnabled(
+        c.grace_extension_enabled,
+        out.grace_extension_days ?? c.grace_extension_days ?? 0,
+      );
     }
     return out;
   });

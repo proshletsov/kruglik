@@ -30,6 +30,7 @@ import { normalizeIcsScope } from '../../tgcloud/lib/ics.js';
 import {
   rankCardsForPayment,
   graceExtensionDueDate,
+  isGraceExtensionEnabled,
   calculateCarouselProfit,
 } from '../../tgcloud/lib/picker.js';
 
@@ -4461,11 +4462,13 @@ import {
   function openQuickEditModal(id) {
     const card = getCard(id);
     if (!card) return;
+    const extensionEnabled = isGraceExtensionEnabled(card);
+    const extensionDays = Number(card.grace_extension_days) || 0;
     const dateValue =
       card.type === 'fixed_cycle'
-        ? card.next_due_date || card.due_date_effective || ''
-        : card.due_date_effective || card.due_date || '';
-    const dateLabel =
+        ? card.next_due_date || card.base_due_date || card.due_date_effective || ''
+        : card.base_due_date || card.due_date || card.due_date_effective || '';
+    const baseDateLabel =
       card.type === 'fixed_cycle'
         ? 'Ближайший дедлайн'
         : card.type === 'kubyshka'
@@ -4475,6 +4478,15 @@ import {
             : card.type === 'installment_schedule'
               ? 'Дата ближайшего списания'
               : 'Дедлайн';
+    const dateLabel = extensionEnabled ? baseDateLabel + ' (базовый)' : baseDateLabel;
+    const extensionHint =
+      extensionEnabled && extensionDays > 0 && card.due_date_effective
+        ? '<div class="field-hint">С учётом платного продления (+' +
+          esc(extensionDays) +
+          ' дн.): ' +
+          dateHtml(formatDateRu(card.due_date_effective)) +
+          '</div>'
+        : '';
     const html =
       '<div class="modal-header"><div class="modal-title">' + icon('zap') + ' Быстрое редактирование</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
@@ -4498,6 +4510,7 @@ import {
       '</label><input name="due_date" type="date" value="' +
       esc(dateValue) +
       '"></div>' +
+      extensionHint +
       '<div class="field-hint">Можно изменить только долг или только дату. Для смены типа, траншей/графика и грейса — «' + icon('edit') + 'Изменить».</div>' +
       '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
       '<button type="submit" class="btn btn-primary">' + icon('download') + ' Сохранить</button></div>' +
@@ -4626,13 +4639,23 @@ import {
       card.grace_extension_cost != null && Number(card.grace_extension_cost) > 0
         ? Number(card.grace_extension_cost)
         : null;
-    const extensionDue = graceExtensionDueDate(card, entry.due_date || card.due_date_effective);
+    const extensionEnabled = extensionDays > 0 && isGraceExtensionEnabled(card);
+    const extensionBase = card.base_due_date || card.due_date || entry.due_date || card.due_date_effective;
+    const extensionDue = graceExtensionDueDate(card, extensionBase);
     if (extensionDays > 0) {
       meta.push(
-        nowrapHtml('+' + extensionDays + ' дн.') +
-          ' при платном продлении' +
-          (extensionDue ? ' (до ' + dateHtml(formatDateRu(extensionDue)) + ')' : '') +
-          (extensionCost ? ' · ' + moneyHtml(extensionCost) : ''),
+        extensionEnabled
+          ? 'Включено платное продление (' +
+              nowrapHtml('+' + extensionDays + ' дн.') +
+              (extensionBase
+                ? ', базовый срок до ' + dateHtml(formatDateRu(extensionBase))
+                : '') +
+              ')' +
+              (extensionCost ? ' · ' + moneyHtml(extensionCost) : '')
+          : nowrapHtml('+' + extensionDays + ' дн.') +
+              ' при платном продлении' +
+              (extensionDue ? ' (до ' + dateHtml(formatDateRu(extensionDue)) + ')' : '') +
+              (extensionCost ? ' · ' + moneyHtml(extensionCost) : ''),
       );
     }
     return (
@@ -5243,6 +5266,7 @@ import {
     const frozen = c.is_frozen === true;
     const extensionDays = Number(c.grace_extension_days) > 0 ? Number(c.grace_extension_days) : '';
     const extensionCost = Number(c.grace_extension_cost) > 0 ? c.grace_extension_cost : '';
+    const extensionEnabled = extensionDays !== '' && isGraceExtensionEnabled(c);
     return (
       '<div class="section-heading">' + icon('card') + ' Тарифы, грейс и комиссии</div>' +
       '<div class="field-row">' +
@@ -5277,7 +5301,10 @@ import {
       '<div class="field"><label>Стоимость продления, ₽ (опц.)</label><input name="grace_extension_cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="например 1200" value="' +
       esc(extensionCost) +
       '"></div></div>' +
-      '<div class="field-hint">Ставки и комиссия подставляются по банку из названия карты или шаблона (Альфа, Сбер, ВТБ, Т-Банк), но их можно указать точно по договору. «Проценты без грейса (при мин. платеже)» — оценка процентов при непогашении выписки вовремя; долг по наличным/переводам считается по повышенной ставке. Если банк предлагает платное продление (например, Альфа-Банк 60 → 100 дней: +40 дн.), укажите дни и стоимость — подсказка появится на карточке и в пикере.</div>'
+      '<div class="checkbox-row"><input type="checkbox" name="grace_extension_enabled" id="card-grace-extension-enabled"' +
+      (extensionEnabled ? ' checked' : '') +
+      '><label for="card-grace-extension-enabled">Платное продление грейса включено (учитывать продлённый срок)</label></div>' +
+      '<div class="field-hint">Ставки и комиссия подставляются по банку из названия карты или шаблона (Альфа, Сбер, ВТБ, Т-Банк), но их можно указать точно по договору. «Проценты без грейса (при мин. платеже)» — оценка процентов при непогашении выписки вовремя; долг по наличным/переводам считается по повышенной ставке. Если банк предлагает платное продление (например, Альфа-Банк 60 → 100 дней: +40 дн.), укажите дни и стоимость: с включённой галочкой карточка, шкала и расчёты используют продлённый срок, без неё показывается подсказка о доступной опции.</div>'
     );
   }
 
@@ -5318,6 +5345,7 @@ import {
       grace_calendar_months: 0,
       grace_start_day: '',
       grace_extension_days: '',
+      grace_extension_enabled: false,
       grace_extension_cost: '',
       min_payment_day: '',
       min_payment_percent: '',
@@ -5710,6 +5738,7 @@ import {
       grace_type: String(fd.get('grace_type') || 'unfair').trim(),
       is_frozen: fd.has('is_frozen'),
       grace_extension_days: String(fd.get('grace_extension_days') || '').trim(),
+      grace_extension_enabled: fd.has('grace_extension_enabled'),
       grace_extension_cost: String(fd.get('grace_extension_cost') || '').trim(),
     };
     if (

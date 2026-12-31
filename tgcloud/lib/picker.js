@@ -50,6 +50,29 @@ export function graceExtensionDueDate(card, baseDue) {
   return addDays(baseDue, Math.round(days));
 }
 
+/**
+ * Флаг «платное продление грейса включено».
+ * Если в старой карте сохранены только дни продления без флага — считаем
+ * продление включённым (обратная совместимость); явный false выключает опцию.
+ */
+export function normalizeGraceExtensionEnabled(value, days) {
+  const d = Number(days);
+  if (!Number.isFinite(d) || d <= 0) return false;
+  if (value === undefined || value === null || value === '') return true;
+  return (
+    value === true ||
+    value === 'true' ||
+    value === 'on' ||
+    value === '1' ||
+    value === 1
+  );
+}
+
+export function isGraceExtensionEnabled(card) {
+  if (!card || typeof card !== 'object') return false;
+  return normalizeGraceExtensionEnabled(card.grace_extension_enabled, card.grace_extension_days);
+}
+
 function firstValidDate(...values) {
   for (const v of values) {
     if (isPositiveDate(v)) return v;

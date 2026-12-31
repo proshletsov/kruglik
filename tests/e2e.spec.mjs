@@ -17,6 +17,13 @@ function formatRuDate(iso) {
   return m ? m[3] + '.' + m[2] + '.' + m[1] : '—';
 }
 
+function addDaysIso(iso, days) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  if (!m) return '';
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) + Number(days) * 86400000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 test.beforeEach(async ({ context }) => {
   // Детерминированный кэш курсов ЦБ (USD 80, EUR 90) и запрет реальной сети.
   await context.route('https://www.cbr.ru/**', function (route) {
@@ -1558,12 +1565,88 @@ test('Т-Банк лимиты Pro/Premium, продление грейса и �
   await expect(alfaCard).toContainText('+40 дн. при платном продлении');
   await expect(alfaCard).toContainText('(до 04.04.2027)');
   await expect(alfaCard).toContainText('1 200');
+  await expect(alfaCard.locator('.due-date')).toHaveText('23.02.2027');
+  await expect(
+    alfaCard.locator('.grace-ruler-wrap .grace-ruler-edge').last(),
+  ).toHaveText('60 дн.');
 
   await page.click('.payments-picker-btn');
   const alfaPickerCard = page.locator('.picker-card', { hasText: 'Альфа 60 → 100' });
   await expect(alfaPickerCard).toContainText('+40 дн. при платном продлении');
   await expect(alfaPickerCard).toContainText('(до 04.04.2027)');
   await expect(alfaPickerCard).toContainText('1 200');
+  await expect(alfaPickerCard).toContainText('23.02.2027');
+  await page.click('.modal-close[data-modal-action="close"]');
+
+  // 3. Включённое платное продление: дата, бейдж, шкала и пикер — по продлённому сроку.
+  const todayMsk = await page.evaluate(function () {
+    return new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  });
+  const extBaseDue = addDaysIso(todayMsk, 57);
+  const extDue = addDaysIso(todayMsk, 97);
+  const extBaseDueRu = formatRuDate(extBaseDue);
+  const extDueRu = formatRuDate(extDue);
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await expect(page.locator('#card-form')).toBeVisible();
+  await page.fill('#card-form input[name="name"]', 'Альфа 60 → 100 (продлено)');
+  await page.fill('#card-form input[name="debt"]', '10000');
+  await page.selectOption('#card-form select[name="type"]', 'floating_grace');
+  await page.fill('#card-form input[name="grace_days"]', '60');
+  await page.fill('#card-form input[name="due_date"]', extBaseDue);
+  await page.fill('#card-form input[name="grace_extension_days"]', '40');
+  await page.fill('#card-form input[name="grace_extension_cost"]', '1200');
+  await page.check('#card-form input[name="grace_extension_enabled"]');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+  const extCard = page.locator('.card', { hasText: 'Альфа 60 → 100 (продлено)' });
+  await expect(extCard.locator('.due-date')).toHaveText(extDueRu);
+  await expect(extCard.locator('.status-badge')).toHaveText('Через 97 дн.');
+  await expect(
+    extCard.locator('.grace-ruler-wrap .grace-ruler-edge').last(),
+  ).toHaveText('100 дн.');
+  const extRulerPos = await extCard
+    .locator('.grace-ruler')
+    .evaluate(function (el) {
+      return parseFloat(el.style.getPropertyValue('--ruler-pos'));
+    });
+  expect(extRulerPos).toBe(97);
+  await expect(extCard).toContainText('Включено платное продление');
+  await expect(extCard).toContainText('+40 дн.');
+  await expect(extCard).toContainText('базовый срок до ' + extBaseDueRu);
+  await expect(extCard).toContainText('1 200');
+
+  // Пикер показывает продлённый дедлайн и поясняет базовый срок.
+  await page.click('.payments-picker-btn');
+  const extPickerCard = page.locator('.picker-card', {
+    hasText: 'Альфа 60 → 100 (продлено)',
+  });
+  await expect(extPickerCard).toContainText(extDueRu);
+  await expect(extPickerCard).toContainText('Включено платное продление');
+  await expect(extPickerCard).toContainText('базовый срок до ' + extBaseDueRu);
+  await page.click('.modal-close[data-modal-action="close"]');
+
+  // Фильтр «≤2 дн.» учитывает продлённую дату: база t+1 с +40 дн. уже не срочная.
+  const urgentBaseDue = addDaysIso(todayMsk, 1);
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await expect(page.locator('#card-form')).toBeVisible();
+  await page.fill('#card-form input[name="name"]', 'Альфа 60 → 100 (база завтра)');
+  await page.fill('#card-form input[name="debt"]', '1000');
+  await page.selectOption('#card-form select[name="type"]', 'floating_grace');
+  await page.fill('#card-form input[name="grace_days"]', '60');
+  await page.fill('#card-form input[name="due_date"]', urgentBaseDue);
+  await page.fill('#card-form input[name="grace_extension_days"]', '40');
+  await page.check('#card-form input[name="grace_extension_enabled"]');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+  const urgentExtCard = page.locator('.card', { hasText: 'Альфа 60 → 100 (база завтра)' });
+  await expect(urgentExtCard.locator('.status-badge')).toHaveText('Через 41 дн.');
+  await page.click('.urgent-toggle');
+  await expect(page.locator('.card', { hasText: 'Альфа 60 → 100 (база завтра)' })).toHaveCount(0);
+  await page.click('.urgent-toggle');
+  await expect(urgentExtCard).toBeVisible();
+
   const finalOverflow = await page.evaluate(function () {
     return document.documentElement.scrollWidth - window.innerWidth;
   });

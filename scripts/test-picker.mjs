@@ -486,21 +486,54 @@ eq(
   'Pro: перевод 50k сверх остатка не проходит',
 );
 
-/* 10. Платное продление грейса: поля модели и безопасные дефолты */
+/* 10. Платное продление грейса: поля модели, флаг включения и расчёты */
 const extDefaults = cardsLib.enrichCard(oldCard, '2026-12-25');
 eq(extDefaults.grace_extension_days, 0, 'grace_extension_days default 0');
 eq(extDefaults.grace_extension_cost, null, 'grace_extension_cost default null');
+eq(extDefaults.grace_extension_enabled, false, 'grace_extension_enabled default false');
+eq(extDefaults.base_due_date, '2027-01-15', 'base_due_date = базовый дедлайн');
 eq(
   extDefaults.grace_penalty > 0 && extDefaults.pick_due_date === '2027-01-15',
   true,
   'продление не ломает базовый расчёт грейса',
 );
+// Legacy-карта: дни продления указаны, флага нет → продление считается включённым.
 const extCard = cardsLib.enrichCard(
   { ...oldCard, grace_extension_days: 40, grace_extension_cost: 1200 },
   '2026-12-25',
 );
 eq(extCard.grace_extension_days, 40, 'grace_extension_days preserved');
 eq(extCard.grace_extension_cost, 1200, 'grace_extension_cost preserved');
+eq(extCard.grace_extension_enabled, true, 'legacy без флага + дни → продление включено');
+eq(extCard.base_due_date, '2027-01-15', 'enabled: base_due_date сохранён');
+eq(extCard.due_date_effective, '2027-02-24', 'enabled: due_date_effective = база + 40 дн.');
+eq(extCard.days_left, 61, 'enabled: days_left учитывает продление');
+eq(extCard.status_text, 'Через 61 дн.', 'enabled: бейдж показывает продлённый срок');
+eq(extCard.grace_extension_due_date, '2027-02-24', 'enabled: grace_extension_due_date');
+eq(extCard.pick_due_date, '2027-02-24', 'enabled: pick_due_date по продлённому сроку');
+eq(extCard.pick_free_days, 61, 'enabled: pick_free_days по продлённому сроку');
+// Явно выключенное продление сохраняет прежнее поведение.
+const extDisabled = cardsLib.enrichCard(
+  {
+    ...oldCard,
+    grace_extension_days: 40,
+    grace_extension_cost: 1200,
+    grace_extension_enabled: false,
+  },
+  '2026-12-25',
+);
+eq(extDisabled.grace_extension_enabled, false, 'disabled: флаг выключен');
+eq(extDisabled.due_date_effective, '2027-01-15', 'disabled: due_date_effective = базовый дедлайн');
+eq(extDisabled.days_left, 21, 'disabled: days_left = базовые дни');
+eq(extDisabled.status_text, 'Через 21 дн.', 'disabled: бейдж показывает базовый срок');
+eq(extDisabled.grace_extension_due_date, '2027-02-24', 'disabled: дата опции всё ещё считается');
+eq(extDisabled.pick_due_date, '2027-01-15', 'disabled: pick_due_date = базовый дедлайн');
+// Пустой/нулевой срок продления всегда выключает опцию.
+const extZeroEnabled = cardsLib.enrichCard(
+  { ...oldCard, grace_extension_days: 0, grace_extension_enabled: true },
+  '2026-12-25',
+);
+eq(extZeroEnabled.grace_extension_enabled, false, 'days=0 + enabled=true → выключено');
 eq(
   graceExtensionDueDate(extCard, '2027-01-15'),
   '2027-02-24',
@@ -519,6 +552,40 @@ const extBad = cardsLib.enrichCard(
 );
 eq(extBad.grace_extension_days, 0, 'grace_extension_days invalid → 0');
 eq(extBad.grace_extension_cost, null, 'grace_extension_cost invalid → null');
+eq(extBad.grace_extension_enabled, false, 'grace_extension_days invalid → выключено');
+
+// Сортировка по срочности использует продлённую дату.
+const sortedExt = cardsLib.sortCardsForUi([
+  { ...extCard, id: 10, name: 'Продлённая' },
+  { ...cardsLib.enrichCard({ ...oldCard, id: 11, name: 'Обычная', due_date: '2027-02-01' }, '2026-12-25') },
+]);
+eq(sortedExt[0].name, 'Обычная', 'sortCardsForUi: карта с базовым 01.02 раньше продлённой (24.02)');
+eq(sortedExt[1].name, 'Продлённая', 'sortCardsForUi: продлённая карта сортируется по due_date_effective');
+
+// Пикер использует продлённый дедлайн и свободные дни.
+const extPicker = rankCardsForPayment(
+  [{ ...extCard, credit_limit: 100000 }],
+  { amount: 1000, today: '2026-12-25', savingsRate: 10, savingsBalance: 100000 },
+);
+eq(extPicker.eligible.length, 1, 'пикер: карта с продлением доступна');
+eq(extPicker.eligible[0].due_date, '2027-02-24', 'пикер: due_date = продлённый дедлайн');
+eq(extPicker.eligible[0].free_days, 61, 'пикер: free_days = 61');
+near(extPicker.eligible[0].profit, 16.71, 'пикер: профит считается за 61 день');
+const extPickerOff = rankCardsForPayment(
+  [{ ...extDisabled, credit_limit: 100000 }],
+  { amount: 1000, today: '2026-12-25', savingsRate: 10, savingsBalance: 100000 },
+);
+eq(extPickerOff.eligible[0].due_date, '2027-01-15', 'пикер disabled: базовый дедлайн');
+eq(extPickerOff.eligible[0].free_days, 21, 'пикер disabled: 21 день');
+
+// «Профит от карусели» учитывает продлённые дни.
+const extProfit = calculateCarouselProfit([extCard], { rate: 20 }, { today: '2026-12-25' });
+eq(extProfit.breakdown[0].days_left, 61, 'карусель enabled: days_left = 61');
+near(extProfit.breakdown[0].until_due_profit, 1671.23, 'карусель enabled: доход до погашения за 61 день');
+const extProfitOff = calculateCarouselProfit([extDisabled], { rate: 20 }, { today: '2026-12-25' });
+eq(extProfitOff.breakdown[0].days_left, 21, 'карусель disabled: days_left = 21');
+near(extProfitOff.breakdown[0].until_due_profit, 575.34, 'карусель disabled: доход за 21 день');
+ok(extProfit.until_due_profit > extProfitOff.until_due_profit, 'карусель: продление увеличивает доход до погашения');
 
 kv._reset();
 const savedExt = await cardsLib.saveCard({
@@ -531,6 +598,17 @@ const savedExt = await cardsLib.saveCard({
 });
 eq(savedExt.card.grace_extension_days, 40, 'saveCard: grace_extension_days');
 eq(savedExt.card.grace_extension_cost, 1200, 'saveCard: grace_extension_cost');
+eq(savedExt.card.grace_extension_enabled, true, 'saveCard: legacy-флаг → включено');
+const savedExtOff = await cardsLib.saveCard({
+  name: 'Альфа 60 → 100 (выкл)',
+  owner: 'me',
+  type: 'floating_grace',
+  grace_days: 60,
+  grace_extension_days: 40,
+  grace_extension_cost: 1200,
+  grace_extension_enabled: false,
+});
+eq(savedExtOff.card.grace_extension_enabled, false, 'saveCard: явный false сохраняется');
 const savedDefaults = await cardsLib.saveCard({
   name: 'Без продления',
   owner: 'me',
@@ -539,6 +617,7 @@ const savedDefaults = await cardsLib.saveCard({
 });
 eq(savedDefaults.card.grace_extension_days, 0, 'saveCard: grace_extension_days default 0');
 eq(savedDefaults.card.grace_extension_cost, null, 'saveCard: grace_extension_cost default null');
+eq(savedDefaults.card.grace_extension_enabled, false, 'saveCard: grace_extension_enabled default false');
 const clearedExt = await cardsLib.saveCard({
   id: savedExt.card.id,
   grace_extension_days: '',
@@ -546,6 +625,7 @@ const clearedExt = await cardsLib.saveCard({
 });
 eq(clearedExt.card.grace_extension_days, 0, 'saveCard: очистка grace_extension_days');
 eq(clearedExt.card.grace_extension_cost, null, 'saveCard: очистка grace_extension_cost');
+eq(clearedExt.card.grace_extension_enabled, false, 'saveCard: очистка дней выключает продление');
 
 /* 11. Шаблоны WB Кэш / Сбер · Фикс: конец месяца включительно и лимиты вывода */
 function templateByKey(key) {

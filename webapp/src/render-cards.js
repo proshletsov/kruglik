@@ -635,15 +635,26 @@ export function createCardsRenderController(options) {
       c.grace_extension_cost != null && Number(c.grace_extension_cost) > 0
         ? Number(c.grace_extension_cost)
         : null;
-    const extensionDue = graceExtensionDueDate(c, c.due_date_effective || c.due_date);
+    const extensionEnabled = extensionDays > 0 && c.grace_extension_enabled !== false;
+    const baseDue = c.base_due_date || c.due_date_effective || c.due_date;
+    const extensionDue = graceExtensionDueDate(c, baseDue);
     const graceExtensionLine =
       extensionDays > 0
-        ? '<div class="card-note grace-extension-note">' + icon('clock') + ' ' +
-          nowrapHtml('+' + extensionDays + ' дн.') +
-          ' при платном продлении' +
-          (extensionDue ? ' (до ' + dateHtml(formatDateRu(extensionDue)) + ')' : '') +
-          (extensionCost ? ' · ' + moneyHtml(extensionCost) : '') +
-          '</div>'
+        ? extensionEnabled
+          ? '<div class="card-note grace-extension-note grace-extension-note--enabled">' +
+            icon('clock') +
+            ' Включено платное продление (' +
+            nowrapHtml('+' + extensionDays + ' дн.') +
+            (baseDue ? ', базовый срок до ' + dateHtml(formatDateRu(baseDue)) : '') +
+            ')' +
+            (extensionCost ? ' · ' + moneyHtml(extensionCost) : '') +
+            '</div>'
+          : '<div class="card-note grace-extension-note">' + icon('clock') + ' ' +
+            nowrapHtml('+' + extensionDays + ' дн.') +
+            ' при платном продлении' +
+            (extensionDue ? ' (до ' + dateHtml(formatDateRu(extensionDue)) + ')' : '') +
+            (extensionCost ? ' · ' + moneyHtml(extensionCost) : '') +
+            '</div>'
         : '';
     const debtSub =
       c.amount_due !== c.debt
@@ -651,16 +662,19 @@ export function createCardsRenderController(options) {
         : '';
     const rulerLeft =
       c.active && c.days_left != null ? Math.max(0, Number(c.days_left) || 0) : 0;
+    const extensionSpan = extensionEnabled ? extensionDays : 0;
+    const baseRulerLeft = Math.max(0, rulerLeft - extensionSpan);
     let rulerSpan = 30;
     if (c.type === 'kubyshka') {
-      rulerSpan = Math.max(Number(c.default_days) || 6, rulerLeft);
-    } else if (c.type === 'fixed_cycle' && c.last_statement_date && c.due_date_effective) {
-      const cycleSpan = daysBetweenClient(c.last_statement_date, c.due_date_effective);
-      rulerSpan = cycleSpan && cycleSpan > 0 ? Math.max(cycleSpan, rulerLeft) : 30;
+      rulerSpan = Math.max(Number(c.default_days) || 6, baseRulerLeft);
+    } else if (c.type === 'fixed_cycle' && c.last_statement_date && baseDue) {
+      const cycleSpan = daysBetweenClient(c.last_statement_date, baseDue);
+      rulerSpan = cycleSpan && cycleSpan > 0 ? Math.max(cycleSpan, baseRulerLeft) : 30;
     } else {
       rulerSpan = Number(c.grace_days) > 0 ? Number(c.grace_days) : 30;
-      if (rulerLeft > rulerSpan) rulerSpan = rulerLeft;
+      if (baseRulerLeft > rulerSpan) rulerSpan = baseRulerLeft;
     }
+    rulerSpan += extensionSpan;
     // Длина отрезка показывает именно оставшиеся дни до дедлайна от полного срока.
     const rulerPct =
       c.active && rulerSpan > 0
