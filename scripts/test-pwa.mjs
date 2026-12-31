@@ -150,8 +150,8 @@ try {
     'Telegram-скрипт должен грузиться асинхронно и только при Telegram-контексте',
   );
   const appJs = readAppSrc();
-  ok(appJs.includes("APP_VERSION = '2.6.1'"), 'constants.js: версия приложения 2.6.1');
-  ok(read(outA, appFile).includes('2.6.1'), 'dist-pwa app.js содержит версию 2.6.1');
+  ok(appJs.includes("APP_VERSION = '2.6.2'"), 'constants.js: версия приложения 2.6.2');
+  ok(read(outA, appFile).includes('2.6.2'), 'dist-pwa app.js содержит версию 2.6.2');
   eq(read(outA, appFile), read(ROOT, 'webapp/app.js'), 'dist-pwa app.js должен совпадать с esbuild-минифицированным webapp/app.js');
   eq(read(outA, styleFile), read(ROOT, 'webapp/style.min.css'), 'dist-pwa style должен совпадать с esbuild-минифицированным webapp/style.min.css');
   ok(appJs.includes("APP_MODE = 'local'") && appJs.includes('ensureLocalBackend'), 'app.js не умеет включать локальный режим PWA (lazy backend)');
@@ -612,7 +612,7 @@ try {
 
   /* 6. Offline-бандл: ядро на месте, секретов и реальных данных нет */
   const bundle = read(outA, backendFile);
-  ok(bundle.includes('2.6.1'), 'backend-бандл содержит версию 2.6.1');
+  ok(bundle.includes('2.6.2'), 'backend-бандл содержит версию 2.6.2');
   ok(bundle.includes('CardMinderBackend'), 'backend-бандл не регистрирует CardMinderBackend');
   ok(bundle.includes('buildNotificationSchedule'), 'в бандле нет buildNotificationSchedule');
   ok(bundle.includes('cardminder-pwa') && bundle.includes('indexedDB'), 'в бандле нет браузерного IndexedDB-хранилища');
