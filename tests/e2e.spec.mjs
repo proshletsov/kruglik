@@ -158,6 +158,31 @@ test('PWA: загрузка → сейф → карта → SW offline', async (
   await page.fill('#card-form input[name="due_date"]', '2027-02-01');
   await page.click('#card-form button[type="submit"]');
   await expect(page.locator('body')).toContainText('Тестовая карта', { timeout: 15000 });
+  // Шкала карты: длина отрезка соответствует оставшимся дням от полного срока.
+  const cardRulerInfo = await page
+    .locator('.card', { hasText: 'Тестовая карта' })
+    .evaluate(function (card) {
+      const status = String(
+        (card.querySelector('.status-badge') || {}).textContent || '',
+      ).trim();
+      const edge = String(
+        (card.querySelector('.grace-ruler-wrap .grace-ruler-edge:last-child') || {})
+          .textContent || '',
+      ).trim();
+      const statusMatch = /^Через (\d+) дн\.$/.exec(status);
+      const spanMatch = /^(\d+)\s*дн\.$/.exec(edge);
+      const ruler = card.querySelector('.grace-ruler');
+      return {
+        daysLeft: statusMatch ? Number(statusMatch[1]) : null,
+        span: spanMatch ? Number(spanMatch[1]) : null,
+        pct: ruler ? parseFloat(ruler.style.getPropertyValue('--ruler-pos')) : NaN,
+      };
+    });
+  expect(cardRulerInfo.daysLeft).toBeGreaterThan(0);
+  expect(cardRulerInfo.span).toBeGreaterThan(0);
+  expect(cardRulerInfo.pct).toBe(
+    Math.min(100, Math.round((cardRulerInfo.daysLeft / cardRulerInfo.span) * 100)),
+  );
   // M-4: в local/PWA кэш состояния только в зашифрованном виде, legacy-ключи удалены.
   await expect
     .poll(
@@ -2110,7 +2135,7 @@ test('Профит от карусели: настройка ставки в «�
   await expect(profitCard).toContainText('Нажмите, чтобы изменить ставку');
   await expect(profitCard).not.toContainText('Как считается');
   await expect(profitCard.locator('.carousel-profit-breakdown')).toHaveCount(0);
-  await expect(profitCard.locator('#cp-note')).toBeHidden();
+  await expect(profitCard.locator('#cp-note')).toHaveCount(0);
   const compactBox = await profitCard.boundingBox();
   expect(compactBox && compactBox.height).toBeLessThanOrEqual(150);
 
@@ -2171,7 +2196,7 @@ test('Профит от карусели: настройка ставки в «�
   expect(modalGeometry.previewScrollWidth).toBeLessThanOrEqual(modalGeometry.previewWidth);
   expect(modalGeometry.modalHeight).toBeLessThanOrEqual(modalGeometry.vh - 100);
   await expect(modal.locator('.savings-formula-details summary')).toHaveText('Как считается');
-  await expect(modal.locator('.savings-formula-details')).toContainText('До дедлайна');
+  await expect(modal.locator('.savings-formula-details')).toContainText('В месяц = база в грейсе');
   await modal.locator('.savings-breakdown-details summary').click();
   const breakdownText = await page.locator('.carousel-profit-breakdown').innerText();
   expect(breakdownText).not.toContain('₽ ₽');
@@ -2208,22 +2233,24 @@ test('Профит от карусели: настройка ставки в «�
   await openSecondary(page, 'backup');
   await expect(page.locator('#savings-rate')).toHaveValue('20');
 
-  // Частичное покрытие: сумма на счёте 50 000 ₽ → ≈833 ₽/мес и мягкая пометка.
+  // Баланс НС больше не влияет на профит от карусели: 50 000 ₽ на счёте не меняют расчёт по долгу 100 000 ₽.
   await saveSettingsSavings('20', '50000');
   await openSecondary(page, 'debt');
   await expect(profitCard).toBeVisible({ timeout: 15000 });
-  await expect(profitCard).toContainText('≈833 ₽/мес');
+  await expect(profitCard).toContainText('≈1 667 ₽/мес');
   await expect(profitCard).toContainText('В грейсе: 100 000 ₽');
-  await expect(profitCard.locator('#cp-note')).toBeVisible();
-  await expect(profitCard.locator('#cp-note')).toContainText(
-    'На НС 50 000 ₽ — меньше долга в грейсе',
-  );
+  await expect(profitCard.locator('#cp-note')).toHaveCount(0);
+  await expect(profitCard).not.toContainText('Баланс НС');
+  await expect(profitCard).not.toContainText('На НС');
 
-  // Превью в модалке учитывает сумму НС; «Отмена» не меняет ставку.
+  // Превью в модалке считается только от базы в грейсе; «Отмена» не меняет ставку.
   await profitCard.click();
   await expect(modal).toBeVisible();
+  await expect(modal).not.toContainText('сумма НС');
+  await expect(modal).not.toContainText('Баланс НС');
+  await expect(modal).not.toContainText('при сохранении суммы на НС');
   await page.locator('#savings-modal-rate').fill('10');
-  await expect(page.locator('#savings-modal-preview')).toContainText('≈417 ₽/мес');
+  await expect(page.locator('#savings-modal-preview')).toContainText('≈833 ₽/мес');
   await modal.getByRole('button', { name: 'Отмена' }).click();
   await expect(modal).toHaveCount(0);
   await expect(profitCard).toContainText('ставка НС 20%');

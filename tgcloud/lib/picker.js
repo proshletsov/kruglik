@@ -163,19 +163,6 @@ export function calculateCarouselProfit(cards, savings, options) {
   const today = String(o.today || s.today || '');
   const rawRate = Number(String(s.rate == null ? '' : s.rate).replace(',', '.'));
   const rate = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : 0;
-  const rawBalance = Number(s.balance);
-  const balance = Number.isFinite(rawBalance) && rawBalance > 0 ? rawBalance : 0;
-  const hasExplicitBalance =
-    typeof s.has_explicit_balance === 'boolean'
-      ? s.has_explicit_balance
-      : typeof s.is_fallback === 'boolean'
-        ? !s.is_fallback
-        : Boolean(s.balance_source && s.balance_source !== 'fallback') ||
-          (!s.balance_source && balance > 0);
-  const balanceSource = String(
-    s.balance_source || (hasExplicitBalance ? 'manual' : 'fallback'),
-  );
-
   const activeCards = [];
   const excluded = [];
   let total = 0;
@@ -243,17 +230,14 @@ export function calculateCarouselProfit(cards, savings, options) {
   }
 
   const totalGraceDebt = round2(total);
-  const workingRaw = balance > 0 ? Math.min(total, balance) : total;
-  const workingAmount = round2(workingRaw);
-  const share = total > 0.005 ? workingRaw / total : 0;
-  const monthlyProfit = Math.round((workingRaw * (rate / 100)) / 12);
+  const workingAmount = totalGraceDebt;
+  const monthlyProfit = Math.round((totalGraceDebt * (rate / 100)) / 12);
 
   let untilDue = 0;
   const breakdown = [];
   if (rate > 0 && total > 0.005) {
     for (const item of activeCards) {
-      const cardWorkingDebt = item.debt * share;
-      const contribution = cardWorkingDebt * (rate / 100 / 365) * item.days;
+      const contribution = item.debt * (rate / 100 / 365) * item.days;
       untilDue += contribution;
       breakdown.push({
         id: item.id,
@@ -261,9 +245,9 @@ export function calculateCarouselProfit(cards, savings, options) {
         name: item.name,
         base_debt: round2(item.debt),
         debt: round2(item.debt),
-        working_debt: round2(cardWorkingDebt),
+        working_debt: round2(item.debt),
         days_left: item.days,
-        monthly_profit: round2((cardWorkingDebt * (rate / 100)) / 12),
+        monthly_profit: round2((item.debt * (rate / 100)) / 12),
         until_due_profit: round2(contribution),
       });
     }
@@ -275,7 +259,7 @@ export function calculateCarouselProfit(cards, savings, options) {
         name: item.name,
         base_debt: round2(item.debt),
         debt: round2(item.debt),
-        working_debt: round2(item.debt * share),
+        working_debt: round2(item.debt),
         days_left: item.days,
         monthly_profit: 0,
         until_due_profit: 0,
@@ -289,9 +273,6 @@ export function calculateCarouselProfit(cards, savings, options) {
     monthly_profit: monthlyProfit,
     until_due_profit: round2(untilDue),
     rate,
-    savings_balance: round2(balance),
-    has_explicit_balance: hasExplicitBalance,
-    balance_source: balanceSource,
     breakdown,
     excluded,
     excluded_cards: excluded,

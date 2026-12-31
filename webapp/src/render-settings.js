@@ -295,7 +295,7 @@ export function createSettingsRenderController(options) {
     return (
       '<div class="section-card" id="savings-settings-card">' +
       '<div class="section-title">' + icon('wallet') + ' Накопительный счёт (НС)</div>' +
-      '<div class="section-subtitle">Ставка и сумма для расчёта дохода по НС, «Профита от карусели» и кассового разрыва. Дробные значения — через точку или запятую.</div>' +
+      '<div class="section-subtitle">Ставка и сумма для расчёта дохода по НС и кассового разрыва. Дробные значения — через точку или запятую.</div>' +
       '<div class="field-row">' +
       '<div class="field"><label for="savings-rate">Ставка, % годовых</label>' +
       '<input id="savings-rate" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="например, 16,5" value="' +

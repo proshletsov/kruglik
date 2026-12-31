@@ -1089,7 +1089,7 @@ check('Smart Card Picker, тарифы, комиссии и неустойка',
     'Нажмите, чтобы изменить ставку',
     'savings-modal-head',
     'modal-savings',
-    'меньше долга в грейсе',
+    'база в грейсе',
   ]) {
     assert(main.includes(marker), `main.js: нет UI пикера/грейса ${marker}`);
   }

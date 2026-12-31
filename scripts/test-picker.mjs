@@ -657,7 +657,7 @@ const carouselCards = [
 ];
 const carouselFull = calculateCarouselProfit(carouselCards, { balance: 500000, rate: 20 });
 eq(carouselFull.total_grace_debt, 150000, 'карусель: долг в грейсе 150k (просрочка/неактивные/0 исключены)');
-eq(carouselFull.working_amount, 150000, 'карусель: достаточно баланса НС — работает весь долг');
+eq(carouselFull.working_amount, 150000, 'карусель: база — весь долг в грейсе');
 eq(carouselFull.monthly_profit, 2500, 'карусель: доход в месяц ~2 500 ₽');
 near(carouselFull.until_due_profit, 2054.79, 'карусель: доход до дат погашения');
 eq(carouselFull.rate, 20, 'карусель: ставка НС 20%');
@@ -697,19 +697,31 @@ ok(
   'карусель: карта без даты в excluded (no_date)',
 );
 
-const carouselPartial = calculateCarouselProfit(carouselCards, { balance: 30000, rate: 20 });
-eq(carouselPartial.total_grace_debt, 150000, 'карусель partial: общий долг 150k');
-eq(carouselPartial.working_amount, 30000, 'карусель partial: работает только остаток НС 30k');
-eq(carouselPartial.monthly_profit, 500, 'карусель partial: доход в месяц ~500 ₽');
-near(carouselPartial.until_due_profit, 410.96, 'карусель partial: until_due пропорционально доле 30/150');
+const carouselBalanceLow = calculateCarouselProfit(carouselCards, { balance: 1, rate: 20 });
+const carouselBalanceHigh = calculateCarouselProfit(carouselCards, { balance: 99999999, rate: 20 });
+eq(carouselBalanceLow.total_grace_debt, 150000, 'карусель balance: общий долг 150k');
+eq(carouselBalanceLow.working_amount, 150000, 'карусель balance: база — весь долг в грейсе');
+eq(carouselBalanceLow.monthly_profit, 2500, 'карусель balance low: доход в месяц от долга 150k');
+eq(carouselBalanceHigh.monthly_profit, carouselBalanceLow.monthly_profit, 'карусель: баланс НС не меняет доход в месяц');
+eq(carouselBalanceHigh.until_due_profit, carouselBalanceLow.until_due_profit, 'карусель: баланс НС не меняет доход до дат погашения');
+near(carouselBalanceLow.until_due_profit, 2054.79, 'карусель balance: доход до дат погашения от долга 150k');
+const carouselDebtChanged = calculateCarouselProfit(
+  [{ id: 1, active: true, debt: 200000, days_left: 30 }],
+  { balance: 1, rate: 20 },
+);
+eq(carouselDebtChanged.monthly_profit, 3333, 'карусель: рост долга в грейсе увеличивает доход в месяц');
+ok(carouselDebtChanged.until_due_profit > carouselBalanceLow.until_due_profit, 'карусель: рост долга увеличивает доход до дат погашения');
+const carouselRateChanged = calculateCarouselProfit(carouselCards, { balance: 1, rate: 10 });
+eq(carouselRateChanged.monthly_profit, 1250, 'карусель: изменение ставки меняет доход в месяц');
+ok(carouselRateChanged.until_due_profit < carouselBalanceLow.until_due_profit, 'карусель: изменение ставки меняет доход до дат погашения');
 
 const carouselTheoretical = calculateCarouselProfit(carouselCards, { balance: 0, rate: 12 });
-eq(carouselTheoretical.working_amount, 150000, 'карусель: balance 0 — теоретический потенциал');
+eq(carouselTheoretical.working_amount, 150000, 'карусель: balance 0 — база всё равно долг в грейсе');
 eq(carouselTheoretical.monthly_profit, 1500, 'карусель: теоретический доход в месяц');
 near(carouselTheoretical.until_due_profit, 1232.88, 'карусель: теоретический доход до дат погашения');
 
 const carouselZeroRate = calculateCarouselProfit(carouselCards, { balance: 50000, rate: 0 });
-eq(carouselZeroRate.working_amount, 50000, 'карусель zero rate: working_amount остаётся');
+eq(carouselZeroRate.working_amount, 150000, 'карусель zero rate: working_amount — база в грейсе');
 eq(carouselZeroRate.monthly_profit, 0, 'карусель zero rate: monthly_profit 0');
 eq(carouselZeroRate.until_due_profit, 0, 'карусель zero rate: until_due_profit 0');
 eq(carouselZeroRate.rate, 0, 'карусель zero rate: rate 0');

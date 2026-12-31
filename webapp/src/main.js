@@ -2145,7 +2145,6 @@ import {
     normalizePaymentsView: normalizePaymentsView,
     parseSavingsRateValue: parseSavingsRateValue,
     renderCarouselProfitCard: renderCarouselProfitCard,
-    savingsSourceInfo: savingsSourceInfo,
     sumForFilter: sumForFilter,
   });
   const {
@@ -4075,24 +4074,26 @@ import {
     let carouselProfit =
       d.carousel_profit && typeof d.carousel_profit === 'object'
         ? d.carousel_profit
-        : calculateCarouselProfit(d.cards || [], { ...s, today: d.today || todayStr() });
+        : calculateCarouselProfit(
+            d.cards || [],
+            { rate: s.rate, today: d.today || todayStr() },
+            { today: d.today || todayStr() },
+          );
     if (!Array.isArray(carouselProfit.breakdown)) {
-      const fallbackProfit = calculateCarouselProfit(d.cards || [], {
-        ...s,
-        today: d.today || todayStr(),
-      });
+      const fallbackProfit = calculateCarouselProfit(
+        d.cards || [],
+        { rate: s.rate, today: d.today || todayStr() },
+        { today: d.today || todayStr() },
+      );
       carouselProfit = {
         ...carouselProfit,
         breakdown: fallbackProfit.breakdown,
         excluded: fallbackProfit.excluded,
       };
     }
-    const carouselBalance = Number(s.balance != null ? s.balance : s.amount) || 0;
     const carouselRate = Number(s.rate) || 0;
     const carouselTotalDebt = Number(carouselProfit.total_grace_debt) || 0;
     const carouselVisible = carouselRate > 0 && carouselTotalDebt > 0;
-    const carouselLimited = carouselBalance > 0 && carouselTotalDebt > carouselBalance;
-    const sourceInfo = savingsSourceInfo(d);
     return (
       '<div class="carousel-profit-card" id="carousel-profit-card"' +
       (carouselVisible ? '' : ' hidden') +
@@ -4116,14 +4117,6 @@ import {
       ' · До погашения: ' +
       nowrapHtml('≈' + fmtMoney(Math.round(Number(carouselProfit.until_due_profit) || 0))) +
       '</div>' +
-      '<div class="carousel-profit-note" id="cp-note"' +
-      (carouselLimited ? '' : ' hidden') +
-      '>На НС ' +
-      moneyHtml(carouselBalance) +
-      ' — меньше долга в грейсе</div>' +
-      '<div class="carousel-profit-source" id="cp-source"' +
-      (sourceInfo.hasExplicit ? ' hidden' : '') +
-      '>Баланс НС не указан — расчёт по сумме долга</div>' +
       '<div class="carousel-profit-hint">Нажмите, чтобы изменить ставку</div>' +
       '</div>'
     );
@@ -4138,21 +4131,12 @@ import {
   function savingsModalProfit(rate) {
     const d = state.data || {};
     const s = d.savings || {};
-    const amount = Number(s.balance != null ? s.balance : s.amount) || 0;
-    return {
-      amount: amount,
-      profit: calculateCarouselProfit(
-        d.cards || [],
-        {
-          balance: amount,
-          rate: rate,
-          has_explicit_balance: s.has_explicit_balance,
-          balance_source: s.balance_source,
-          today: todayStr(),
-        },
-        { today: todayStr() },
-      ),
-    };
+    const today = todayStr();
+    return calculateCarouselProfit(
+      d.cards || [],
+      { rate: rate, today: today },
+      { today: today, rate: s.rate },
+    );
   }
 
   function updateSavingsRateModalPreview() {
@@ -4166,22 +4150,15 @@ import {
         '<div class="field-hint">Например, 16,5 или 16.5 — профит пересчитается сразу.</div>';
       return;
     }
-    const calc = savingsModalProfit(rate);
-    const profit = calc.profit || {};
+    const profit = savingsModalProfit(rate) || {};
     const totalDebt = Number(profit.total_grace_debt) || 0;
     const monthly = Number(profit.monthly_profit) || 0;
     const untilDue = Math.round(Number(profit.until_due_profit) || 0);
-    const limited = calc.amount > 0 && totalDebt > calc.amount;
     const zero = rate <= 0 || totalDebt <= 0;
-    const source = savingsSourceInfo(state.data, calc.amount);
     box.innerHTML =
       '<div class="savings-row main"><span>Профит от карусели</span><b id="savings-modal-monthly">' +
       nowrapHtml((zero ? '' : '≈') + fmtMoney(monthly) + '/мес') +
       '</b></div>' +
-      '<div class="field-hint" id="savings-modal-balance-source">' +
-      esc(source.label) +
-      (source.hasExplicit ? ' · ' + moneyHtml(calc.amount) : '') +
-      ' · при сохранении суммы на НС весь месяц</div>' +
       '<div class="savings-row"><span>В грейсе</span><b>' +
       moneyHtml(totalDebt) +
       '</b></div>' +
@@ -4189,20 +4166,15 @@ import {
       nowrapHtml('≈' + fmtMoney(untilDue)) +
       '</b></div>' +
       carouselBreakdownHtml(profit) +
-      (limited
-        ? '<div class="carousel-profit-note">На НС ' +
-          moneyHtml(calc.amount) +
-          ' — меньше долга в грейсе, профит считается только с доступной суммы.</div>'
-        : '') +
       (zero
-        ? '<div class="field-hint">При ставке 0% доход по НС и профит от карусели не начисляются.</div>'
+        ? '<div class="field-hint">При ставке 0% профит от карусели не начисляется.</div>'
         : '<div class="field-hint">Ставка ' +
           percentHtml(rate) +
-          ' годовых · сумма НС ' +
-          moneyHtml(calc.amount) +
+          ' годовых · база в грейсе ' +
+          moneyHtml(totalDebt) +
           '.</div>') +
       '<details class="savings-formula-details"><summary>Как считается</summary>' +
-      '<div class="savings-formula">До дедлайна = база в грейсе × (ставка НС / 100 / 365) × дни; в месяц = сумма НС × (ставка НС / 100 / 12). Профит в месяц показан при сохранении текущей суммы на НС весь месяц.</div>' +
+      '<div class="savings-formula">В месяц = база в грейсе × (ставка НС / 100 / 12); до дат погашения = сумма по картам (долг карты в грейсе × (ставка НС / 100 / 365) × дни до дедлайна).</div>' +
       '</details>';
   }
 
@@ -4211,15 +4183,14 @@ import {
     if (!d) return;
     const s = d.savings || {};
     const currentRate = Number(s.rate) || 0;
-    const calc = savingsModalProfit(currentRate);
-    const currentProfit = calc.profit || {};
+    const currentProfit = savingsModalProfit(currentRate) || {};
     const currentMonthly = Number(currentProfit.monthly_profit) || 0;
     const currentDebt = Number(currentProfit.total_grace_debt) || 0;
     const html =
       '<div class="modal-header"><div class="modal-title">' + icon('info') + ' Ставка НС</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="savings-modal-head">' +
-      '<div class="field-hint">Влияет на доход по НС и «Профит от карусели». Дробные значения — через точку или запятую.</div>' +
+      '<div class="field-hint">Ставка доходности для «Профита от карусели» и расчёта НС. Дробные значения — через точку или запятую.</div>' +
       '<div class="field"><label for="savings-modal-rate">Ставка НС, % годовых</label>' +
       '<input id="savings-modal-rate" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="например, 16,5" value="' +
       esc(currentRate) +

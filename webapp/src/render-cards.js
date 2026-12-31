@@ -63,10 +63,6 @@ export function createCardsRenderController(options) {
     typeof opts.renderCarouselProfitCard === 'function'
       ? opts.renderCarouselProfitCard
       : function () { return ''; };
-  const savingsSourceInfo =
-    typeof opts.savingsSourceInfo === 'function'
-      ? opts.savingsSourceInfo
-      : function () { return {}; };
   const sumForFilter =
     typeof opts.sumForFilter === 'function' ? opts.sumForFilter : function () { return 0; };
 
@@ -653,12 +649,23 @@ export function createCardsRenderController(options) {
       c.amount_due !== c.debt
         ? '<small>остаток ' + moneyHtml(c.debt) + '</small>'
         : '';
-    const rulerSpan = Number(c.grace_days) > 0 ? Number(c.grace_days) : 30;
     const rulerLeft =
       c.active && c.days_left != null ? Math.max(0, Number(c.days_left) || 0) : 0;
-    const rulerPct = c.active
-      ? 100 - Math.min(100, Math.round((rulerLeft / Math.max(rulerSpan, rulerLeft, 1)) * 100))
-      : 0;
+    let rulerSpan = 30;
+    if (c.type === 'kubyshka') {
+      rulerSpan = Math.max(Number(c.default_days) || 6, rulerLeft);
+    } else if (c.type === 'fixed_cycle' && c.last_statement_date && c.due_date_effective) {
+      const cycleSpan = daysBetweenClient(c.last_statement_date, c.due_date_effective);
+      rulerSpan = cycleSpan && cycleSpan > 0 ? Math.max(cycleSpan, rulerLeft) : 30;
+    } else {
+      rulerSpan = Number(c.grace_days) > 0 ? Number(c.grace_days) : 30;
+      if (rulerLeft > rulerSpan) rulerSpan = rulerLeft;
+    }
+    // Длина отрезка показывает именно оставшиеся дни до дедлайна от полного срока.
+    const rulerPct =
+      c.active && rulerSpan > 0
+        ? Math.min(100, Math.max(0, Math.round((rulerLeft / rulerSpan) * 100)))
+        : 0;
     const cardRuler =
       '<div class="grace-ruler-wrap"><span class="grace-ruler-edge">0</span>' +
       graceRulerHtml(rulerPct, 'grace-ruler--card') +
@@ -1334,7 +1341,7 @@ export function createCardsRenderController(options) {
     set('sv-accumulated', moneyText(accumulated));
     const profit = calculateCarouselProfit(
       d.cards || [],
-      { balance: amount, rate: safeRate, today: todayStr() },
+      { rate: safeRate, today: todayStr() },
       { today: todayStr() },
     );
     const profitCard = document.getElementById('carousel-profit-card');
@@ -1354,20 +1361,6 @@ export function createCardsRenderController(options) {
               fmtMoney(Math.round(Number(profit.until_due_profit) || 0)),
           ),
         );
-        const sourceInfo = savingsSourceInfo(d);
-        const sourceEl = document.getElementById('cp-source');
-        if (sourceEl) {
-          sourceEl.hidden = sourceInfo.hasExplicit;
-          sourceEl.textContent = 'Баланс НС не указан — расчёт по сумме долга';
-        }
-        const note = document.getElementById('cp-note');
-        if (note) {
-          const limited = amount > 0 && totalDebt > amount;
-          note.hidden = !limited;
-          if (limited) {
-            note.textContent = nbspText('На НС ' + fmtMoney(amount) + ' — меньше долга в грейсе');
-          }
-        }
       }
     }
   }
