@@ -166,6 +166,9 @@ export function createEventHandlersController(options) {
     vaultUnlockWithDeviceFromUi,
     enableDeviceUnlockFromUi,
     disableDeviceUnlockFromUi,
+    enablePasswordlessFromUi,
+    disablePasswordlessFromUi,
+    confirmPasswordlessFromModal,
     openChangePassModal,
     lockVaultNow,
     openLogoutKruglikModal,
@@ -384,6 +387,10 @@ export function createEventHandlersController(options) {
       enableDeviceUnlockFromUi(btn);
     } else if (action === 'disable-device-unlock') {
       disableDeviceUnlockFromUi(btn);
+    } else if (action === 'enable-passwordless') {
+      enablePasswordlessFromUi(btn);
+    } else if (action === 'disable-passwordless') {
+      disablePasswordlessFromUi(btn);
     } else if (action === 'vault-reload') {
       window.location.reload();
     } else if (action === 'change-passphrase') {
@@ -678,6 +685,8 @@ export function createEventHandlersController(options) {
       openSetNewPassModal();
     } else if (action === 'vault-set-new-submit') {
       setNewPassFromModal(el);
+    } else if (action === 'passwordless-confirm-submit') {
+      confirmPasswordlessFromModal(el);
     } else if (action === 'add-owner-row') {
       addOwnerRow();
     } else if (action === 'remove-owner-row') {

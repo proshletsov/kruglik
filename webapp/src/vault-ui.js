@@ -128,12 +128,23 @@ export function createVaultUiController(options) {
       typeof window.CardMinderBackend.vault.deviceUnlockStatus !== 'function'
     ) {
       state.deviceUnlock = null;
+      state.passwordlessUnlock = null;
       return null;
     }
     try {
       state.deviceUnlock = await window.CardMinderBackend.vault.deviceUnlockStatus();
     } catch (err) {
       state.deviceUnlock = null;
+    }
+    try {
+      if (typeof window.CardMinderBackend.vault.passwordlessUnlockStatus === 'function') {
+        state.passwordlessUnlock =
+          await window.CardMinderBackend.vault.passwordlessUnlockStatus();
+      } else {
+        state.passwordlessUnlock = null;
+      }
+    } catch (err) {
+      state.passwordlessUnlock = null;
     }
     return state.deviceUnlock;
   }
@@ -195,10 +206,12 @@ export function createVaultUiController(options) {
       '<div class="section-card setup-option">' +
       '<div class="field"><label for="vault-pass">Парольная фраза</label><input id="vault-pass" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" minlength="8" placeholder="не короче 8 символов"></div>' +
       '<div class="field"><label for="vault-pass2">Повторите парольную фразу</label><input id="vault-pass2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="ещё раз"></div>' +
+      '<div class="checkbox-row"><input type="checkbox" id="vault-passwordless"><label for="vault-passwordless">Не запрашивать пароль на этом устройстве</label></div>' +
+      '<div class="field-hint">Парольная фраза всё равно понадобится для восстановления из облака в Telegram или при переносе на новое устройство.</div>' +
       '<div class="error-box">' + icon('alert') + ' <b>Восстановить забытую парольную фразу невозможно.</b> Мы её не храним и не можем сбросить. Если забыть фразу, данные на устройстве и в облаке не расшифровать — останется только начать с нового сейфа или импортировать старый JSON-бэкап.</div>' +
       '<div class="field-hint">' + icon('info') + ' Сразу сохраните фразу в менеджере паролей (например, «Google Пароли» или «Пароли» на iPhone) или другом надёжном месте.</div>' +
       '<div class="field-hint" id="vault-strength">Надёжность фразы: — (минимум 8 символов)</div>' +
-      '<div class="field-hint">После создания включится быстрый вход на этом устройстве (Face ID / Android Keystore / защищённый ключ браузера), если он поддерживается.</div>' +
+      '<div class="field-hint">Вход по Face ID / отпечатку (Face ID / Touch ID / WebAuthn / Android Keystore) можно включить в «Настройки» → «Безопасность и доступ».</div>' +
       '<div class="setup-error" id="vault-error">' +
       esc(errorText || '') +
       '</div>' +
@@ -310,7 +323,7 @@ export function createVaultUiController(options) {
       state.newDeviceRestore = null;
       closeModal();
       haptic('success');
-      await ensureDeviceUnlockEnabled();
+      await refreshDeviceUnlockState();
       await onVaultUnlocked();
       toast('Сейф восстановлен из Яндекс Диска');
     } catch (err) {
@@ -505,20 +518,32 @@ export function createVaultUiController(options) {
     else if (status === 'locked') {
       await refreshDeviceUnlockState();
       const deviceInfo = state.deviceUnlock;
+      const passwordlessInfo = state.passwordlessUnlock;
       if (
         autoDeviceUnlock &&
-        deviceInfo &&
-        deviceInfo.enabled &&
-        (deviceInfo.method === 'indexeddb-key' || deviceInfo.method === 'android-keystore')
+        passwordlessInfo &&
+        passwordlessInfo.enabled &&
+        typeof window.CardMinderBackend.vault.unlockWithPasswordless === 'function'
       ) {
         try {
-          const res = await window.CardMinderBackend.vault.unlockWithDevice();
+          const res = await window.CardMinderBackend.vault.unlockWithPasswordless();
           if (res && res.ok) {
             await onVaultUnlocked();
             return true;
           }
+          await refreshDeviceUnlockState();
+          showVaultUnlockScreen(
+            'Не удалось войти без пароля — введите парольную фразу или используйте быстрый вход',
+            state.deviceUnlock,
+          );
+          return true;
         } catch (err) {
-          /* покажем экран с фразой */
+          await refreshDeviceUnlockState();
+          showVaultUnlockScreen(
+            'Не удалось войти без пароля — введите парольную фразу или используйте быстрый вход',
+            state.deviceUnlock,
+          );
+          return true;
         }
       }
       showVaultUnlockScreen('', deviceInfo);
@@ -572,12 +597,37 @@ export function createVaultUiController(options) {
       btn.textContent = 'Шифрование…';
     }
     try {
+      const passwordlessEl = document.getElementById('vault-passwordless');
+      const passwordless = Boolean(passwordlessEl && passwordlessEl.checked);
       const res = await window.CardMinderBackend.vault.create(pass);
       if (passEl) passEl.value = '';
       if (pass2El) pass2El.value = '';
-      haptic('success');
-      toast(res && res.migrated ? 'Данные зашифрованы' : 'Сейф создан');
-      await ensureDeviceUnlockEnabled();
+      let passwordlessError = '';
+      try {
+        if (passwordless) {
+          if (typeof window.CardMinderBackend.vault.enablePasswordlessUnlock !== 'function') {
+            throw new Error('Вход без пароля недоступен в этой сборке');
+          }
+          await window.CardMinderBackend.vault.enablePasswordlessUnlock();
+        } else if (
+          typeof window.CardMinderBackend.vault.disablePasswordlessUnlock === 'function'
+        ) {
+          await window.CardMinderBackend.vault.disablePasswordlessUnlock();
+        }
+      } catch (pwErr) {
+        passwordlessError =
+          pwErr && pwErr.message ? pwErr.message : 'Не удалось включить вход без пароля';
+      }
+      haptic(passwordlessError ? 'error' : 'success');
+      toast(
+        passwordlessError
+          ? 'Сейф создан, но вход без пароля не включился: ' + passwordlessError
+          : res && res.migrated
+            ? 'Данные зашифрованы'
+            : 'Сейф создан',
+        passwordlessError ? 'error' : undefined,
+      );
+      await refreshDeviceUnlockState();
       await onVaultUnlocked();
     } catch (err) {
       const msg = err && (err.message || err.description) ? err.message || err.description : 'Не удалось создать сейф';
@@ -611,7 +661,7 @@ export function createVaultUiController(options) {
       await window.CardMinderBackend.vault.unlock(pass);
       if (passEl) passEl.value = '';
       haptic('success');
-      await ensureDeviceUnlockEnabled();
+      await refreshDeviceUnlockState();
       await onVaultUnlocked();
     } catch (err) {
       const msg = err && (err.message || err.description) ? err.message || err.description : 'Неверная парольная фраза';
@@ -697,6 +747,125 @@ export function createVaultUiController(options) {
       state.busy = false;
       if (btn) btn.disabled = false;
       render();
+    }
+  }
+
+  function openPasswordlessConfirmModal(errorText) {
+    const html =
+      '<div class="modal-header"><div class="modal-title">' + icon('lock') + ' Подтвердите парольную фразу</div>' +
+      '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
+      '<div class="field-hint">Ключ сейфа сейчас не удерживается в памяти. Введите текущую парольную фразу, чтобы сохранить локальный ключ для входа без пароля.</div>' +
+      '<div class="field"><label for="passwordless-confirm-pass">Текущая фраза</label><input id="passwordless-confirm-pass" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></div>' +
+      '<div class="setup-error" id="passwordless-confirm-error">' + esc(errorText || '') + '</div>' +
+      '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-modal-action="close">Отмена</button>' +
+      '<button type="button" class="btn btn-primary" data-modal-action="passwordless-confirm-submit">' + icon('lock') + ' Включить</button></div>';
+    openModal(html);
+  }
+
+  async function confirmPasswordlessFromModal(btn) {
+    const passEl = modalRoot.querySelector('#passwordless-confirm-pass');
+    const errEl = modalRoot.querySelector('#passwordless-confirm-error');
+    const pass = passEl ? String(passEl.value || '') : '';
+    if (errEl) errEl.textContent = '';
+    if (!pass) {
+      if (errEl) errEl.textContent = 'Введите парольную фразу';
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      if (
+        !window.CardMinderBackend ||
+        !window.CardMinderBackend.vault ||
+        typeof window.CardMinderBackend.vault.enablePasswordlessUnlock !== 'function'
+      ) {
+        throw new Error('Вход без пароля недоступен в этой сборке');
+      }
+      await window.CardMinderBackend.vault.enablePasswordlessUnlock(pass);
+      if (passEl) passEl.value = '';
+      closeModal();
+      haptic('success');
+      toast('Вход без пароля включён');
+      await refreshDeviceUnlockState();
+      if (!state.vaultGate) render();
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'Не удалось включить вход без пароля';
+      if (errEl) errEl.textContent = msg;
+      else toast(msg, 'error');
+      haptic('error');
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function enablePasswordlessFromUi(btn) {
+    if (state.busy) return;
+    if (
+      !window.CardMinderBackend ||
+      !window.CardMinderBackend.vault ||
+      typeof window.CardMinderBackend.vault.enablePasswordlessUnlock !== 'function'
+    ) {
+      toast('Вход без пароля недоступен в этой сборке', 'error');
+      return;
+    }
+    const vaultApi = window.CardMinderBackend.vault;
+    const unlockedInMemory =
+      typeof vaultApi.isUnlocked === 'function'
+        ? Boolean(vaultApi.isUnlocked())
+        : isVaultUnlockedLocal();
+    if (!unlockedInMemory) {
+      openPasswordlessConfirmModal('');
+      return;
+    }
+    state.busy = true;
+    if (btn) btn.disabled = true;
+    try {
+      await vaultApi.enablePasswordlessUnlock();
+      await refreshDeviceUnlockState();
+      haptic('success');
+      toast('Вход без пароля включён');
+    } catch (err) {
+      if (err && err.code === 'VAULT_LOCKED') {
+        openPasswordlessConfirmModal('');
+      } else {
+        haptic('error');
+        toast(
+          '' + (err && err.message ? err.message : 'Не удалось включить вход без пароля'),
+          'error',
+        );
+      }
+    } finally {
+      state.busy = false;
+      if (btn) btn.disabled = false;
+      if (!state.vaultGate) render();
+    }
+  }
+
+  async function disablePasswordlessFromUi(btn) {
+    if (state.busy) return;
+    if (
+      !window.CardMinderBackend ||
+      !window.CardMinderBackend.vault ||
+      typeof window.CardMinderBackend.vault.disablePasswordlessUnlock !== 'function'
+    ) {
+      toast('Вход без пароля недоступен в этой сборке', 'error');
+      return;
+    }
+    state.busy = true;
+    if (btn) btn.disabled = true;
+    try {
+      await window.CardMinderBackend.vault.disablePasswordlessUnlock();
+      await refreshDeviceUnlockState();
+      haptic('selection');
+      toast('Вход без пароля выключен');
+    } catch (err) {
+      haptic('error');
+      toast(
+        '' + (err && err.message ? err.message : 'Не удалось выключить вход без пароля'),
+        'error',
+      );
+    } finally {
+      state.busy = false;
+      if (btn) btn.disabled = false;
+      if (!state.vaultGate) render();
     }
   }
 
@@ -867,6 +1036,8 @@ export function createVaultUiController(options) {
       closeModal();
       haptic('success');
       toast('Парольная фраза изменена');
+      await refreshDeviceUnlockState();
+      if (!state.vaultGate) render();
     } catch (err) {
       const msg = err && (err.message || err.description) ? err.message || err.description : 'Не удалось сменить фразу';
       if (errEl) errEl.textContent = msg;
@@ -976,12 +1147,13 @@ export function createVaultUiController(options) {
     closeModal();
     state.data = null;
     state.deviceUnlock = null;
+    state.passwordlessUnlock = null;
     state.sync = null;
     state.loading = false;
     state.error = null;
     state.busy = false;
     state.lastActivity = Date.now();
-    await openVaultGate();
+    await openVaultGate(false);
     toast(
       reason === 'idle'
         ? 'Сейф заблокирован по неактивности'
@@ -1030,6 +1202,9 @@ export function createVaultUiController(options) {
     deviceUnlockMethodLabel: deviceUnlockMethodLabel,
     refreshDeviceUnlockState: refreshDeviceUnlockState,
     ensureDeviceUnlockEnabled: ensureDeviceUnlockEnabled,
+    enablePasswordlessFromUi: enablePasswordlessFromUi,
+    disablePasswordlessFromUi: disablePasswordlessFromUi,
+    confirmPasswordlessFromModal: confirmPasswordlessFromModal,
     isTelegramWebViewWithoutInitData: isTelegramWebViewWithoutInitData,
     showVaultSetupScreen: showVaultSetupScreen,
     openNewDeviceRestoreModal: openNewDeviceRestoreModal,

@@ -213,6 +213,13 @@ export function createSettingsRenderController(options) {
           (state.deviceUnlock && state.deviceUnlock.enabled
             ? '<button type="button" class="btn btn-ghost" data-action="disable-device-unlock">' + icon('lock') + ' Выключить быстрый вход</button>'
             : '<button type="button" class="btn btn-ghost" data-action="enable-device-unlock">' + icon('lock') + ' Включить быстрый вход</button>') +
+          '<div class="field-hint">Вход без пароля: <b>' +
+          (state.passwordlessUnlock && state.passwordlessUnlock.enabled ? 'включён' : 'выключен') +
+          '</b></div>' +
+          '<div class="field-hint">Ключ разблокировки хранится только на этом устройстве. Парольная фраза всё равно понадобится для восстановления из облака или на новом устройстве.</div>' +
+          (state.passwordlessUnlock && state.passwordlessUnlock.enabled
+            ? '<button type="button" class="btn btn-ghost" data-action="disable-passwordless">' + icon('lock') + ' Выключить вход без пароля</button>'
+            : '<button type="button" class="btn btn-ghost" data-action="enable-passwordless">' + icon('lock') + ' Входить без пароля</button>') +
           '<button type="button" class="btn btn-ghost" data-action="change-passphrase">' + icon('lock') + ' Сменить парольную фразу</button>' +
           '<button type="button" class="btn btn-ghost" data-action="lock-vault">' + icon('lock') + ' Заблокировать сейчас</button>' +
           '<button type="button" class="btn btn-ghost danger" data-action="logout-cardminder">' + icon('logout') + ' Выйти из Круглика</button>' +

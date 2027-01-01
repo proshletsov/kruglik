@@ -1613,7 +1613,6 @@ export function createCardsRenderController(options) {
       '<div class="section-card ics-export-card" id="ics-export-card">' +
       '<div class="section-title">' + icon('calendar') + ' Сохранить в календарь (.ics)</div>' +
       '<div class="field-hint">Выберите, что сохранить на ' +
-      horizon +
       nowrapHtml(horizon + ' дн.') +
       ': только карты, только подписки или всё вместе.</div>' +
       '<div class="ics-export-actions">' +

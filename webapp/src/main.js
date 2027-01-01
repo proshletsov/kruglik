@@ -639,6 +639,7 @@ import {
     setup: false,
     vaultGate: false,
     deviceUnlock: null,
+    passwordlessUnlock: null,
     pendingShareFile: null,
     pendingFileUrl: null,
     pendingOwnersSave: null,
@@ -1648,6 +1649,7 @@ import {
     state.setup = false;
     state.sync = null;
     state.deviceUnlock = null;
+    state.passwordlessUnlock = null;
     state.deepLinkHandled = false;
     state.pendingImport = null;
     state.pendingSyncInput = null;
@@ -2929,6 +2931,7 @@ import {
       state.vaultGate = false;
       state.setup = false;
       state.deviceUnlock = null;
+      state.passwordlessUnlock = null;
       state.sync = null;
       state.deepLinkHandled = false;
       state.pendingImport = null;
@@ -6467,6 +6470,9 @@ import {
       openOwnersEditorModal: openOwnersEditorModal,
       openSafeSettingsModal: openSafeSettingsModal,
       openHelpModal: openHelpModal,
+      enablePasswordlessFromUi: vaultUiController.enablePasswordlessFromUi,
+      disablePasswordlessFromUi: vaultUiController.disablePasswordlessFromUi,
+      confirmPasswordlessFromModal: vaultUiController.confirmPasswordlessFromModal,
       markOnboardingSeen: markOnboardingSeen,
       renderSubscriptionTemplateList: renderSubscriptionTemplateList,
       limitRowHtml: limitRowHtml,

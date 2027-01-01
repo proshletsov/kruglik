@@ -154,9 +154,10 @@ test('PWA: загрузка → сейф → карта → SW offline', async (
   });
   await expect(page.locator('[data-action="vault-create"]')).toBeVisible();
 
-  // 2. Создание зашифрованного сейфа.
+  // 2. Создание зашифрованного сейфа (явно включаем «Вход без пароля» для офлайн-авто-входа).
   await page.fill('#vault-pass', PASSPHRASE);
   await page.fill('#vault-pass2', PASSPHRASE);
+  await page.check('#vault-passwordless');
   await page.click('[data-action="vault-create"]');
 
   // Онбординг после создания — закрываем.
@@ -244,7 +245,7 @@ test('PWA: загрузка → сейф → карта → SW offline', async (
   expect(controlled).toBe(true);
 
   // 6. Offline: страница должна подняться из кэша SW.
-  // Быстрый вход (indexeddb-key) разблокирует сейф автоматически,
+  // Включённый «Вход без пароля» (indexeddb-key) разблокирует сейф автоматически,
   // поэтому офлайн-запуск приводит сразу к списку платежей с нашей картой.
   await context.setOffline(true);
   await page.reload({ waitUntil: 'load' });
@@ -289,6 +290,90 @@ test('PWA: загрузка → сейф → карта → SW offline', async (
     return /TypeError|ReferenceError|is not defined|Uncaught|SyntaxError/.test(m);
   });
   expect(jsErrors).toEqual([]);
+});
+
+test('Вход без пароля: включение в настройках → reload открывает главный экран', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('#vault-passwordless')).not.toBeChecked();
+  await expect(page.locator('label[for="vault-passwordless"]')).toHaveText(
+    'Не запрашивать пароль на этом устройстве',
+  );
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 15000 });
+
+  await page.click('#menu-btn');
+  await page.click('[data-modal-action="open-secondary"][data-tab="backup"]');
+  await expect(page.locator('[data-action="enable-passwordless"]')).toBeVisible({
+    timeout: 10000,
+  });
+  await page.click('[data-action="enable-passwordless"]');
+  await expect(page.locator('[data-action="disable-passwordless"]')).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(page.locator('body')).toContainText('Вход без пароля: включён');
+  const status = await page.evaluate(function () {
+    return window.CardMinderBackend.vault.passwordlessUnlockStatus();
+  });
+  expect(status.enabled).toBe(true);
+
+  await page.reload({ waitUntil: 'load' });
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 25000 });
+  await expect(page.locator('#vault-pass')).toHaveCount(0);
+});
+
+test('Вход без пароля: выключение → блокировка и reload снова просят пароль', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.check('#vault-passwordless');
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 15000 });
+
+  await page.reload({ waitUntil: 'load' });
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 25000 });
+  await expect(page.locator('#vault-pass')).toHaveCount(0);
+
+  await page.click('#menu-btn');
+  await page.click('[data-modal-action="open-secondary"][data-tab="backup"]');
+  await expect(page.locator('[data-action="disable-passwordless"]')).toBeVisible({
+    timeout: 10000,
+  });
+  await page.click('[data-action="disable-passwordless"]');
+  await expect(page.locator('[data-action="enable-passwordless"]')).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(page.locator('body')).toContainText('Вход без пароля: выключен');
+  const status = await page.evaluate(function () {
+    return window.CardMinderBackend.vault.passwordlessUnlockStatus();
+  });
+  expect(status.enabled).toBe(false);
+
+  await page.click('[data-action="lock-vault"]');
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#modal-root .modal')).toHaveCount(0);
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.click('[data-action="vault-unlock"]');
+  await expect(page.locator('#vault-pass')).toHaveCount(0);
+  await page.click('.tab-btn[data-tab="cards"]');
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 15000 });
+
+  await page.reload({ waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('.payments-topbar')).toHaveCount(0);
 });
 
 test('Шаблон ВТБ и списание лимита вывода в грейс', async ({ page }) => {
@@ -2204,6 +2289,22 @@ test('Долг/Уведомления/Настройки: статистика �
   const exportCard = page.locator('#ics-export-card');
   await expect(exportCard).toBeVisible({ timeout: 15000 });
   await expect(exportCard).toContainText('Сохранить в календарь (.ics)');
+  await expect(exportCard).toContainText('Выберите, что сохранить на 90 дн.:');
+  await expect(exportCard).not.toContainText('9090');
+  await page.click('.horizon-btn[data-days="30"]');
+  await expect(page.locator('#ics-export-card')).toContainText(
+    'Выберите, что сохранить на 30 дн.:',
+  );
+  await expect(page.locator('#ics-export-card')).not.toContainText('3030');
+  await page.click('.horizon-btn[data-days="180"]');
+  await expect(page.locator('#ics-export-card')).toContainText(
+    'Выберите, что сохранить на 180 дн.:',
+  );
+  await expect(page.locator('#ics-export-card')).not.toContainText('180180');
+  await page.click('.horizon-btn[data-days="90"]');
+  await expect(page.locator('#ics-export-card')).toContainText(
+    'Выберите, что сохранить на 90 дн.:',
+  );
   const cardsBtn = exportCard.locator('[data-action="export-ics"][data-scope="cards"]');
   const subsBtn = exportCard.locator('[data-action="export-ics"][data-scope="subscriptions"]');
   const allBtn = exportCard.locator('[data-action="export-ics"][data-scope="all"]');

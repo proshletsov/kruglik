@@ -396,11 +396,116 @@ async function testAndroidBiometricBridge() {
   eq((await app2.backend.invoke('getState', {})).cards.length, 1, 'Android auth: карта расшифрована');
 }
 
+async function testPasswordlessUnlock() {
+  const PASS = 'passwordless-old-passphrase';
+  const NEW_PASS = 'passwordless-new-passphrase';
+  const fakeIDB = makeFakeIndexedDB();
+  const app = loadBackend({ indexedDB: fakeIDB });
+  await seedVault(app.backend, PASS, 'Карта Passwordless');
+  const status0 = await app.backend.vault.passwordlessUnlockStatus();
+  eq(status0.enabled, false, 'Passwordless: по умолчанию выключен');
+
+  const enabled = await app.backend.vault.enablePasswordlessUnlock();
+  eq(enabled.ok, true, 'Passwordless: enable ok');
+  const status1 = await app.backend.vault.passwordlessUnlockStatus();
+  eq(status1.enabled, true, 'Passwordless: status enabled');
+  const store = fakeIDB.dump().get('cardminder-device').get('keys');
+  ok(store.has('passwordlessMeta'), 'Passwordless: meta сохранён в IndexedDB');
+  ok(store.has('passwordlessWrapperKey'), 'Passwordless: wrapperKey сохранён в IndexedDB');
+  const wrapperKey = store.get('passwordlessWrapperKey');
+  eq(wrapperKey.extractable, false, 'Passwordless: wrapperKey неизвлекаемый');
+  const meta = store.get('passwordlessMeta');
+  ok(!JSON.stringify(meta).includes('3210'), 'Passwordless: в meta нет открытых данных');
+
+  await app.backend.vault.lock();
+  const app2 = loadBackend({ indexedDB: fakeIDB });
+  eq(await app2.backend.vault.status(), 'locked', 'Passwordless: новый запуск locked');
+  const unlocked = await app2.backend.vault.unlockWithPasswordless();
+  eq(unlocked.ok, true, 'Passwordless: авто-разблокировка после перезапуска');
+  eq(unlocked.method, 'passwordless', 'Passwordless: метод разблокировки');
+  const state = await app2.backend.invoke('getState', {});
+  eq(state.cards.length, 1, 'Passwordless: карта расшифрована без фразы');
+  eq(state.cards[0].name, 'Карта Passwordless', 'Passwordless: имя карты');
+
+  // Смена фразы перешифровывает локальный ключ авто-входа.
+  await app2.backend.vault.changePassphrase(PASS, NEW_PASS);
+  eq(
+    (await app2.backend.vault.passwordlessUnlockStatus()).enabled,
+    true,
+    'Passwordless: после смены фразы режим остаётся включён',
+  );
+  await app2.backend.vault.lock();
+  const app3 = loadBackend({ indexedDB: fakeIDB });
+  const afterChange = await app3.backend.vault.unlockWithPasswordless();
+  eq(afterChange.ok, true, 'Passwordless: после смены фразы ключ работает');
+  eq(
+    (await app3.backend.invoke('getState', {})).cards[0].name,
+    'Карта Passwordless',
+    'Passwordless: данные после смены фразы',
+  );
+
+  await app3.backend.vault.disablePasswordlessUnlock();
+  eq(
+    (await app3.backend.vault.passwordlessUnlockStatus()).enabled,
+    false,
+    'Passwordless: после disable выключен',
+  );
+  ok(!store.has('passwordlessMeta'), 'Passwordless: meta удалён');
+  ok(!store.has('passwordlessWrapperKey'), 'Passwordless: wrapperKey удалён');
+  await app3.backend.vault.lock();
+  const app4 = loadBackend({ indexedDB: fakeIDB });
+  eq(
+    (await app4.backend.vault.unlockWithPasswordless()).ok,
+    false,
+    'Passwordless: после disable авто-вход не работает',
+  );
+  await app4.backend.vault.unlock(NEW_PASS);
+  eq(
+    (await app4.backend.invoke('getState', {})).cards.length,
+    1,
+    'Passwordless: парольная фраза по-прежнему работает',
+  );
+
+  // Повреждённый ключ: откат на пароль и очистка битого авто-ключа.
+  await app4.backend.vault.enablePasswordlessUnlock();
+  const store4 = fakeIDB.dump().get('cardminder-device').get('keys');
+  const brokenMeta = Object.assign({}, store4.get('passwordlessMeta'), { wrapped: 'AAAA' });
+  store4.set('passwordlessMeta', brokenMeta);
+  await app4.backend.vault.lock();
+  const app5 = loadBackend({ indexedDB: fakeIDB });
+  eq(
+    (await app5.backend.vault.unlockWithPasswordless()).ok,
+    false,
+    'Passwordless: повреждённый ключ не разблокирует',
+  );
+  eq(
+    (await app5.backend.vault.passwordlessUnlockStatus()).enabled,
+    false,
+    'Passwordless: повреждённый ключ очищен',
+  );
+  await app5.backend.vault.unlock(NEW_PASS);
+  eq(
+    (await app5.backend.invoke('getState', {})).cards.length,
+    1,
+    'Passwordless: после повреждения пароль работает',
+  );
+
+  // Reset (в т.ч. logout) полностью удаляет локальный ключ авто-входа.
+  await app5.backend.vault.enablePasswordlessUnlock();
+  await app5.backend.vault.reset();
+  eq(
+    (await app5.backend.vault.passwordlessUnlockStatus()).enabled,
+    false,
+    'Passwordless: reset удалил локальный ключ',
+  );
+}
+
 try {
   await testIndexedDbFallback();
   await testWebAuthnPrf();
   await testAndroidKeystoreBridge();
   await testAndroidBiometricBridge();
+  await testPasswordlessUnlock();
   console.log(`ALL DEVICE UNLOCK TESTS PASSED (${checks} assertions)`);
 } finally {
   fs.rmSync(bundlePath, { force: true });

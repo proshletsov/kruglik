@@ -16,6 +16,8 @@ const DEVICE_DB = 'cardminder-device';
 const DEVICE_STORE = 'keys';
 const DEVICE_AAD = utf8Encode('cardminder-device-key-v1');
 const HKDF_INFO = utf8Encode('cardminder-device-key-v1');
+const PASSWORDLESS_META_KEY = 'passwordlessMeta';
+const PASSWORDLESS_WRAPPER_KEY = 'passwordlessWrapperKey';
 
 function androidBridge() {
   try {
@@ -532,5 +534,74 @@ export async function disableDeviceUnlock() {
     }
   }
   await resetBrowserStore();
+  return { ok: true };
+}
+
+/* ---------------- Вход без пароля (опциональный локальный ключ) ---------------- */
+
+export async function getPasswordlessUnlockStatus() {
+  if (!hasIndexedDB()) return { supported: false, enabled: false, method: null };
+  try {
+    const meta = await dbGet(PASSWORDLESS_META_KEY);
+    const wrapperKey = await dbGet(PASSWORDLESS_WRAPPER_KEY);
+    const enabled = Boolean(meta && meta.enabled !== false && meta.wrapped && wrapperKey);
+    return {
+      supported: true,
+      enabled: enabled,
+      method: enabled ? 'indexeddb-key' : null,
+    };
+  } catch (err) {
+    return { supported: false, enabled: false, method: null };
+  }
+}
+
+export async function enablePasswordlessUnlock(rawKeyInput) {
+  const rawKey = coerceRawKey(rawKeyInput);
+  if (!hasIndexedDB()) {
+    throw new VaultError('Защищённое хранилище устройства недоступно', 'DEVICE_KEY');
+  }
+  const subtle = getSubtle();
+  const wrapperKey = await subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+    'encrypt',
+    'decrypt',
+  ]);
+  const wrapped = await wrapRawWithKey(wrapperKey, rawKey);
+  await dbPut(PASSWORDLESS_WRAPPER_KEY, wrapperKey);
+  await dbPut(PASSWORDLESS_META_KEY, {
+    method: 'indexeddb-key',
+    enabled: true,
+    iv: wrapped.iv,
+    wrapped: wrapped.wrapped,
+    created_at: new Date().toISOString(),
+  });
+  return { ok: true, enabled: true, method: 'indexeddb-key' };
+}
+
+export async function unlockWithPasswordless() {
+  if (!hasIndexedDB()) return { ok: false, method: null };
+  try {
+    const meta = await dbGet(PASSWORDLESS_META_KEY);
+    if (!meta || !meta.wrapped || meta.enabled === false) {
+      return { ok: false, method: null };
+    }
+    const wrapperKey = await dbGet(PASSWORDLESS_WRAPPER_KEY);
+    if (!wrapperKey) return { ok: false, method: 'indexeddb-key' };
+    const rawKey = await unwrapRawWithKey(wrapperKey, meta.iv, meta.wrapped);
+    if (!rawKey) return { ok: false, method: 'indexeddb-key' };
+    return { ok: true, method: 'indexeddb-key', rawKey: rawKey };
+  } catch (err) {
+    return { ok: false, method: 'indexeddb-key' };
+  }
+}
+
+export async function disablePasswordlessUnlock() {
+  if (hasIndexedDB()) {
+    try {
+      await dbDelete(PASSWORDLESS_META_KEY);
+      await dbDelete(PASSWORDLESS_WRAPPER_KEY);
+    } catch (err) {
+      /* noop */
+    }
+  }
   return { ok: true };
 }

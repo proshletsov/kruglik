@@ -23,6 +23,10 @@ import {
   enableDeviceUnlock as enableDeviceKey,
   unlockWithDeviceKey,
   disableDeviceUnlock as disableDeviceKey,
+  getPasswordlessUnlockStatus,
+  enablePasswordlessUnlock as enablePasswordlessKey,
+  unlockWithPasswordless as unlockWithPasswordlessKey,
+  disablePasswordlessUnlock as disablePasswordlessKey,
 } from './device-unlock.js';
 import {
   SyncError,
@@ -404,6 +408,16 @@ async function createVault(passphrase) {
   }
   clearVaultFail();
   pendingNewDevice = null;
+  try {
+    await disableDeviceKey();
+  } catch (err) {
+    /* noop */
+  }
+  try {
+    await disablePasswordlessKey();
+  } catch (err) {
+    /* noop */
+  }
   return { ok: true, migrated };
 }
 
@@ -504,6 +518,9 @@ async function changePassphrase(oldPassphrase, newPassphrase) {
     iterations,
     meta: { created_at: env.meta && env.meta.created_at },
   });
+  const oldPasswordless = await getPasswordlessUnlockStatus().catch(function () {
+    return { enabled: false };
+  });
   const tokenPlain = await decryptLocalTokenWithKey(oldKey);
   const mode = await writeRawAsync(JSON.stringify(newEnv));
   cleanupPlaintextArtifacts(mode);
@@ -511,6 +528,17 @@ async function changePassphrase(oldPassphrase, newPassphrase) {
     await disableDeviceKey();
   } catch (err) {
     /* noop */
+  }
+  if (oldPasswordless && oldPasswordless.enabled) {
+    try {
+      await enablePasswordlessKey(newRawKey);
+    } catch (err) {
+      try {
+        await disablePasswordlessKey();
+      } catch (disableErr) {
+        /* noop */
+      }
+    }
   }
   await reencryptLocalToken(tokenPlain, newKey, newSalt, iterations);
   clearStateCacheStorage();
@@ -534,6 +562,11 @@ async function resetVault() {
   }
   try {
     await disableDeviceKey();
+  } catch (err) {
+    /* noop */
+  }
+  try {
+    await disablePasswordlessKey();
   } catch (err) {
     /* noop */
   }
@@ -649,6 +682,9 @@ async function changePassphraseWithCurrentKey(newPassphrase) {
   const oldDeviceStatus = await getDeviceUnlockStatus().catch(function () {
     return { enabled: false };
   });
+  const oldPasswordless = await getPasswordlessUnlockStatus().catch(function () {
+    return { enabled: false };
+  });
   const newSalt = bytesToBase64(randomBytes(SALT_BYTES));
   const iterations = DEFAULT_PBKDF2_ITERATIONS;
   const newRawKey = await deriveVaultKeyRaw(newPassphrase, newSalt, iterations);
@@ -681,6 +717,17 @@ async function changePassphraseWithCurrentKey(newPassphrase) {
       await enableDeviceKey(newRawKey);
     } catch (err) {
       /* быстрый вход можно включить заново вручную */
+    }
+  }
+  if (oldPasswordless && oldPasswordless.enabled) {
+    try {
+      await enablePasswordlessKey(newRawKey);
+    } catch (err) {
+      try {
+        await disablePasswordlessKey();
+      } catch (disableErr) {
+        /* noop */
+      }
     }
   }
   return { ok: true };
@@ -748,6 +795,53 @@ async function disableDeviceUnlock() {
 
 async function deviceUnlockStatus() {
   return getDeviceUnlockStatus();
+}
+
+async function enablePasswordlessUnlock(passphrase) {
+  if (typeof passphrase === 'string' && passphrase && (!unlocked || !vaultRawKey)) {
+    await unlockVault(passphrase);
+  }
+  if (!unlocked || !vaultRawKey) {
+    throw new VaultError('Сначала разблокируйте сейф', 'VAULT_LOCKED');
+  }
+  return enablePasswordlessKey(vaultRawKey);
+}
+
+async function unlockWithPasswordless() {
+  if (unlocked) return { ok: true, method: 'unlocked' };
+  const res = await unlockWithPasswordlessKey();
+  if (!res || !res.ok || !res.rawKey) {
+    try {
+      await disablePasswordlessKey();
+    } catch (disableErr) {
+      /* noop */
+    }
+    return { ok: false, method: res && res.method ? res.method : null };
+  }
+  try {
+    await unlockWithRawKey(res.rawKey);
+    return { ok: true, method: 'passwordless' };
+  } catch (err) {
+    try {
+      await disablePasswordlessKey();
+    } catch (disableErr) {
+      /* noop */
+    }
+    return {
+      ok: false,
+      method: 'passwordless',
+      error: err && err.message ? err.message : 'passwordless key invalid',
+    };
+  }
+}
+
+async function disablePasswordlessUnlock() {
+  await disablePasswordlessKey();
+  return { ok: true };
+}
+
+async function passwordlessUnlockStatus() {
+  return getPasswordlessUnlockStatus();
 }
 
 /* ---------------- Яндекс Диск: токен, метаданные, синхронизация ---------------- */
@@ -990,10 +1084,24 @@ async function applyRemoteVaultText(remoteText, remoteMeta, passphrase, fetchFn)
   cleanupPlaintextArtifacts(mode);
   clearStateCacheStorage();
   if (keyChanged) {
+    const oldPasswordless = await getPasswordlessUnlockStatus().catch(function () {
+      return { enabled: false };
+    });
     try {
       await disableDeviceKey();
     } catch (err) {
       /* noop */
+    }
+    if (oldPasswordless && oldPasswordless.enabled) {
+      try {
+        await enablePasswordlessKey(newRawKey);
+      } catch (err) {
+        try {
+          await disablePasswordlessKey();
+        } catch (disableErr) {
+          /* noop */
+        }
+      }
     }
     await reencryptLocalToken(oldTokenPlain, newKey, env.kdf.salt, env.kdf.iterations);
   }
@@ -1141,6 +1249,11 @@ async function restoreNewDevice(rawInput) {
   writeChain = Promise.resolve();
   try {
     await disableDeviceKey();
+  } catch (err) {
+    /* noop */
+  }
+  try {
+    await disablePasswordlessKey();
   } catch (err) {
     /* noop */
   }
@@ -1499,6 +1612,10 @@ export const vault = {
   unlockWithDevice: unlockWithDevice,
   disableDeviceUnlock: disableDeviceUnlock,
   deviceUnlockStatus: deviceUnlockStatus,
+  enablePasswordlessUnlock: enablePasswordlessUnlock,
+  unlockWithPasswordless: unlockWithPasswordless,
+  disablePasswordlessUnlock: disablePasswordlessUnlock,
+  passwordlessUnlockStatus: passwordlessUnlockStatus,
   isUnlocked: function () {
     return unlocked;
   },
