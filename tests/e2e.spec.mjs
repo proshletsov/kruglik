@@ -2241,7 +2241,7 @@ test('Долг/Уведомления/Настройки: статистика �
     'Ежедневная проверка идёт в выбранное время МСК',
   );
   await expect(page.locator('body')).toContainText('О приложении');
-  await expect(page.locator('body')).toContainText('Круглик 2.6.2 —');
+  await expect(page.locator('body')).toContainText('Круглик 2.6.3 —');
   await expect(page.locator('[data-action="screen-diagnostics"]')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Диагностика экрана');
   // Тап по логотипу больше не открывает скрытую диагностику.
@@ -2250,7 +2250,7 @@ test('Долг/Уведомления/Настройки: статистика �
   // Онбординг ссылается на «Настройки», а не на «Бэкап».
   await page.click('[data-action="show-onboarding"]');
   const onboarding = page.locator('#modal-root .modal');
-  await expect(onboarding).toContainText('Возможности Круглика 2.6.2');
+  await expect(onboarding).toContainText('Возможности Круглика 2.6.3');
   await expect(onboarding).toContainText('Умный выбор карты и кредитная карусель');
   await expect(onboarding).toContainText('Единый учёт счетов, операций и подписок');
   await expect(onboarding).toContainText('Сканер QR-чеков и архив');
@@ -5780,7 +5780,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
       }
     });
 
-    let currentRelease = androidReleasePayload('v2.6.2');
+    let currentRelease = androidReleasePayload('v2.6.3');
     await page.route('https://api.github.com/**', async function (route) {
       const req = route.request();
       if (req.method() === 'OPTIONS') {
@@ -5812,7 +5812,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
 
     const updateCard = page.locator('#android-update-card');
     await expect(updateCard).toBeVisible({ timeout: 10000 });
-    await expect(updateCard).toContainText('Текущая версия: 2.6.2');
+    await expect(updateCard).toContainText('Текущая версия: 2.6.3');
     await expect(updateCard).toContainText('Проверить обновления');
     await expect(updateCard).not.toContainText('Установить обновление');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
@@ -5821,9 +5821,9 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     expect(githubRequests).toEqual([]);
 
     // Актуальная версия: статус без кнопки установки.
-    currentRelease = androidReleasePayload('v2.6.2');
+    currentRelease = androidReleasePayload('v2.6.3');
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Установлена актуальная версия (2.6.2)');
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.6.3)');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
     expect(githubRequests).toEqual([
       'https://api.github.com/repos/proshletsov/kruglik/releases/latest',
@@ -5832,14 +5832,14 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     // Старая версия (ниже текущей по semver) не предлагается к установке.
     currentRelease = androidReleasePayload('v2.5.1');
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Установлена актуальная версия (2.6.2)');
+    await expect(updateCard).toContainText('Установлена актуальная версия (2.6.3)');
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
     await expect.poll(function () {
       return githubRequests.length;
     }).toBe(2);
 
     // Новая версия без обязательного .sha256 не предлагается к установке.
-    currentRelease = androidReleasePayload('v2.6.3', { sha: false });
+    currentRelease = androidReleasePayload('v2.6.4', { sha: false });
     await updateCard.locator('[data-action="check-android-update"]').click();
     await expect(updateCard).toContainText(
       'В релизе отсутствуют проверенные ассеты Kruglik.apk и Kruglik.apk.sha256',
@@ -5847,14 +5847,14 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     await expect(page.locator('[data-action="install-android-update"]')).toHaveCount(0);
 
     // Новая версия с обоими ассетами: описание и кнопка установки.
-    currentRelease = androidReleasePayload('v2.6.3', {
+    currentRelease = androidReleasePayload('v2.6.4', {
       body: 'Что нового:\n- двухшаговое обновление APK\n- проверка SHA-256',
     });
     await updateCard.locator('[data-action="check-android-update"]').click();
-    await expect(updateCard).toContainText('Доступна новая версия 2.6.3');
+    await expect(updateCard).toContainText('Доступна новая версия 2.6.4');
     await expect(updateCard).toContainText('двухшаговое обновление APK');
     const installBtn = updateCard.locator('[data-action="install-android-update"]');
-    await expect(installBtn).toHaveText('Установить обновление (2.6.3)');
+    await expect(installBtn).toHaveText('Установить обновление (2.6.4)');
     await installBtn.click();
 
     await expect(updateCard).toContainText('Скачивание: 0%…');
@@ -5896,7 +5896,7 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     await expect(updateCard).toContainText('Разрешите установку из этого источника');
     const retryInstallBtn = updateCard.locator('[data-action="install-android-update"]');
     await expect(retryInstallBtn).toBeEnabled();
-    await expect(retryInstallBtn).toHaveText('Установить обновление (2.6.3)');
+    await expect(retryInstallBtn).toHaveText('Установить обновление (2.6.4)');
 
     // Ошибка целостности от нативного загрузчика отображается в UI.
     await page.evaluate(function () {
@@ -5915,9 +5915,9 @@ test.describe('Android APK: обновление из GitHub Releases', () => {
     });
     expect(installCalls).toEqual([
       {
-        apkUrl: 'https://github.com/proshletsov/kruglik/releases/download/v2.6.3/Kruglik.apk',
+        apkUrl: 'https://github.com/proshletsov/kruglik/releases/download/v2.6.4/Kruglik.apk',
         sha256Url:
-          'https://github.com/proshletsov/kruglik/releases/download/v2.6.3/Kruglik.apk.sha256',
+          'https://github.com/proshletsov/kruglik/releases/download/v2.6.4/Kruglik.apk.sha256',
       },
     ]);
   });

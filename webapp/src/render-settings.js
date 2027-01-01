@@ -241,7 +241,7 @@ export function createSettingsRenderController(options) {
       '<div class="section-title">' +
       (getAppMode() === 'local' ? icon('info') + 'О приложении' : icon('info') + 'О боте') +
       '</div>' +
-      // Версия приложения: 2.6.2 (отображается из APP_VERSION).
+      // Версия приложения: 2.6.3 (отображается из APP_VERSION).
       '<div class="field-hint">Круглик ' + esc(APP_VERSION) + ' — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (getAppMode() === 'local'
         ? ' Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'

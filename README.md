@@ -6,7 +6,7 @@
 
 Приложение работает **без собственного классического сервера**: данные хранятся на устройстве в зашифрованном сейфе. Облачный `tgcloud` используется для Telegram Mini App — проверки `initData`, облачного профиля в KV, Telegram-напоминаний и опциональной двусторонней синхронизации JSON-бэкапа `app:/backups/kruglik-tg-sync.json` на Яндекс Диске (в том числе с PWA/APK); зашифрованный сейф PWA/APK через `tgcloud` не проходит. Для автономных Web Push-уведомлений standalone PWA используется отдельный Cloudflare Worker `cf-webpush-proxy/` с KV и Cron Trigger — без обращения к `tgcloud` и Telegram-авторизации.
 
-- **Android APK** — WebView + общее JS-ядро и офлайн-бэкенд (`backend.bundle.js`), локальные уведомления через `AlarmManager`. Актуальный APK публикуется в [GitHub Releases](https://github.com/proshletsov/kruglik/releases/latest) (последний релиз — `v2.6.2`).
+- **Android APK** — WebView + общее JS-ядро и офлайн-бэкенд (`backend.bundle.js`), локальные уведомления через `AlarmManager`. Актуальный APK публикуется в [GitHub Releases](https://github.com/proshletsov/kruglik/releases/latest) (последний релиз — `v2.6.3`).
 - **PWA для iPhone** — та же статическая сборка `webapp/`, публикуется на GitHub Pages: `https://proshletsov.github.io/kruglik/`. В standalone-режиме с экрана «Домой» доступны Web Push-уведомления (также работают в standalone PWA на Android и десктопе).
 - **Telegram Mini App** — открывается из бота, проверяет подпись `initData`; напоминания приходят в Telegram без токенов и Chat ID на устройстве.
 - **Хранение и синхронизация** — локальный зашифрованный сейф (`cardminder-vault-v1`), синхронизация с Яндекс Диском и локальный экспорт/импорт файлов. В Telegram Mini App данные хранятся в облаке Telegram, а в «Настройки → Синхронизация и бэкапы» есть два независимых переключателя (их можно включать в любой комбинации): «Автоматический бэкап в чат Telegram» (`tg_auto_backup`, по умолчанию включён — JSON-бэкап приходит в чат по понедельникам в 11:00 МСК) и «Автовыгрузка на Яндекс Диск» (`yandex_auto_upload` — двусторонняя серверная синхронизация JSON-бэкапа в `app:/backups/kruglik-tg-sync.json` в задачах `runDaily`/`autoBackup` и по кнопке «Синхронизировать»; при выключении токен сохраняется). При наличии этого файла PWA/Android также обмениваются с ним данными при нажатии «Синхронизировать» — так один Яндекс-аккаунт синхронизирует PWA и Telegram Mini App. Для обратной совместимости поддерживается старое поле `yandex_backup_mode` (`telegram`/`yandex_disk`).
@@ -24,7 +24,7 @@
 - **Smart Card Picker** — кнопка «Какой картой платить сегодня?»: подбирает карту под покупку, перевод или снятие наличных с учётом беспроцентных дней, лимита вывода, заморозки и цены пропуска грейса.
 - Шаблоны — это стартовые настройки для новых карт; уже сохранённые карты в БД не перезаписываются автоматически.
 
-### Интерфейс v2.6.2
+### Интерфейс v2.6.3
 
 - **Минималистичный редизайн** с 4px-ритмом, тёплой светлой/тёмной темой и одним банковским зелёным акцентом на экран; компактные модалки и карточки, исправленные переносы и горизонтальное переполнение на узких экранах.
 - **Единая система SVG-иконок** вместо разнородных эмодзи в навигации и действиях; числа, суммы, даты и проценты (формат `51,4%`) не разрываются на переносах.
@@ -225,16 +225,16 @@ Standalone PWA отправляет события в `POST <WEBPUSH_ENDPOINT_UR
 Workflow `.github/workflows/release-apk.yml` запускается на `git push --tags` (тег `vX.Y` или `vX.Y.Z`) или вручную через `workflow_dispatch`.
 
 1. Запускает `npm run check:pwa`, ставит JDK 21 и Android SDK 35.
-2. Поднимает версию APK из тега: `v2.6.2` → `versionName=2.6.2`, `versionCode=20602` (`major * 10000 + minor * 100 + patch`), передаёт в `scripts/build-apk.sh` через `APK_VERSION_NAME` / `APK_VERSION_CODE` (`aapt2 --replace-version`).
+2. Поднимает версию APK из тега: `v2.6.3` → `versionName=2.6.3`, `versionCode=20603` (`major * 10000 + minor * 100 + patch`), передаёт в `scripts/build-apk.sh` через `APK_VERSION_NAME` / `APK_VERSION_CODE` (`aapt2 --replace-version`).
 3. Подписывает APK ключом из секретов репозитория `ANDROID_KEYSTORE_BASE64` и `ANDROID_KEYSTORE_PASS` (чтобы обновление устанавливалось поверх прежней версии). Если секреты не заданы — собирает с новым ключом и предупреждает в логе.
 4. Создаёт/обновляет GitHub Release для тега и прикрепляет `Kruglik.apk` (~220 KB) + `Kruglik.apk.sha256`.
 
-Последний опубликованный релиз: [`v2.6.2` — Круглик 2.6.2](https://github.com/proshletsov/kruglik/releases/tag/v2.6.2).
+Последний опубликованный релиз: [`v2.6.3` — Круглик 2.6.3](https://github.com/proshletsov/kruglik/releases/tag/v2.6.3).
 
 Локальная сборка с явной версией:
 
 ```bash
-APK_VERSION_NAME=2.6.2 APK_VERSION_CODE=20602 npm run apk
+APK_VERSION_NAME=2.6.3 APK_VERSION_CODE=20603 npm run apk
 # или свой каталог ключа подписи:
 CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 ```
