@@ -44,7 +44,7 @@ export function createSettingsRenderController(options) {
     } else if (!supported) {
       hint = 'Браузер не поддерживает Web Push или Service Worker.';
     } else if (!configured) {
-      hint = 'Web Push не настроен в этой сборке (нужны WEBPUSH_ENDPOINT_URL и VAPID_PUBLIC_KEY).';
+      hint = 'Web Push в этой сборке не настроен.';
     }
     const disabled = iosBlocked || !supported || !configured;
     return (
@@ -88,9 +88,6 @@ export function createSettingsRenderController(options) {
     const d = state.data;
     const cards = d.cards || [];
     const cardsCount = cards.length;
-    const activeCount = cards.filter(function (c) {
-      return c.active;
-    }).length;
     const historyCount = (d.history || []).length;
     const subStats = subscriptionStatsOf(d);
     const s = d.settings || {};
@@ -146,11 +143,6 @@ export function createSettingsRenderController(options) {
       historyCount +
       '</b><span>платежей</span></div>' +
       '</div>' +
-      '<div class="field-hint">Активных карт: ' +
-      activeCount +
-      ' · активных подписок: ' +
-      subStats.activeCount +
-      '.</div>' +
       '</div>' +
       renderSavingsSettingsCard() +
       '<div class="section-card">' +
@@ -212,7 +204,7 @@ export function createSettingsRenderController(options) {
       (vaultSupport()
         ? '<div class="section-card">' +
           '<div class="section-title">' + icon('lock') + ' Безопасность и доступ</div>' +
-          '<div class="field-hint">Локальные данные зашифрованы: cardminder-vault-v1 (AES-256-GCM + PBKDF2-SHA256, 310 000 итераций). Парольная фраза на устройстве не хранится.</div>' +
+          '<div class="field-hint">Данные на устройстве зашифрованы. Ключ получается из вашей парольной фразы и на устройстве не хранится.</div>' +
           '<div class="field-hint">Быстрый вход: <b>' +
           (state.deviceUnlock && state.deviceUnlock.enabled
             ? 'включён (' + esc(deviceUnlockMethodLabel(state.deviceUnlock.method)) + ')'
@@ -244,10 +236,10 @@ export function createSettingsRenderController(options) {
       // Версия приложения: 2.6.3 (отображается из APP_VERSION).
       '<div class="field-hint">Круглик ' + esc(APP_VERSION) + ' — кредитные карты и «кредитная карусель», счета, операции, подписки, аналитика и QR-чеки.' +
       (getAppMode() === 'local'
-        ? ' Локальный зашифрованный сейф (AES-256-GCM) — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'
+        ? ' Локальный зашифрованный сейф — данные только на этом устройстве. Резервное копирование на Яндекс Диск, в Telegram и экспорт в файл доступны в «Настройках».'
         : ' Telegram Mini App: бот @kruglikapp, владелец ' +
           esc(d.owner_id) +
-          '. Данные шифруются локально (AES-256-GCM), в облако передаются только зашифрованные файлы.') +
+          '. Данные шифруются на устройстве, в облако передаются только зашифрованные файлы.') +
       '<br>Часовой пояс: Europe/Moscow (UTC+3)<br>Последний запуск cron: ' +
       esc(lastRunText) +
       '<br>Cron: уведомления — 09/10/12 МСК; автобэкап — понедельник 11:00 МСК.</div>' +

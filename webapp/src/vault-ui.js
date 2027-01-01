@@ -182,7 +182,7 @@ export function createVaultUiController(options) {
       : '';
     const subtitle = isLegacy
       ? 'Найдены локальные данные в старом формате. Задайте парольную фразу — они будут зашифрованы на этом устройстве.'
-      : 'Данные на устройстве будут зашифрованы (AES-256-GCM, ключ из парольной фразы).';
+      : 'Данные на устройстве будут зашифрованы; ключ берётся из вашей парольной фразы.';
     const html =
       '<div class="setup-screen">' +
       '<div class="setup-hero"><div class="setup-logo">' + icon('lock') + '</div><div class="setup-title">' +

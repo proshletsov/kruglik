@@ -15,13 +15,13 @@
   --accent: #1f7a5c;
   --accent-2: #236f55;
   --accent-soft: rgba(46, 139, 106, 0.16);
-  --accent-border: rgba(46, 139, 106, 0.42);
+  --accent-border: rgba(46, 139, 106, 0.12);
   --accent-text: #8fd8ba;
   --accent-text-strong: #b7ead3;
   --green: #4c9f7c;
   --green-soft: rgba(76, 159, 124, 0.14);
-  --green-border: rgba(76, 159, 124, 0.32);
-  --green-border-soft: rgba(76, 159, 124, 0.36);
+  --green-border: rgba(76, 159, 124, 0.10);
+  --green-border-soft: rgba(76, 159, 124, 0.08);
   --green-text: #8fd8ba;
   --yellow: #c2a05d;
   --yellow-soft: rgba(194, 160, 93, 0.14);
@@ -38,10 +38,10 @@
   --sync-dot: #c78a5a;
   --red: #c96a61;
   --red-soft: rgba(201, 106, 97, 0.14);
-  --red-border: rgba(201, 106, 97, 0.36);
-  --red-border-strong: rgba(201, 106, 97, 0.5);
-  --red-border-soft: rgba(201, 106, 97, 0.3);
-  --red-border-active: rgba(201, 106, 97, 0.42);
+  --red-border: rgba(201, 106, 97, 0.10);
+  --red-border-strong: rgba(201, 106, 97, 0.12);
+  --red-border-soft: rgba(201, 106, 97, 0.08);
+  --red-border-active: rgba(201, 106, 97, 0.12);
   --red-text: #e5a39c;
   --danger-text: #e5a39c;
   --gray: #8c857a;
@@ -97,13 +97,13 @@ html[data-theme="light"] {
   --accent: #0f5c44;
   --accent-2: #0b4a37;
   --accent-soft: rgba(15, 92, 68, 0.10);
-  --accent-border: rgba(15, 92, 68, 0.32);
+  --accent-border: rgba(15, 92, 68, 0.12);
   --accent-text: #0f5c44;
   --accent-text-strong: #0b4a37;
   --green: #2e7d5b;
   --green-soft: rgba(46, 125, 91, 0.11);
-  --green-border: rgba(46, 125, 91, 0.30);
-  --green-border-soft: rgba(46, 125, 91, 0.34);
+  --green-border: rgba(46, 125, 91, 0.10);
+  --green-border-soft: rgba(46, 125, 91, 0.08);
   --green-text: #1b6849;
   --yellow: #a8751a;
   --yellow-soft: rgba(168, 117, 26, 0.12);
@@ -120,10 +120,10 @@ html[data-theme="light"] {
   --sync-dot: #b06a2e;
   --red: #b84a42;
   --red-soft: rgba(184, 74, 66, 0.11);
-  --red-border: rgba(184, 74, 66, 0.32);
-  --red-border-strong: rgba(184, 74, 66, 0.46);
-  --red-border-soft: rgba(184, 74, 66, 0.28);
-  --red-border-active: rgba(184, 74, 66, 0.38);
+  --red-border: rgba(184, 74, 66, 0.10);
+  --red-border-strong: rgba(184, 74, 66, 0.12);
+  --red-border-soft: rgba(184, 74, 66, 0.08);
+  --red-border-active: rgba(184, 74, 66, 0.12);
   --red-text: #9e3d36;
   --danger-text: #9e3d36;
   --gray: #7b7367;
@@ -180,13 +180,13 @@ html[data-theme="light"] {
     --accent: #0f5c44;
     --accent-2: #0b4a37;
     --accent-soft: rgba(15, 92, 68, 0.10);
-    --accent-border: rgba(15, 92, 68, 0.32);
+    --accent-border: rgba(15, 92, 68, 0.12);
     --accent-text: #0f5c44;
     --accent-text-strong: #0b4a37;
     --green: #2e7d5b;
     --green-soft: rgba(46, 125, 91, 0.11);
-    --green-border: rgba(46, 125, 91, 0.30);
-    --green-border-soft: rgba(46, 125, 91, 0.34);
+    --green-border: rgba(46, 125, 91, 0.10);
+    --green-border-soft: rgba(46, 125, 91, 0.08);
     --green-text: #1b6849;
     --yellow: #a8751a;
     --yellow-soft: rgba(168, 117, 26, 0.12);
@@ -203,10 +203,10 @@ html[data-theme="light"] {
     --sync-dot: #b06a2e;
     --red: #b84a42;
     --red-soft: rgba(184, 74, 66, 0.11);
-    --red-border: rgba(184, 74, 66, 0.32);
-    --red-border-strong: rgba(184, 74, 66, 0.46);
-    --red-border-soft: rgba(184, 74, 66, 0.28);
-    --red-border-active: rgba(184, 74, 66, 0.38);
+    --red-border: rgba(184, 74, 66, 0.10);
+    --red-border-strong: rgba(184, 74, 66, 0.12);
+    --red-border-soft: rgba(184, 74, 66, 0.08);
+    --red-border-active: rgba(184, 74, 66, 0.12);
     --red-text: #9e3d36;
     --danger-text: #9e3d36;
     --gray: #7b7367;
@@ -543,8 +543,8 @@ button {
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 3px;
-  padding: 4px calc(9px + env(safe-area-inset-right)) max(8px, calc(env(safe-area-inset-bottom) - 16px)) calc(9px + env(safe-area-inset-left));
+  gap: 4px;
+  padding: 4px calc(8px + env(safe-area-inset-right)) max(8px, calc(env(safe-area-inset-bottom) - 16px)) calc(8px + env(safe-area-inset-left));
   background: var(--tabbar-bg);
   border-top: 1px solid var(--border);
   backdrop-filter: blur(14px);
@@ -555,9 +555,9 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-height: var(--tap-size);
-  padding: 3px 4px;
+  gap: 4px;
+  min-height: 48px;
+  padding: 4px;
   border-radius: 12px;
   color: var(--muted);
   font-size: 10.5px;
@@ -566,8 +566,9 @@ button {
 }
 
 .tab-btn.active {
-  color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--card-2);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .tab-ico svg {
@@ -651,13 +652,13 @@ button {
 }
 
 .owner-chip.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-text-strong);
+  background: var(--card-2);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .owner-chip.active .chip-sum {
-  color: var(--accent-text);
+  color: var(--muted);
 }
 
 .filter-summary {
@@ -1353,10 +1354,16 @@ button {
 }
 
 .carousel-profit-edit {
-  display: inline-block;
-  margin-left: 3px;
-  color: var(--accent);
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--card-2);
+  color: var(--text);
 }
 
 .carousel-profit-value {
@@ -1901,15 +1908,6 @@ button {
   animation: fadeIn 0.16s ease;
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 .modal {
   width: 100%;
   max-width: min(560px, 100%);
@@ -1976,17 +1974,6 @@ body.modal-open {
 
 html.modal-open {
   overflow: hidden;
-}
-
-@keyframes slideUp {
-  from {
-    transform: translateY(28px);
-    opacity: 0.6;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
 }
 
 .modal-form {
@@ -2302,9 +2289,9 @@ html.modal-open {
 }
 
 .payments-view-btn.active {
-  background: var(--accent-soft);
-  color: var(--accent-text-strong);
-  box-shadow: inset 0 0 0 1px var(--accent-border);
+  background: var(--card-2);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .payments-quick-add {
@@ -2790,8 +2777,8 @@ a:focus-visible {
     padding-bottom: calc(14px + env(safe-area-inset-bottom));
   }
   .tabbar {
-    padding-top: 2px;
-    padding-bottom: max(6px, calc(env(safe-area-inset-bottom) - 8px));
+    padding-top: 4px;
+    padding-bottom: max(8px, calc(env(safe-area-inset-bottom) - 16px));
   }
   .modal {
     max-height: calc(var(--vvh, 100dvh) - 12px);
@@ -3566,9 +3553,9 @@ body.is-tg-miniapp .view {
   padding-left: calc(14px + var(--tg-safe-left));
 }
 body.is-tg-miniapp .tabbar {
-  padding-right: calc(9px + var(--tg-safe-right));
+  padding-right: calc(8px + var(--tg-safe-right));
   padding-bottom: max(8px, calc(var(--tg-safe-bottom) - 16px));
-  padding-left: calc(9px + var(--tg-safe-left));
+  padding-left: calc(8px + var(--tg-safe-left));
 }
 body.is-tg-miniapp .modal-actions {
   padding-bottom: calc(8px + var(--tg-safe-bottom));
@@ -4240,14 +4227,15 @@ body.is-tg-miniapp .toast {
 }
 
 .receipt-qr-details {
-  padding: 0 2px;
+  padding: 0 4px;
 }
 
 .receipt-qr-details summary {
   cursor: pointer;
   color: var(--muted);
   font-size: 12px;
-  min-height: 32px;
+  min-height: 44px;
+  padding: 8px 0;
   display: flex;
   align-items: center;
 }
@@ -4443,6 +4431,33 @@ textarea,
   gap: 12px;
 }
 
+.brand-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.brand-btn:active {
+  opacity: 0.82;
+  transform: scale(0.98);
+}
+
+.brand-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
 .brand-logo {
   width: 36px;
   height: 36px;
@@ -4525,8 +4540,9 @@ textarea,
 }
 
 .tab-btn.active {
-  color: var(--accent-text-strong);
-  background: var(--accent-soft);
+  background: var(--card-2);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .tab-ico svg {
@@ -4563,13 +4579,13 @@ textarea,
 }
 
 .owner-chip.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-text-strong);
+  background: var(--card-2);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .owner-chip.active .chip-sum {
-  color: var(--accent-text);
+  color: var(--muted);
 }
 
 .filter-summary {
@@ -5143,6 +5159,10 @@ textarea,
 .carousel-profit-formula {
   font-size: 11.5px;
   color: var(--muted);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }
 
 .carousel-profit-note,
@@ -5467,9 +5487,9 @@ textarea,
 }
 
 .payments-view-btn.active {
-  background: var(--accent-soft);
-  color: var(--accent-text-strong);
-  box-shadow: none;
+  background: var(--card-2);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .payments-quick-add {
@@ -7312,8 +7332,8 @@ a:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
-  padding: 7px 13px;
+  min-height: 44px;
+  padding: 8px 12px;
   border-radius: 999px;
   background: var(--card);
   border: 1px solid var(--border);
@@ -7328,9 +7348,9 @@ a:focus-visible {
 }
 
 .bank-chip.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-text-strong);
+  background: var(--card-2);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .bank-chip:active {
@@ -7343,7 +7363,7 @@ a:focus-visible {
     border-color: var(--border-strong);
   }
   .bank-chip.active:hover {
-    background: var(--accent-soft);
-    border-color: var(--accent-border);
+    background: var(--tile);
+    border-color: var(--border-strong);
   }
 }

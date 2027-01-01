@@ -1576,17 +1576,16 @@ export function createCardsRenderController(options) {
       if (visible) {
         set('cp-rate', nbspText('ставка НС ' + percentText(safeRate)));
         set('cp-monthly', nbspText('≈' + fmtMoney(profit.monthly_profit) + '/мес'));
-        set(
-          'cp-detail',
-          nbspText(
+        const detailEl = document.getElementById('cp-detail');
+        if (detailEl) {
+          detailEl.innerHTML =
             'В грейсе: ' +
-              fmtMoney(totalDebt) +
-              ' · До погашения: ≈' +
-              fmtMoney(Math.round(Number(profit.until_due_profit) || 0)) +
-              ' · ' +
-              (profit.monthly_period_label || 'в среднем за мес.'),
-          ),
-        );
+            moneyHtml(totalDebt) +
+            ' · До погашения: ≈' +
+            moneyHtml(Math.round(Number(profit.until_due_profit) || 0)) +
+            ' · ' +
+            nowrapHtml(profit.monthly_period_label || 'в среднем за мес.');
+        }
       }
     }
   }

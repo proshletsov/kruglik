@@ -2118,6 +2118,40 @@ import {
     }
   }
 
+  function goHome() {
+    closeModal();
+    state.tab = 'cards';
+    state.paymentsView = 'all';
+    state.ownerFilter = 'all';
+    state.selectedBank = null;
+    state.bankFilterOpen = false;
+    state.searchQuery = '';
+    state.urgentOnly = false;
+    try {
+      localStorage.setItem(PAYMENTS_VIEW_STORAGE_KEY, 'all');
+      localStorage.setItem('cardminder_owner_filter', 'all');
+    } catch (err) {
+      debugLog('goHome', err);
+    }
+    haptic('selection');
+    render();
+    if (viewEl) viewEl.scrollTop = 0;
+    try {
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } catch (err) {
+      debugLog('goHome', err);
+      try {
+        if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+          window.scrollTo(0, 0);
+        }
+      } catch (fallbackErr) {
+        debugLog('goHome', fallbackErr);
+      }
+    }
+  }
+
   function sumForFilter(filter) {
     const cards = state.data.cards || [];
     return cards.reduce(function (sum, c) {
@@ -6064,7 +6098,7 @@ import {
       '<div class="modal-header"><div class="modal-title">' + icon('download') + ' Экспорт бэкапа</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="error-box">JSON-файл содержит все карты, суммы и историю <b>в открытом виде</b>. Не пересылайте его в мессенджерах и не храните в облаке без защиты. Для хранения и переноса лучше скачать зашифрованный сейф.</div>' +
-      '<div class="field-hint">Зашифрованный файл <b>.enc</b> — это конверт <b>cardminder-vault-v1</b>; для его открытия понадобится ваша парольная фраза.</div>' +
+      '<div class="field-hint">Зашифрованный файл <b>.enc</b> защищён вашей парольной фразой; для его открытия понадобится та же фраза.</div>' +
       '<button type="button" class="btn btn-primary" data-modal-action="export-backup-encrypted">' + icon('lock') + ' Скачать зашифрованный сейф (.enc)</button>' +
       '<button type="button" class="btn btn-primary" data-modal-action="share-backup-encrypted">' + icon('upload') + ' Сохранить в Файлы (.enc)</button>' +
       '<button type="button" class="btn btn-ghost" data-modal-action="export-backup-json">' + icon('receipt') + ' Скачать JSON (не зашифрован)</button>' +
@@ -6516,6 +6550,12 @@ import {
     if (syncBtnEl) {
       syncBtnEl.addEventListener('click', function () {
         handleHeaderSyncClick();
+      });
+    }
+    const brandBtnEl = document.querySelector('[data-action="go-home"]');
+    if (brandBtnEl) {
+      brandBtnEl.addEventListener('click', function () {
+        goHome();
       });
     }
     updateHeaderSyncButton();

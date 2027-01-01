@@ -72,16 +72,10 @@
   <body>
     <div id="app" class="app">
       <header class="app-header">
-        <div class="brand">
+        <button type="button" class="brand brand-btn" data-action="go-home" aria-label="На главный экран">
           <span class="brand-logo" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
-              <defs>
-                <linearGradient id="kruglik-header-bg" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#1B6A4F" />
-                  <stop offset="100%" stop-color="#134B38" />
-                </linearGradient>
-              </defs>
-              <rect width="32" height="32" rx="7" fill="url(#kruglik-header-bg)" />
+              <rect width="32" height="32" rx="7" fill="#1B6A4F" />
               <g fill="none" stroke="#F3EFE6" stroke-width="1.6" stroke-linecap="round">
                 <path d="M 7.99 20.625 A 9.25 9.25 0 0 1 22.26 9.1875" />
                 <path d="M 24.01 11.375 A 9.25 9.25 0 0 1 9.74 22.8125" />
@@ -96,7 +90,7 @@
             <div class="brand-title">Круглик</div>
             <div class="brand-subtitle">Карты · счета · операции</div>
           </div>
-        </div>
+        </button>
         <div class="header-actions">
           <button
             id="menu-btn"

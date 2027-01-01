@@ -2244,9 +2244,6 @@ test('Долг/Уведомления/Настройки: статистика �
   await expect(page.locator('body')).toContainText('Круглик 2.6.3 —');
   await expect(page.locator('[data-action="screen-diagnostics"]')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('Диагностика экрана');
-  // Тап по логотипу больше не открывает скрытую диагностику.
-  await page.click('.brand');
-  await expect(page.locator('#modal-root .modal')).toHaveCount(0);
   // Онбординг ссылается на «Настройки», а не на «Бэкап».
   await page.click('[data-action="show-onboarding"]');
   const onboarding = page.locator('#modal-root .modal');
@@ -2263,6 +2260,50 @@ test('Долг/Уведомления/Настройки: статистика �
     return document.documentElement.scrollWidth - window.innerWidth;
   });
   expect(settingsOverflow).toBeLessThanOrEqual(1);
+  // Тап по логотипу возвращает на главный экран и не открывает скрытую диагностику.
+  await page.click('.brand');
+  await expect(page.locator('#modal-root .modal')).toHaveCount(0);
+  await expect(page.locator('.tab-btn[data-tab="cards"]')).toHaveClass(/active/);
+});
+
+test('Логотип в шапке возвращает на «Карты» в режим «Все» и сбрасывает фильтры', async ({
+  page,
+}) => {
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 15000 });
+
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="blank"]');
+  await page.fill('#card-form input[name="name"]', 'Карта для возврата');
+  await page.fill('#card-form input[name="debt"]', '5000');
+  await page.fill('#card-form input[name="due_date"]', '2027-02-01');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+
+  await page.click('[data-action="set-payments-view"][data-view="cards"]');
+  await page.fill('#card-search', 'несуществующая');
+  await page.click('.owner-chip[data-owner="me"]');
+  await page.click('[data-action="toggle-urgent"]');
+  await page.click('[data-tab="analytics"]');
+  await expect(page.locator('[data-tab="analytics"]')).toHaveClass(/active/);
+
+  await expect(page.locator('.brand-btn')).toHaveAttribute('aria-label', 'На главный экран');
+  await page.click('.brand-btn');
+
+  await expect(page.locator('.tab-btn[data-tab="cards"]')).toHaveClass(/active/);
+  await expect(page.locator('.payments-view-btn.active')).toHaveText('Все');
+  await expect(page.locator('#card-search')).toHaveValue('');
+  await expect(page.locator('.owner-chip.active')).toHaveAttribute('data-owner', 'all');
+  await expect(page.locator('[data-action="toggle-urgent"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.bank-filter')).toHaveCount(0);
+  await expect(page.locator('#modal-root .modal')).toHaveCount(0);
 });
 
 
