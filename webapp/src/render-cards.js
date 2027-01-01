@@ -2,7 +2,8 @@
 // Модуль не импортирует main.js: зависимости передаются через init-объект
 // createCardsRenderController().
 
-import { filterSubscriptionTemplates } from './constants.js';
+import { CARD_TEMPLATES, filterSubscriptionTemplates } from './constants.js';
+import { getCardTariff } from '../../tgcloud/lib/tariffs.js';
 import {
   esc,
   fmtMoney,
@@ -45,6 +46,66 @@ import {
   isSavingsSettingsDirty,
   resolveSavingsBalance,
 } from '../../tgcloud/lib/savings.js';
+
+function normalizeBankText(value) {
+  return String(value == null ? '' : value)
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function explicitCardBank(card) {
+  const c = card && typeof card === 'object' ? card : {};
+  const candidates = [c.bank, c.bank_name, c.bank_label];
+  for (let i = 0; i < candidates.length; i++) {
+    const value = candidates[i];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function templateBankLabel(tpl) {
+  if (!tpl) return '';
+  const label = String(tpl.label || '').trim();
+  if (!label) return '';
+  return label.split('·')[0].trim();
+}
+
+function templateBankForCard(card) {
+  const c = card && typeof card === 'object' ? card : {};
+  const templateKey = String(c.template_key || c.template || '').trim();
+  if (templateKey) {
+    const byKey = CARD_TEMPLATES.find(function (tpl) {
+      return tpl && tpl.key === templateKey;
+    });
+    if (byKey) return templateBankLabel(byKey);
+  }
+  const name = normalizeBankText(c.name);
+  if (!name) return '';
+  const exact = CARD_TEMPLATES.find(function (tpl) {
+    return tpl && tpl.card && normalizeBankText(tpl.card.name) === name;
+  });
+  if (exact) return templateBankLabel(exact);
+  const prefix = CARD_TEMPLATES.find(function (tpl) {
+    const tplName = tpl && tpl.card ? normalizeBankText(tpl.card.name) : '';
+    if (!tplName) return false;
+    return name.indexOf(tplName + ' ') === 0 || tplName.indexOf(name + ' ') === 0;
+  });
+  return prefix ? templateBankLabel(prefix) : '';
+}
+
+/** Банк карточки: явное поле bank / шаблон / автоопределение по названию. */
+export function resolveCardBank(card) {
+  const explicit = explicitCardBank(card);
+  if (explicit) return explicit;
+  const name = card && card.name != null ? String(card.name).trim() : '';
+  const tariff = getCardTariff(name);
+  if (tariff && tariff.key && tariff.key !== 'other' && tariff.label) return tariff.label;
+  const fromTemplate = templateBankForCard(card);
+  if (fromTemplate) return fromTemplate;
+  return tariff && tariff.label ? tariff.label : 'Другие банки';
+}
 
 export function createCardsRenderController(options) {
   const opts = options && typeof options === 'object' ? options : {};
@@ -491,18 +552,50 @@ export function createCardsRenderController(options) {
     );
   }
 
+  function collectBankOptions(ownerKey, view) {
+    if (view === 'subs') return [];
+    const cards = (state.data && state.data.cards) || [];
+    const seen = {};
+    const names = [];
+    cards.forEach(function (c) {
+      if (ownerKey !== 'all' && c.owner !== ownerKey) return;
+      const bank = resolveCardBank(c);
+      if (!bank || seen[bank]) return;
+      seen[bank] = true;
+      names.push(bank);
+    });
+    names.sort(function (a, b) {
+      return a.localeCompare(b, 'ru');
+    });
+    return names;
+  }
+
   function renderPaymentsHtml() {
     const d = state.data;
     const cards = d.cards || [];
     const view = normalizePaymentsView(state.paymentsView);
     const showCards = view !== 'subs';
     const query = state.searchQuery.trim().toLowerCase();
+    const bankOptions = collectBankOptions(state.ownerFilter, view);
+    const bankFilterOpen =
+      state.bankFilterOpen &&
+      state.ownerFilter !== 'all' &&
+      bankOptions.length > 0;
+    const selectedBank =
+      state.selectedBank && bankOptions.indexOf(state.selectedBank) >= 0
+        ? state.selectedBank
+        : null;
     let filtered =
       state.ownerFilter === 'all'
         ? cards.slice()
         : cards.filter(function (c) {
             return c.owner === state.ownerFilter;
           });
+    if (selectedBank) {
+      filtered = filtered.filter(function (c) {
+        return resolveCardBank(c) === selectedBank;
+      });
+    }
     if (state.urgentOnly) {
       filtered = filtered.filter(function (c) {
         return c.active && c.days_left != null && c.days_left <= 2;
@@ -510,7 +603,15 @@ export function createCardsRenderController(options) {
     }
     if (query) {
       filtered = filtered.filter(function (c) {
-        const hay = [c.name, formatCardName(c.name), c.type_label, c.owner_label, c.note || '', c.type]
+        const hay = [
+          c.name,
+          formatCardName(c.name),
+          resolveCardBank(c),
+          c.type_label,
+          c.owner_label,
+          c.note || '',
+          c.type,
+        ]
           .join(' ')
           .toLowerCase();
         return hay.indexOf(query) >= 0;
@@ -521,6 +622,8 @@ export function createCardsRenderController(options) {
       .map(function (o) {
         const sum = sumForFilter(o.key);
         const active = state.ownerFilter === o.key ? ' active' : '';
+        const concreteActive = o.key !== 'all' && state.ownerFilter === o.key;
+        const isOpen = concreteActive && bankFilterOpen;
         return (
           '<button type="button" class="owner-chip' +
           active +
@@ -528,14 +631,52 @@ export function createCardsRenderController(options) {
           o.key +
           '" aria-pressed="' +
           (state.ownerFilter === o.key ? 'true' : 'false') +
-          '"><span>' +
+          '"' +
+          (o.key === 'all'
+            ? ''
+            : ' aria-expanded="' + (isOpen ? 'true' : 'false') + '"') +
+          '><span class="owner-chip-label"><span class="owner-chip-name">' +
           esc(o.label) +
+          '</span>' +
+          (concreteActive
+            ? '<span class="owner-chip-caret" aria-hidden="true">' +
+              (isOpen ? '▴' : '▾') +
+              '</span>'
+            : '') +
           '</span><span class="chip-sum">' +
           moneyHtml(sum) +
           '</span></button>'
         );
       })
       .join('');
+
+    let bankFilterHtml = '';
+    if (bankFilterOpen) {
+      bankFilterHtml =
+        '<div class="bank-filter" id="bank-filter" role="group" aria-label="Фильтр по банку">' +
+        '<button type="button" class="bank-chip' +
+        (selectedBank ? '' : ' active') +
+        '" data-action="set-bank" data-bank="" aria-pressed="' +
+        (selectedBank ? 'false' : 'true') +
+        '">Все банки</button>' +
+        bankOptions
+          .map(function (bank) {
+            const active = selectedBank === bank;
+            return (
+              '<button type="button" class="bank-chip' +
+              (active ? ' active' : '') +
+              '" data-action="set-bank" data-bank="' +
+              esc(bank) +
+              '" aria-pressed="' +
+              (active ? 'true' : 'false') +
+              '">' +
+              esc(bank) +
+              '</button>'
+            );
+          })
+          .join('') +
+        '</div>';
+    }
 
     const activeCards = filtered.filter(function (c) {
       return c.active;
@@ -545,8 +686,14 @@ export function createCardsRenderController(options) {
     });
     let cardsHtml = '';
     if (!filtered.length) {
-      cardsHtml =
-        '<div class="section-card"><div class="section-subtitle" style="margin:0">Карт пока нет. Нажмите «+ Карта» сверху — можно выбрать шаблон (Альфа, ВТБ, WB Кэш, Сбер, Т-Банк, Кубышка, Сплит) или создать пустую карту.</div></div>';
+      const hasFilter =
+        Boolean(query) ||
+        state.urgentOnly ||
+        Boolean(selectedBank) ||
+        state.ownerFilter !== 'all';
+      cardsHtml = hasFilter
+        ? '<div class="section-card"><div class="section-subtitle" style="margin:0">Карт по выбранному фильтру нет. Сбросьте поиск или выберите другой банк.</div></div>'
+        : '<div class="section-card"><div class="section-subtitle" style="margin:0">Карт пока нет. Нажмите «+ Карта» сверху — можно выбрать шаблон (Альфа, ВТБ, WB Кэш, Сбер, Т-Банк, Кубышка, Сплит) или создать пустую карту.</div></div>';
     } else {
       if (activeCards.length) {
         cardsHtml += activeCards.map(renderCardHtml).join('');
@@ -580,6 +727,7 @@ export function createCardsRenderController(options) {
         '<div class="owner-filter">' +
         chips +
         '</div>' +
+        bankFilterHtml +
         '<div class="cards-grid">' +
         cardsHtml +
         '</div>';

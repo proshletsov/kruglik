@@ -222,12 +222,30 @@ export function createEventHandlersController(options) {
     } else if (action === 'sync-yandex-backup-now') {
       syncYandexBackupNowAction(btn);
     } else if (action === 'set-owner') {
-      state.ownerFilter = btn.dataset.owner || 'all';
+      const nextOwner = btn.dataset.owner || 'all';
+      const prevOwner = state.ownerFilter || 'all';
+      if (nextOwner === 'all') {
+        state.ownerFilter = 'all';
+        state.selectedBank = null;
+        state.bankFilterOpen = false;
+      } else if (nextOwner === prevOwner) {
+        state.bankFilterOpen = !state.bankFilterOpen;
+        if (!state.bankFilterOpen) state.selectedBank = null;
+      } else {
+        state.ownerFilter = nextOwner;
+        state.selectedBank = null;
+        state.bankFilterOpen = false;
+      }
       try {
         localStorage.setItem('cardminder_owner_filter', state.ownerFilter);
       } catch (err) {
         debugLog('handleViewClick', err);
       }
+      haptic('selection');
+      render();
+    } else if (action === 'set-bank') {
+      const bank = String(btn.dataset.bank || '');
+      state.selectedBank = bank || null;
       haptic('selection');
       render();
     } else if (action === 'set-horizon') {
@@ -248,6 +266,8 @@ export function createEventHandlersController(options) {
       openQuickEditModal(Number(btn.dataset.id));
     } else if (action === 'set-payments-view') {
       state.paymentsView = normalizePaymentsView(btn.dataset.view);
+      state.selectedBank = null;
+      state.bankFilterOpen = false;
       try {
         localStorage.setItem(paymentsViewStorageKey, state.paymentsView);
       } catch (err) {

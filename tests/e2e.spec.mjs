@@ -83,6 +83,17 @@ async function patchAutoSyncOffline(page) {
   });
 }
 
+function mskMonthNow() {
+  return new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 7);
+}
+
+async function setOperationsMonth(page, month) {
+  await page.locator('input[data-month-target="operations"]').evaluate(function (el, value) {
+    el.value = value;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }, month);
+}
+
 async function openSecondary(page, tab) {
   await page.click('#menu-btn');
   const item = page.locator(
@@ -1470,6 +1481,124 @@ test('iPhone 17 (402×874): верхние кнопки добавления и 
   expect(sticky.viewPaddingTop).toBe(0);
   expect(sticky.viewBg).toBe(sticky.bodyBg);
   expect(sticky.viewBg).not.toBe('rgba(0, 0, 0, 0)');
+});
+
+test('Фильтр по банкам у активного владельца: раскрытие, выбор банка и сброс (375×812)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 15000 });
+
+  async function addTemplateCard(templateKey, owner, debt) {
+    await page.click('.payments-topbar [data-action="add-card"]');
+    await page.click('[data-modal-action="pick-template"][data-key="' + templateKey + '"]');
+    await expect(page.locator('#card-form')).toBeVisible();
+    await page.selectOption('#card-form select[name="owner"]', owner);
+    await page.fill('#card-form input[name="debt"]', String(debt));
+    await page.click('#card-form button[type="submit"]');
+    await expect(page.locator('#card-form')).toHaveCount(0);
+  }
+
+  await addTemplateCard('alfa100', 'me', 10000);
+  await addTemplateCard('sber120', 'wife', 20000);
+  await addTemplateCard('tbank10', 'wife', 30000);
+  await expect(page.locator('.cards-grid')).toContainText('Альфа-Банк');
+  await expect(page.locator('.cards-grid')).toContainText('СберКарта 120 дней');
+  await expect(page.locator('.cards-grid')).toContainText('Т-Банк Платинум');
+
+  const wifeChip = page.locator('.owner-chip[data-owner="wife"]');
+  await expect(page.locator('.bank-filter')).toHaveCount(0);
+
+  // Первый клик по неактивному владельцу выбирает его, но панель банков не раскрывает.
+  await wifeChip.click();
+  await expect(wifeChip).toHaveClass(/active/);
+  await expect(wifeChip).toHaveAttribute('aria-expanded', 'false');
+  await expect(wifeChip.locator('.owner-chip-caret')).toHaveText('▾');
+  await expect(page.locator('.bank-filter')).toHaveCount(0);
+  await expect(page.locator('.cards-grid')).toContainText('СберКарта 120 дней');
+  await expect(page.locator('.cards-grid')).toContainText('Т-Банк Платинум');
+  await expect(page.locator('.cards-grid')).not.toContainText('Альфа-Банк');
+
+  // Повторный клик по активному владельцу раскрывает полоску уникальных банков.
+  await wifeChip.click();
+  const bankFilter = page.locator('.bank-filter');
+  await expect(bankFilter).toBeVisible();
+  await expect(wifeChip).toHaveAttribute('aria-expanded', 'true');
+  await expect(wifeChip.locator('.owner-chip-caret')).toHaveText('▴');
+  await expect(bankFilter.locator('.bank-chip')).toHaveText(['Все банки', 'Сбербанк', 'Т-Банк']);
+  await expect(bankFilter.locator('.bank-chip').first()).toHaveClass(/active/);
+  const bankLayout = await page.evaluate(function () {
+    const strip = document.querySelector('.bank-filter');
+    const style = getComputedStyle(strip);
+    return {
+      docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      wrap: style.flexWrap,
+      overflowX: style.overflowX,
+    };
+  });
+  expect(bankLayout.docOverflow).toBeLessThanOrEqual(1);
+  expect(bankLayout.wrap).toBe('nowrap');
+  expect(bankLayout.overflowX).toBe('auto');
+
+  // Выбор банка фильтрует карточки владельца; поиск по выбранному банку даёт пустое состояние.
+  await bankFilter.locator('.bank-chip[data-bank="Т-Банк"]').click();
+  await expect(page.locator('.bank-chip[data-bank="Т-Банк"]')).toHaveClass(/active/);
+  await expect(page.locator('.cards-grid')).toContainText('Т-Банк Платинум');
+  await expect(page.locator('.cards-grid')).not.toContainText('СберКарта 120 дней');
+  await page.fill('#card-search', 'несуществующийбанк');
+  await expect(page.locator('.cards-grid')).toContainText('Карт по выбранному фильтру нет.');
+  await expect(page.locator('.bank-filter')).toBeVisible();
+  await page.fill('#card-search', '');
+  await expect(page.locator('.cards-grid')).toContainText('Т-Банк Платинум');
+
+  // Переключение на «Все банки» возвращает обе карты владельца.
+  await page.locator('.bank-chip[data-bank=""]').click();
+  await expect(page.locator('.cards-grid')).toContainText('СберКарта 120 дней');
+  await expect(page.locator('.cards-grid')).toContainText('Т-Банк Платинум');
+
+  // Повторный клик по активному владельцу сворачивает панель и сбрасывает выбранный банк.
+  await page.locator('.bank-chip[data-bank="Т-Банк"]').click();
+  await expect(page.locator('.cards-grid')).not.toContainText('СберКарта 120 дней');
+  await wifeChip.click();
+  await expect(page.locator('.bank-filter')).toHaveCount(0);
+  await expect(wifeChip).toHaveAttribute('aria-expanded', 'false');
+  await expect(wifeChip.locator('.owner-chip-caret')).toHaveText('▾');
+  await expect(page.locator('.cards-grid')).toContainText('СберКарта 120 дней');
+  await expect(page.locator('.cards-grid')).toContainText('Т-Банк Платинум');
+
+  // Смена владельца сбрасывает фильтр банка и закрывает панель.
+  await wifeChip.click();
+  await page.locator('.bank-chip[data-bank="Т-Банк"]').click();
+  await expect(page.locator('.bank-filter')).toBeVisible();
+  await page.locator('.owner-chip[data-owner="me"]').click();
+  await expect(page.locator('.bank-filter')).toHaveCount(0);
+  await expect(page.locator('.cards-grid')).toContainText('Альфа-Банк');
+  await expect(page.locator('.cards-grid')).not.toContainText('Т-Банк Платинум');
+  await wifeChip.click();
+  await expect(page.locator('.bank-filter')).toHaveCount(0);
+  await expect(page.locator('.cards-grid')).toContainText('СберКарта 120 дней');
+  await expect(page.locator('.cards-grid')).toContainText('Т-Банк Платинум');
+
+  // Чип «Все»: панель банков не открывается, возвращаются все карты.
+  await wifeChip.click();
+  await expect(page.locator('.bank-filter')).toBeVisible();
+  await page.locator('.owner-chip[data-owner="all"]').click();
+  await expect(page.locator('.bank-filter')).toHaveCount(0);
+  await expect(page.locator('.owner-chip[data-owner="all"]')).toHaveClass(/active/);
+  await expect(page.locator('.owner-chip-caret')).toHaveCount(0);
+  await expect(page.locator('.cards-grid')).toContainText('Альфа-Банк');
+  await expect(page.locator('.cards-grid')).toContainText('СберКарта 120 дней');
+  await expect(page.locator('.cards-grid')).toContainText('Т-Банк Платинум');
+  await page.locator('.owner-chip[data-owner="all"]').click();
+  await expect(page.locator('.bank-filter')).toHaveCount(0);
 });
 
 test('Т-Банк лимиты Pro/Premium, продление грейса и пикер (390×844)', async ({ page }) => {
@@ -3554,6 +3683,7 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
   expect(createdTx).toBeTruthy();
   expect(createdTx.receipt_json.qr_raw).toBe(QR_STR);
   expect(createdTx.receipt_json.fn).toBe(QR_FN);
+  await setOperationsMonth(page, String(createdTx.date || '').slice(0, 7));
 
   const receiptItem = page.locator('.tx-item', { hasText: 'Чек-правка' });
   await expect(receiptItem).toContainText('−3 450 ₽');
@@ -3615,6 +3745,7 @@ test('Бухгалтерия: перевод с кредитки на НС, пр
     return Boolean(card && Number(card.debt) === 5777);
   });
   await page.click('[data-tab="operations"]');
+  await setOperationsMonth(page, mskMonthNow());
   const spendItem = page.locator('.tx-item', { hasText: 'Продукты' });
   await expect(spendItem).toHaveCount(1);
   await expect(spendItem).toContainText('−777 ₽');
@@ -3813,6 +3944,7 @@ test('Чек: вставка QR в форму операции, проверка
   await page.selectOption('#tx-source', 'account:1');
   await page.click('#transaction-form button[type="submit"]');
   await expect(page.locator('#transaction-form')).toHaveCount(0);
+  await setOperationsMonth(page, '2026-12');
 
   // В ленте есть иконка чека 🧾, по клику — реквизиты и позиции.
   const txItem = page.locator('.tx-item', { hasText: 'ООО Ромашка' });

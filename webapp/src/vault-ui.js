@@ -730,6 +730,8 @@ export function createVaultUiController(options) {
       state.pendingImport = null;
       state.pendingSyncInput = null;
       state.ownerFilter = 'all';
+      state.selectedBank = null;
+      state.bankFilterOpen = false;
       state.paymentsView = 'all';
       state.onboardingChecked = false;
       try {
@@ -916,6 +918,9 @@ export function createVaultUiController(options) {
       state.pendingSyncInput = null;
       state.syncDirty = false;
       state.syncLastAt = '';
+      state.ownerFilter = 'all';
+      state.selectedBank = null;
+      state.bankFilterOpen = false;
       state.onboardingChecked = false;
       try {
         clearLegacyStateCache();

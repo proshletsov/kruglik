@@ -610,6 +610,8 @@ import {
     error: null,
     data: null,
     ownerFilter: loadOwnerFilter(),
+    selectedBank: null,
+    bankFilterOpen: false,
     paymentsView: loadPaymentsView(),
     themePref: loadThemePref(debugLog),
     busy: false,
@@ -1680,6 +1682,8 @@ import {
         })
       ) {
         state.ownerFilter = 'all';
+        state.selectedBank = null;
+        state.bankFilterOpen = false;
         try {
           localStorage.removeItem('cardminder_owner_filter');
         } catch (err) {
