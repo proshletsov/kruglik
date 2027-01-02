@@ -43,6 +43,7 @@ function read(dir, rel) {
 function readAppSrc() {
   return [
     'webapp/src/main.js',
+    'webapp/src/app-runtime.js',
     'webapp/src/constants.js',
     'webapp/src/color.js',
     'webapp/src/format.js',

@@ -1318,7 +1318,10 @@ async function main() {
     '',
     'parseYandexOAuthHash: пустой hash',
   );
-  const mainOauthSrc = fs.readFileSync(path.join(ROOT, 'webapp/src/main.js'), 'utf8');
+  const mainOauthSrc =
+    fs.readFileSync(path.join(ROOT, 'webapp/src/main.js'), 'utf8') +
+    '\n' +
+    fs.readFileSync(path.join(ROOT, 'webapp/src/app-runtime.js'), 'utf8');
   for (const marker of [
     'buildYandexTokenAuthUrl',
     'parseYandexOAuthHash',

@@ -698,7 +698,12 @@ try {
       ),
     'yandex-backup.js не логирует токен',
   );
-  const ybMainSrc = read('webapp/src/main.js') + '\n' + read('webapp/src/yandex-sync.js');
+  const ybMainSrc =
+    read('webapp/src/main.js') +
+    '\n' +
+    read('webapp/src/app-runtime.js') +
+    '\n' +
+    read('webapp/src/yandex-sync.js');
   for (const marker of [
     'renderTelegramSyncHtml',
     'Синхронизация и бэкапы',
@@ -792,6 +797,8 @@ try {
   );
   const mainSrc =
     read('webapp/src/main.js') +
+    '\n' +
+    read('webapp/src/app-runtime.js') +
     '\n' +
     read('webapp/src/receipts-ui.js') +
     '\n' +
@@ -1159,7 +1166,11 @@ try {
     'AndroidManifest: YandexOAuthActivity не экспортирован',
   );
   const mainOAuthAndroid =
-    read('webapp/src/main.js') + '\n' + read('webapp/src/yandex-sync.js');
+    read('webapp/src/main.js') +
+    '\n' +
+    read('webapp/src/app-runtime.js') +
+    '\n' +
+    read('webapp/src/yandex-sync.js');
   for (const marker of [
     '__onYandexOAuthResult',
     'handleExternalYandexOAuthResult',
@@ -1199,7 +1210,11 @@ try {
   );
   ok(
     !/cardminder_vault_pass|vault_passphrase|passphrase\s*:\s*true/.test(
-      read('webapp/src/main.js') + '\n' + read('webapp/src/vault-ui.js'),
+      read('webapp/src/main.js') +
+        '\n' +
+        read('webapp/src/app-runtime.js') +
+        '\n' +
+        read('webapp/src/vault-ui.js'),
     ),
     'main.js: парольная фраза не сохраняется в открытом виде',
   );
@@ -1373,7 +1388,11 @@ try {
     'XSS-счёт: имя экранируется перед выводом',
   );
   const secMainSrc =
-    read('webapp/src/main.js') + '\n' + read('webapp/src/render-operations.js');
+    read('webapp/src/main.js') +
+    '\n' +
+    read('webapp/src/app-runtime.js') +
+    '\n' +
+    read('webapp/src/render-operations.js');
   for (const marker of [
     'esc(badge)',
     'txBadgeLabel(tx)',
@@ -1569,7 +1588,8 @@ try {
       auditConstants.YANDEX_OAUTH_ERROR_MAX_LENGTH,
     'parseYandexOAuthHash: длина error ограничена',
   );
-  const auditMainOauth = read('webapp/src/main.js');
+  const auditMainOauth =
+    read('webapp/src/main.js') + '\n' + read('webapp/src/app-runtime.js');
   for (const markerOauth of [
     'pendingYandexManualToken',
     'clearYandexOAuthHash',
@@ -2970,7 +2990,7 @@ try {
   await cardsLib.updateSettings({ receipt_api_token: '' });
 
   // M-4: состояние не хранится открыто в localStorage; локальный кэш шифруется.
-  const mainSource = read('webapp/src/main.js');
+  const mainSource = read('webapp/src/main.js') + '\n' + read('webapp/src/app-runtime.js');
   ok(
     !mainSource.includes('stateCacheKey') &&
       !/localStorage\.setItem\(\s*['"]cardminder_state_cache/.test(mainSource),
@@ -2991,7 +3011,9 @@ try {
     'M-4: локальный кэш состояния шифруется и доступен через backend.stateCache',
   );
   ok(
-    /APP_MODE = 'local';\s*\n\s*clearLegacyStateCache\(\);/.test(mainSource),
+    /(?:APP_MODE = 'local';|deps\.setAppMode\('local'\);)\s*\n\s*clearLegacyStateCache\(\);/.test(
+      mainSource,
+    ),
     'M-4: при переходе в локальный режим legacy-кэш очищается',
   );
 
@@ -3237,7 +3259,11 @@ try {
     'updater: CSP PWA/Telegram не разрешает api.github.com',
   );
   const mainUpd =
-    read('webapp/src/main.js') + '\n' + read('webapp/src/apk-update.js');
+    read('webapp/src/main.js') +
+    '\n' +
+    read('webapp/src/app-runtime.js') +
+    '\n' +
+    read('webapp/src/apk-update.js');
   ok(
     mainUpd.includes('https://api.github.com/repos/proshletsov/kruglik/releases/latest') &&
       mainUpd.includes('ANDROID_UPDATE_TIMEOUT_MS = 8000') &&

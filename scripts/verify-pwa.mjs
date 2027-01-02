@@ -34,6 +34,7 @@ function read(rel) {
 function readAppSrc() {
   return [
     'webapp/src/main.js',
+    'webapp/src/app-runtime.js',
     'webapp/src/constants.js',
     'webapp/src/color.js',
     'webapp/src/format.js',
@@ -73,6 +74,7 @@ const PUBLIC_FILES = [
   'webapp/app.js',
   'webapp/style.min.css',
   'webapp/src/main.js',
+  'webapp/src/app-runtime.js',
   'webapp/src/constants.js',
   'webapp/src/color.js',
   'webapp/src/format.js',
@@ -1157,7 +1159,14 @@ check('Модульность UI и дедупликация хелперов', 
   assert(buildApp.includes('minify: true'), 'build-app не минифицирует app.js');
   assert(buildApp.includes('style.min.css'), 'build-app не минифицирует style.css');
   const main = read('webapp/src/main.js');
-  assert(main.includes('ensureLocalBackend') && main.includes('CARDMINDER_BACKEND_URL'), 'main.js: нет lazy-загрузки backend');
+  const appRuntime = read('webapp/src/app-runtime.js');
+  assert(
+    main.includes("from './app-runtime.js'") &&
+      appRuntime.includes('export function createAppRuntimeController') &&
+      main.includes('ensureLocalBackend') &&
+      appRuntime.includes('CARDMINDER_BACKEND_URL'),
+    'app-runtime.js/main.js: нет lazy-загрузки backend или подключения runtime-контроллера',
+  );
   const format = read('webapp/src/format.js');
   assert(
     format.includes("'../../tgcloud/lib/format.js'") && format.includes("'../../tgcloud/lib/dates.js'"),
