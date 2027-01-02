@@ -4,6 +4,24 @@
 
 Круглик (ранее CardMinder) — учёт беспроцентных периодов кредитных карт и «кредитной карусели», накопительных счетов (Кубышек), рассрочек, регулярных подписок и QR-чеков, а также финансовый трекер: счета, операции и переводы, доходы/расходы по категориям, аналитика и помесячная история. Доступен как Telegram Mini App, офлайн PWA и Android APK.
 
+<p>
+  <a href="https://github.com/proshletsov/kruglik/actions/workflows/deploy-pages.yml"><img src="https://github.com/proshletsov/kruglik/actions/workflows/deploy-pages.yml/badge.svg" alt="Deploy PWA to GitHub Pages"></a>
+  <a href="https://github.com/proshletsov/kruglik/actions/workflows/release-apk.yml"><img src="https://github.com/proshletsov/kruglik/actions/workflows/release-apk.yml/badge.svg" alt="Build and publish APK"></a>
+  <a href="https://github.com/proshletsov/kruglik/releases/latest"><img src="https://img.shields.io/github/v/release/proshletsov/kruglik?label=release&color=2e8b6a" alt="GitHub release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-CC%20BY--NC%204.0-2e8b6a.svg" alt="License: CC BY-NC 4.0"></a>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="promo/screenshots/main-light.png" alt="Круглик: главный экран «Карты» в светлой теме" width="280"><br><b>Светлая тема</b><br><sub>Карты, «Профит от карусели» и грейс-линейка</sub></td>
+    <td align="center" width="50%"><img src="promo/screenshots/main-dark.png" alt="Круглик: главный экран «Карты» в тёмной теме" width="280"><br><b>Тёмная тема</b><br><sub>Тот же экран в тёплой тёмной палитре</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="promo/screenshots/picker.png" alt="Круглик: Smart Card Picker" width="280"><br><b>Smart Card Picker</b><br><sub>Подбор карты для покупки, перевода или снятия наличных</sub></td>
+    <td align="center" width="50%"><img src="promo/screenshots/operation-qr.png" alt="Круглик: сканер QR-чека в форме операции" width="280"><br><b>Сканер QR-чеков</b><br><sub>Распознавание чека ФНС в модалке «+ Операция»</sub></td>
+  </tr>
+</table>
+
 Приложение работает **без собственного классического сервера**: данные хранятся на устройстве в зашифрованном сейфе. Облачный `tgcloud` используется для Telegram Mini App — проверки `initData`, облачного профиля в KV, Telegram-напоминаний и опциональной двусторонней синхронизации JSON-бэкапа `app:/backups/kruglik-tg-sync.json` на Яндекс Диске (в том числе с PWA/APK); зашифрованный сейф PWA/APK через `tgcloud` не проходит. Для автономных Web Push-уведомлений standalone PWA используется отдельный Cloudflare Worker `cf-webpush-proxy/` с KV и Cron Trigger — без обращения к `tgcloud` и Telegram-авторизации.
 
 - **Android APK** — WebView + общее JS-ядро и офлайн-бэкенд (`backend.bundle.js`), локальные уведомления через `AlarmManager`. Актуальный APK публикуется в [GitHub Releases](https://github.com/proshletsov/kruglik/releases/latest) (последний релиз — `v2.6.3`).
