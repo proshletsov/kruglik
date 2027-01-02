@@ -14,6 +14,7 @@ import { moneyText, wrapNumericUnits } from './format-ui.js';
 import { addMonthsClamped } from './constants.js';
 import {
   addMonthsParts,
+  computeFixedNextStatement,
   computeNextEndOfMonthDue,
   dateOnly,
   daysInMonth,
@@ -60,21 +61,14 @@ export function createPaymentPreviewController(options) {
   }
 
   function fixedSpendDateChain(today, card) {
-    const p = parseDateOnly(today);
-    if (!p) return null;
-    const statementDay = Number(card.statement_day) || 1;
+    const statement = computeFixedNextStatement(
+      Number(card.statement_day) || 1,
+      today,
+    );
+    const sp = parseDateOnly(statement);
+    if (!sp) return null;
     const dueDay = Number(card.due_day) || 1;
-    let sy = p.y;
-    let sm = p.m;
-    let sd = clampClientDay(sy, sm, statementDay);
-    if (p.d >= sd) {
-      const next = addMonthsParts(sy, sm, 1);
-      sy = next.y;
-      sm = next.m;
-      sd = clampClientDay(sy, sm, statementDay);
-    }
-    const statement = dateOnly(sy, sm, sd);
-    const dueParts = addMonthsParts(sy, sm, 1);
+    const dueParts = addMonthsParts(sp.y, sp.m, 1);
     let due = dateOnly(
       dueParts.y,
       dueParts.m,

@@ -7,6 +7,7 @@ import { getCardTariff } from '../../tgcloud/lib/tariffs.js';
 import {
   esc,
   fmtMoney,
+  fmtNumber,
   formatCurrencyAmount,
   formatDateRu,
   formatDateTimeMsk,
@@ -40,6 +41,7 @@ import {
   subscriptionPriceLabel,
 } from './subscriptions.js';
 import { filterIcsEvents, icsScopeCounts } from '../../tgcloud/lib/ics.js';
+import { computeFixedNextStatement } from '../../tgcloud/lib/dates.js';
 import { calculateCarouselProfit, graceExtensionDueDate } from '../../tgcloud/lib/picker.js';
 import {
   calculateSavingsProjection,
@@ -911,12 +913,22 @@ export function createCardsRenderController(options) {
               '">' + icon('bank') + ' Вне графика</button>') +
           '</div>'
         : '';
+    const nextStatementDate =
+      c.type === 'fixed_cycle'
+        ? computeFixedNextStatement(c.statement_day, todayStr())
+        : null;
+    const nextStatementShort = nextStatementDate
+      ? formatDateRu(nextStatementDate).slice(0, 5)
+      : '';
     const fixedSplitLine =
       c.type === 'fixed_cycle' && c.statement_amount != null
-        ? '<div class="card-note">Выписка: ' +
+        ? '<div class="card-note fixed-statement-note">Выписка: ' +
           moneyHtml(c.statement_amount) +
-          ' · текущий долг вне выписки: ' +
+          ' · вне выписки: ' +
           moneyHtml(c.current_amount || 0) +
+          (nextStatementShort
+            ? ' · след. ' + dateHtml(nextStatementShort)
+            : '') +
           '</div>'
         : '';
     const minPayLine =
@@ -950,30 +962,21 @@ export function createCardsRenderController(options) {
         c.cash_allowance_remaining != null
           ? Number(c.cash_allowance_remaining)
           : Math.max(0, cashLimit - (Number(c.cash_allowance_used) || 0));
-      const channelsText =
-        cashCfg.allowed_channels === 'atm'
-          ? 'снятие наличных'
-          : cashCfg.allowed_channels === 'transfer'
-            ? 'переводы'
-            : 'снятие и переводы';
       const resetText =
         cashCfg.reset_type === 'billing'
-          ? 'сброс в день выписки'
+          ? nextStatementShort
+            ? 'сброс ' + nextStatementShort
+            : 'сброс в выписку'
           : 'сброс 1-го числа';
       cashLine =
         '<div class="card-note cash-allowance-note' +
         (c.cash_allowance_exceeded ? ' danger' : '') +
-        '">' + icon('wallet') + ' Вывод в грейс (' +
-        channelsText +
-        '): осталось ' +
-        moneyHtml(cashRemain) +
+        '">Вывод в грейс: ' +
+        nowrapHtml(fmtNumber(cashRemain)) +
         ' из ' +
         moneyHtml(cashLimit) +
         ' · ' +
-        resetText +
-        (c.cash_allowance_is_first_month && Number(cashCfg.first_month_limit) > 0
-          ? ' · лимит 1-го месяца'
-          : '') +
+        nowrapHtml(resetText) +
         '</div>';
     }
     const isKub = c.type === 'kubyshka';

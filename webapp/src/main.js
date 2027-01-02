@@ -26,6 +26,7 @@ import {
 } from './constants.js';
 
 import { normalizeIcsScope } from '../../tgcloud/lib/ics.js';
+import { computeFixedNextStatement } from '../../tgcloud/lib/dates.js';
 
 import {
   rankCardsForPayment,
@@ -4507,6 +4508,15 @@ import {
           dateHtml(formatDateRu(card.due_date_effective)) +
           '</div>'
         : '';
+    const nextStatementDate =
+      card.type === 'fixed_cycle'
+        ? computeFixedNextStatement(card.statement_day, todayStr())
+        : null;
+    const nextStatementInfo = nextStatementDate
+      ? '<div class="modal-next-statement">Следующая выписка: <b>' +
+        dateHtml(formatDateRu(nextStatementDate)) +
+        '</b><div class="field-hint">Траты до этой даты попадут в следующую выписку.</div></div>'
+      : '';
     const html =
       '<div class="modal-header"><div class="modal-title">' + icon('zap') + ' Быстрое редактирование</div>' +
       '<button type="button" class="modal-close" data-modal-action="close" aria-label="Закрыть">' + icon('x') + '</button></div>' +
@@ -4518,7 +4528,9 @@ import {
       moneyHtml(card.debt) +
       '</b>, дедлайн <b>' +
       (card.due_date_effective ? dateHtml(formatDateRu(card.due_date_effective)) : '—') +
-      '</b></div></div>' +
+      '</b></div>' +
+      nextStatementInfo +
+      '</div>' +
       '<form id="quick-form" class="modal-form" data-id="' +
       card.id +
       '">' +

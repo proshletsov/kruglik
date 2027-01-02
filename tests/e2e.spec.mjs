@@ -5,6 +5,7 @@
 
 import { test, expect } from '@playwright/test';
 import { addMonthsClamped } from '../webapp/src/constants.js';
+import { computeFixedNextStatement } from '../tgcloud/lib/dates.js';
 
 const PASSPHRASE = 'test-passphrase-123';
 const QR_FN = ['92814403', '00012345'].join('');
@@ -1870,6 +1871,150 @@ test('Т-Банк лимиты Pro/Premium, продление грейса и �
     return document.documentElement.scrollWidth - window.innerWidth;
   });
   expect(finalOverflow).toBeLessThanOrEqual(1);
+});
+
+test('Компактная карточка fixed_cycle: строка выписки, вывод в грейс и модалка (375×812)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#vault-pass')).toBeVisible({ timeout: 20000 });
+  await page.fill('#vault-pass', PASSPHRASE);
+  await page.fill('#vault-pass2', PASSPHRASE);
+  await page.click('[data-action="vault-create"]');
+  const onboardOk = page.getByRole('button', { name: 'Понятно, начать' });
+  await expect(onboardOk).toBeVisible({ timeout: 25000 });
+  await onboardOk.click();
+  await expect(page.locator('.payments-topbar')).toBeVisible({ timeout: 15000 });
+
+  const today = await page.evaluate(function () {
+    return new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  });
+  const nextStatementRu = formatRuDate(computeFixedNextStatement(10, today));
+  const nextStatementShort = nextStatementRu.slice(0, 5);
+
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="tbank10"]');
+  await expect(page.locator('#card-form')).toBeVisible();
+  await page.fill('#card-form input[name="debt"]', '150000');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+
+  const fixedCard = page.locator('.card', { hasText: 'Т-Банк Платинум' });
+  const statementNote = fixedCard.locator('.fixed-statement-note');
+  const cashNote = fixedCard.locator('.cash-allowance-note');
+  await expect(statementNote).toHaveCount(1);
+  await expect(fixedCard.locator('.fixed-next-statement')).toHaveCount(0);
+  await expect(cashNote).toHaveCount(1);
+
+  async function readCardLayout() {
+    return fixedCard.evaluate(function (card) {
+      const stmt = card.querySelector('.fixed-statement-note');
+      const cash = card.querySelector('.cash-allowance-note');
+      function info(el) {
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        const nowrapNodes = Array.from(el.querySelectorAll('.nowrap'));
+        return {
+          text: String(el.textContent || '').replace(/\u00A0/g, ' '),
+          whiteSpace: cs.whiteSpace,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          height: el.getBoundingClientRect().height,
+          lineHeight: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2,
+          nowrapCount: nowrapNodes.length,
+          nowrapAll: nowrapNodes.every(function (node) {
+            return getComputedStyle(node).whiteSpace === 'nowrap';
+          }),
+        };
+      }
+      return {
+        cardOverflow: card.scrollWidth - card.clientWidth,
+        docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        stmt: info(stmt),
+        cash: info(cash),
+      };
+    });
+  }
+
+  function expectSingleLine(layout, expectedStmt, expectedCash) {
+    expect(layout.cardOverflow).toBeLessThanOrEqual(1);
+    expect(layout.docOverflow).toBeLessThanOrEqual(1);
+    expect(layout.stmt).not.toBeNull();
+    expect(layout.stmt.text).toBe(expectedStmt);
+    expect(layout.stmt.whiteSpace).toBe('nowrap');
+    expect(layout.stmt.nowrapAll).toBe(true);
+    expect(layout.stmt.nowrapCount).toBeGreaterThanOrEqual(3);
+    expect(layout.stmt.scrollWidth).toBeLessThanOrEqual(layout.stmt.clientWidth + 1);
+    expect(layout.stmt.height).toBeLessThanOrEqual(layout.stmt.lineHeight * 1.5);
+    expect(layout.cash).not.toBeNull();
+    expect(layout.cash.text).toBe(expectedCash);
+    expect(layout.cash.whiteSpace).toBe('nowrap');
+    expect(layout.cash.nowrapAll).toBe(true);
+    expect(layout.cash.scrollWidth).toBeLessThanOrEqual(layout.cash.clientWidth + 1);
+    expect(layout.cash.height).toBeLessThanOrEqual(layout.cash.lineHeight * 1.5);
+  }
+
+  const firstLayout = await readCardLayout();
+  expectSingleLine(
+    firstLayout,
+    'Выписка: 150 000 ₽ · вне выписки: 0 ₽ · след. ' + nextStatementShort,
+    'Вывод в грейс: 50 000 из 50 000 ₽ · сброс ' + nextStatementShort,
+  );
+
+  await fixedCard.locator('[data-action="quick-edit"]').click();
+  await expect(page.locator('#quick-form')).toBeVisible();
+  const modalInfo = page.locator('.modal-next-statement');
+  await expect(modalInfo).toContainText('Следующая выписка: ' + nextStatementRu);
+  await expect(modalInfo).toContainText('Траты до этой даты попадут в следующую выписку.');
+  const modalLayout = await page.evaluate(function () {
+    const modal = document.querySelector('.modal');
+    const info = document.querySelector('.modal-next-statement');
+    const dateEl = info ? info.querySelector('.nowrap') : null;
+    return {
+      modalOverflow: modal ? modal.scrollWidth - modal.clientWidth : -1,
+      docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      dateWhiteSpace: dateEl ? getComputedStyle(dateEl).whiteSpace : '',
+    };
+  });
+  expect(modalLayout.modalOverflow).toBeLessThanOrEqual(1);
+  expect(modalLayout.docOverflow).toBeLessThanOrEqual(1);
+  expect(modalLayout.dateWhiteSpace).toBe('nowrap');
+
+  // Увеличиваем долг до 300 000 → обе суммы в строке выписки шестизначные.
+  await page.fill('#quick-form input[name="debt"]', '300000');
+  await page.click('#quick-form button[type="submit"]');
+  await expect(page.locator('#quick-form')).toHaveCount(0);
+  await expect
+    .poll(
+      async function () {
+        return (await readCardLayout()).stmt.text;
+      },
+      { timeout: 10000 },
+    )
+    .toBe('Выписка: 150 000 ₽ · вне выписки: 150 000 ₽ · след. ' + nextStatementShort);
+  const sixLayout = await readCardLayout();
+  expectSingleLine(
+    sixLayout,
+    'Выписка: 150 000 ₽ · вне выписки: 150 000 ₽ · след. ' + nextStatementShort,
+    'Вывод в грейс: 50 000 из 50 000 ₽ · сброс ' + nextStatementShort,
+  );
+
+  // Не-фиксированная карта: строки выписки нет ни в карточке, ни в модалке.
+  await page.click('.payments-topbar [data-action="add-card"]');
+  await page.click('[data-modal-action="pick-template"][data-key="alfa100"]');
+  await expect(page.locator('#card-form')).toBeVisible();
+  await page.fill('#card-form input[name="debt"]', '10000');
+  await page.click('#card-form button[type="submit"]');
+  await expect(page.locator('#card-form')).toHaveCount(0);
+  const alfaCard = page.locator('.card', { hasText: 'Альфа-Банк' });
+  await expect(alfaCard.locator('.fixed-statement-note')).toHaveCount(0);
+  await expect(alfaCard).not.toContainText('вне выписки:');
+  await alfaCard.locator('[data-action="quick-edit"]').click();
+  await expect(page.locator('#quick-form')).toBeVisible();
+  await expect(page.locator('.modal-next-statement')).toHaveCount(0);
+  await expect(page.locator('.modal')).not.toContainText('Следующая выписка:');
+  await page.click('.modal-close[data-modal-action="close"]');
 });
 
 test('Модалки поиска: visualViewport offsetTop не сдвигает шторку (подписки и рассрочки/BNPL)', async ({

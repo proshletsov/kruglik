@@ -83,21 +83,28 @@ function clampDay(year, month, day) {
   return Math.min(Math.max(1, Number(day) || 1), daysInMonth(year, month));
 }
 
-// fixed_cycle: день выписки statement_day, платёж due_day следующего месяца.
-// В день выписки (p.d === st) текущая выписка уже сформирована по прежним тратам,
+// fixed_cycle: ближайшая предстоящая дата выписки (строго после today).
+// В день выписки текущая выписка уже сформирована (по прежним тратам),
 // поэтому новая покупка попадает в следующий расчётный период.
-export function computeFixedNextDue(statementDay, dueDay, today) {
+export function computeFixedNextStatement(statementDay, today) {
   const p = parseDateOnly(today);
   if (!p) return null;
-  let sy = p.y;
-  let sm = p.m;
-  const st = clampDay(sy, sm, statementDay);
-  if (p.d >= st) {
-    const next = addMonthsParts(sy, sm, 1);
-    sy = next.y;
-    sm = next.m;
+  let y = p.y;
+  let m = p.m;
+  if (p.d >= clampDay(y, m, statementDay)) {
+    const next = addMonthsParts(y, m, 1);
+    y = next.y;
+    m = next.m;
   }
-  const dueMonth = addMonthsParts(sy, sm, 1);
+  return dateOnly(y, m, clampDay(y, m, statementDay));
+}
+
+// fixed_cycle: день выписки statement_day, платёж due_day следующего месяца.
+export function computeFixedNextDue(statementDay, dueDay, today) {
+  const statement = computeFixedNextStatement(statementDay, today);
+  const sp = parseDateOnly(statement);
+  if (!sp) return null;
+  const dueMonth = addMonthsParts(sp.y, sp.m, 1);
   return dateOnly(dueMonth.y, dueMonth.m, clampDay(dueMonth.y, dueMonth.m, dueDay));
 }
 
