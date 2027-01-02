@@ -1325,7 +1325,9 @@ async function main() {
     '\n' +
     fs.readFileSync(path.join(ROOT, 'webapp/src/card-modals.js'), 'utf8') +
     '\n' +
-    fs.readFileSync(path.join(ROOT, 'webapp/src/money-modals.js'), 'utf8');
+    fs.readFileSync(path.join(ROOT, 'webapp/src/money-modals.js'), 'utf8') +
+    '\n' +
+    fs.readFileSync(path.join(ROOT, 'webapp/src/settings-modals.js'), 'utf8');
   for (const marker of [
     'buildYandexTokenAuthUrl',
     'parseYandexOAuthHash',

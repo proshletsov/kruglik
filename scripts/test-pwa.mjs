@@ -46,6 +46,7 @@ function readAppSrc() {
     'webapp/src/app-runtime.js',
     'webapp/src/card-modals.js',
     'webapp/src/money-modals.js',
+    'webapp/src/settings-modals.js',
     'webapp/src/constants.js',
     'webapp/src/color.js',
     'webapp/src/format.js',

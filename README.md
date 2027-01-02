@@ -99,7 +99,11 @@
 
 ```
 webapp/                  # PWA/Mini App: index.html, style.css, app.js
-  src/                   # модули UI-ядра: main.js, constants.js, format.js, color.js, debug.js
+  src/                   # модули UI-ядра: main.js (точка входа), app-runtime.js, card-modals.js, money-modals.js, settings-modals.js, constants.js, format.js, color.js, debug.js
+  src/app-runtime.js     # состояние, Telegram-режим/OAuth/viewport, RPC/Serverless, state cache, refresh, share/download
+  src/card-modals.js     # Smart Card Picker, модалки карт/платежей/трат, формы карты, шаблоны, лимиты/грейс/неустойка
+  src/money-modals.js    # месяцы и шарды tx, операции и счета, опции селектов, «Профит от карусели», ставка НС
+  src/settings-modals.js # владельцы, подписки, Yandex-токены и конфликт синхронизации, бэкапы/ICS, уведомления, онбординг
   src/format.js          # форматирование чисел/дат, h/raw и реэкспорты ядра
   src/format-ui.js       # nowrap-обёртки, NBSP, проценты/суммы/даты для UI
   src/theme.js           # тема оформления (Telegram/системная/ручная), createThemeController

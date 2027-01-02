@@ -28,11 +28,27 @@ import {
 export function createAppRuntimeController(deps) {
   const debugLog = deps.debugLog || defaultDebugLog;
   const toast = deps.toast;
-  const haptic = deps.haptic;
   const openModal = deps.openModal;
   const closeModal = deps.closeModal;
   const render = deps.render;
   const queueTelegramNotifications = deps.queueTelegramNotifications;
+  function haptic(kind) {
+    const tg = deps.getTg();
+    const hf = tg && tg.HapticFeedback;
+    if (!hf) return;
+    try {
+      if (kind === 'success' || kind === 'error' || kind === 'warning') {
+        hf.notificationOccurred(kind);
+      } else if (kind === 'selection') {
+        hf.selectionChanged();
+      } else {
+        hf.impactOccurred('light');
+      }
+    } catch (err) {
+      debugLog('haptic', err);
+    }
+  }
+
 
   function queuePwaPushNotifications() {
     return deps.queuePwaPushNotifications();
@@ -1547,6 +1563,7 @@ export function createAppRuntimeController(deps) {
     syncLocalNotifications: syncLocalNotifications,
     enterTelegramLocalMode: enterTelegramLocalMode,
     refresh: refresh,
+    haptic: haptic,
     setAppModeUi: setAppModeUi,
     openSecondaryMenuModal: openSecondaryMenuModal,
     openSafeSettingsModal: openSafeSettingsModal,
