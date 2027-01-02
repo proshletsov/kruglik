@@ -703,6 +703,8 @@ try {
     '\n' +
     read('webapp/src/app-runtime.js') +
     '\n' +
+    read('webapp/src/card-modals.js') +
+    '\n' +
     read('webapp/src/yandex-sync.js');
   for (const marker of [
     'renderTelegramSyncHtml',
@@ -799,6 +801,8 @@ try {
     read('webapp/src/main.js') +
     '\n' +
     read('webapp/src/app-runtime.js') +
+    '\n' +
+    read('webapp/src/card-modals.js') +
     '\n' +
     read('webapp/src/receipts-ui.js') +
     '\n' +
@@ -1170,6 +1174,8 @@ try {
     '\n' +
     read('webapp/src/app-runtime.js') +
     '\n' +
+    read('webapp/src/card-modals.js') +
+    '\n' +
     read('webapp/src/yandex-sync.js');
   for (const marker of [
     '__onYandexOAuthResult',
@@ -1213,6 +1219,8 @@ try {
       read('webapp/src/main.js') +
         '\n' +
         read('webapp/src/app-runtime.js') +
+        '\n' +
+        read('webapp/src/card-modals.js') +
         '\n' +
         read('webapp/src/vault-ui.js'),
     ),
@@ -1391,6 +1399,8 @@ try {
     read('webapp/src/main.js') +
     '\n' +
     read('webapp/src/app-runtime.js') +
+    '\n' +
+    read('webapp/src/card-modals.js') +
     '\n' +
     read('webapp/src/render-operations.js');
   for (const marker of [
@@ -1589,7 +1599,7 @@ try {
     'parseYandexOAuthHash: длина error ограничена',
   );
   const auditMainOauth =
-    read('webapp/src/main.js') + '\n' + read('webapp/src/app-runtime.js');
+    read('webapp/src/main.js') + '\n' + read('webapp/src/app-runtime.js') + '\n' + read('webapp/src/card-modals.js');
   for (const markerOauth of [
     'pendingYandexManualToken',
     'clearYandexOAuthHash',
@@ -2990,7 +3000,7 @@ try {
   await cardsLib.updateSettings({ receipt_api_token: '' });
 
   // M-4: состояние не хранится открыто в localStorage; локальный кэш шифруется.
-  const mainSource = read('webapp/src/main.js') + '\n' + read('webapp/src/app-runtime.js');
+  const mainSource = read('webapp/src/main.js') + '\n' + read('webapp/src/app-runtime.js') + '\n' + read('webapp/src/card-modals.js');
   ok(
     !mainSource.includes('stateCacheKey') &&
       !/localStorage\.setItem\(\s*['"]cardminder_state_cache/.test(mainSource),
@@ -3262,6 +3272,8 @@ try {
     read('webapp/src/main.js') +
     '\n' +
     read('webapp/src/app-runtime.js') +
+    '\n' +
+    read('webapp/src/card-modals.js') +
     '\n' +
     read('webapp/src/apk-update.js');
   ok(

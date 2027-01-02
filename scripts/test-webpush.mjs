@@ -444,6 +444,8 @@ const main =
   '\n' +
   read('webapp/src/app-runtime.js') +
   '\n' +
+  read('webapp/src/card-modals.js') +
+  '\n' +
   read('webapp/src/render-settings.js') +
   '\n' +
   read('webapp/src/reminders.js');
