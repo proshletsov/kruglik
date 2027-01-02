@@ -8,7 +8,7 @@
   <a href="https://github.com/proshletsov/kruglik/actions/workflows/deploy-pages.yml"><img src="https://github.com/proshletsov/kruglik/actions/workflows/deploy-pages.yml/badge.svg" alt="Deploy PWA to GitHub Pages"></a>
   <a href="https://github.com/proshletsov/kruglik/actions/workflows/release-apk.yml"><img src="https://github.com/proshletsov/kruglik/actions/workflows/release-apk.yml/badge.svg" alt="Build and publish APK"></a>
   <a href="https://github.com/proshletsov/kruglik/releases/latest"><img src="https://img.shields.io/github/v/release/proshletsov/kruglik?label=release&color=2e8b6a" alt="GitHub release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-CC%20BY--NC%204.0-2e8b6a.svg" alt="License: CC BY-NC 4.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-2e8b6a.svg" alt="License: PolyForm Noncommercial 1.0.0"></a>
 </p>
 
 <table>
@@ -311,8 +311,8 @@ CARDMINDER_KEY_DIR=/path/to/keys npm run apk
 
 ## Лицензия / License
 
-Проект распространяется под лицензией **Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0, Некоммерческое использование / Non-Commercial)** — полный текст в [LICENSE](LICENSE).
+Проект распространяется под лицензией **PolyForm Noncommercial License 1.0.0** — полный текст в [LICENSE](LICENSE).
 
-Разрешается свободно использовать, изучать, изменять и распространять исходный код и сборки в некоммерческих целях при сохранении указания авторства (`Copyright (c) 2026 proshletsov`). Продажа приложения, его копий и производных версий, а также любое коммерческое использование или монетизация без предварительного письменного согласия автора запрещены.
+Разрешается свободно использовать, изучать, изменять и распространять исходный код и сборки в некоммерческих целях при сохранении указания авторства (`Required Notice: Copyright 2026 proshletsov`). Продажа приложения, его копий и производных версий, а также любое коммерческое использование или монетизация без предварительного письменного согласия автора запрещены.
 
-License: **CC BY-NC 4.0 (Non-Commercial)**. Commercial use, sale or monetization requires prior written permission from the author.
+License: **PolyForm Noncommercial 1.0.0**. Commercial use, sale or monetization requires prior written permission from the author.
